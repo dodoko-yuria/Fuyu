@@ -36,3 +36,16 @@ Tadami recommendation adaptation (#234):
   RelatedCatalogs.kt. Modified for Sakura models, coroutine networking, privacy preferences,
   and the LNReader runtime. Original contributors retain their copyright.
   Apache License, Version 2.0: LICENSE-TADAMI.
+
+Fuyu manga reader (2026-12-27):
+  Kotatsu-Redo — https://github.com/Kotatsu-Redo/Kotatsu-Redo
+  Revision: 7f8b37758c2c16ab7f763c10b08bb7c890e36e64.
+  Download scheduling, bitmap adaptation and border trimming are derived from
+  reader/domain/DownloadSlots.kt, core/parser/BitmapWrapper.kt and
+  core/ui/image/TrimTransformation.kt. The host parser context, source request dispatch,
+  page loading and reader modes are adapted to the Fuyu architecture.
+  Kotatsu-Redo contributors retain their copyright.
+  kotatsu-parsers-redo — https://github.com/Kotatsu-Redo/kotatsu-parsers-redo
+  Revision: 5f2e793e97dfb482605c156f1f1c70706df84a2c (built-in artifact as used by Kotatsu-Redo).
+  Both are licensed under GNU GPL v3. The combined Fuyu application is distributed
+  under GPL v3; full license: LICENSE. Existing third-party license notices remain intact.

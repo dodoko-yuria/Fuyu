@@ -132,8 +132,18 @@ fun SakuraNav() {
         }
         composable("plugins") { e ->
             MainTabs(selected = "plugins", onSelect = { tab(it) }) {
-                PluginsScreen(onOpen = { id -> open(e, "browse/${enc(id)}") }, onLogin = { id, url -> open(e, "login/${enc(id)}/${enc(url)}") })
+                PluginsScreen(
+                    onOpen = { id -> open(e, "browse/${enc(id)}") },
+                    onLogin = { id, url -> open(e, "login/${enc(id)}/${enc(url)}") },
+                    onManga = { open(e, "manga") },
+                )
             }
+        }
+        composable("manga") { e ->
+            dev.sakura.app.manga.MangaScreen(
+                onBack = { back(e) },
+                onOpenWeb = { url -> open(e, "web/${enc(url)}") },
+            )
         }
         composable("bookmarks") { e ->
             dev.sakura.app.ui.library.BookmarksScreen(

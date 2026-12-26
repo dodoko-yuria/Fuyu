@@ -48,6 +48,7 @@ android {
         }
     }
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -56,6 +57,14 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Pin the parser revision used by Kotatsu-Redo, rather than a mutable master-SNAPSHOT.
+    implementation("com.github.clquwu:kotatsu-parsers-redo:5f2e793e97") {
+        exclude(group = "org.json", module = "json")
+    }
+    // The pinned parsers are compiled against OkHttp 5.1 and Jsoup 1.21.
+    implementation("androidx.collection:collection:1.5.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     implementation(project(":plugin-runtime"))
@@ -77,7 +86,8 @@ dependencies {
     implementation("io.insert-koin:koin-androidx-compose:4.1.0")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jsoup:jsoup:1.18.3")
+    implementation(platform("com.squareup.okhttp3:okhttp-bom:5.1.0"))
+    implementation("com.squareup.okhttp3:okhttp:5.1.0")
+    implementation("org.jsoup:jsoup:1.21.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
 }

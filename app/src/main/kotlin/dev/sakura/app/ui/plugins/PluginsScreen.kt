@@ -75,7 +75,12 @@ import dev.sakura.app.ui.SakuraDialog
 /** «Источники»: установленные сверху, остальные по языкам (раскрываются по нажатию), языки можно скрыть. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun PluginsScreen(onOpen: (String) -> Unit, onLogin: (String, String) -> Unit, vm: PluginsViewModel = koinViewModel()) {
+fun PluginsScreen(
+    onOpen: (String) -> Unit,
+    onLogin: (String, String) -> Unit,
+    onManga: (() -> Unit)? = null,
+    vm: PluginsViewModel = koinViewModel(),
+) {
     val s by vm.state.collectAsStateWithLifecycle()
     val hidden by vm.hiddenLangs.collectAsStateWithLifecycle()
     val pinned by vm.pinned.collectAsStateWithLifecycle()
@@ -144,6 +149,13 @@ fun PluginsScreen(onOpen: (String) -> Unit, onLogin: (String, String) -> Unit, v
                     label = { Text(uiText(R.string.ui_297)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
+                )
+            }
+            if (onManga != null) item {
+                ListItem(
+                    headlineContent = { Text(uiText(R.string.manga_sources)) },
+                    supportingContent = { Text(uiText(R.string.manga_sources_description)) },
+                    modifier = Modifier.clickable(onClick = onManga),
                 )
             }
             if (s.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }

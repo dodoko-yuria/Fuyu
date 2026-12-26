@@ -1,5 +1,6 @@
 package dev.sakura.app
 
+import dev.sakura.app.manga.MangaViewModel
 import dev.sakura.app.data.AppThemePrefs
 import dev.sakura.app.data.BackupManager
 import dev.sakura.app.data.BookmarkRepository
@@ -42,6 +43,8 @@ import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val appModule = module {
+    single { dev.sakura.app.manga.MangaRepository(androidContext()) }
+    viewModelOf(::MangaViewModel)
     single { NovelCache(androidContext()) }
     single { dev.sakura.app.data.ReadingCounts(get(), get(), get(), get()) }
     single { dev.sakura.app.data.NovelLinkResolver(get(), get(), get(), get(), get()) }
