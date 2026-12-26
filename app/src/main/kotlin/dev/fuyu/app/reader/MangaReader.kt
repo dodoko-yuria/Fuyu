@@ -36,6 +36,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import coil3.compose.AsyncImage
 import dev.fuyu.app.source.MangaServices
+import dev.fuyu.app.source.SourceBrowserRequired
+import dev.fuyu.app.ui.SourceBrowserButton
 import dev.fuyu.app.ui.chapterLabel
 import dev.sakura.app.R
 import dev.sakura.app.uiText
@@ -108,6 +110,7 @@ fun MangaReader(services: MangaServices, source: String, path: String, chapterId
     val loader = remember(source, path, chapterId) { ChaptersLoader(services.parsers) }
     var pages by remember(source, path, chapterId) { mutableStateOf<List<ReaderPage>>(emptyList()) }
     var error by remember(source, path, chapterId) { mutableStateOf(false) }
+    var browser by remember(source, path, chapterId) { mutableStateOf<SourceBrowserRequired?>(null) }
     var loaded by remember(source, path, chapterId) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     val savedPage = remember(source, path, chapterId) {
@@ -115,6 +118,7 @@ fun MangaReader(services: MangaServices, source: String, path: String, chapterId
     }
     LaunchedEffect(source, path, chapterId, retry) {
         error = false
+        browser = null
         loaded = false
         pages = emptyList()
         try {
@@ -129,6 +133,9 @@ fun MangaReader(services: MangaServices, source: String, path: String, chapterId
             pages = loader.snapshot()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: SourceBrowserRequired) {
+            browser = e
+            error = true
         } catch (_: Exception) {
             error = true
         }
@@ -138,6 +145,7 @@ fun MangaReader(services: MangaServices, source: String, path: String, chapterId
         if (error) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(uiText(R.string.manga_error), color = Color.White)
+                browser?.let { SourceBrowserButton(it) { retry++ } }
                 TextButton(onClick = { retry++ }) { Text(uiText(R.string.manga_retry)) }
                 TextButton(onClick = onBack) { Text(uiText(R.string.manga_close)) }
             }
@@ -243,13 +251,13 @@ fun MangaReader(services: MangaServices, source: String, path: String, chapterId
 }
 
 @Composable
-private fun imageFile(services: MangaServices, page: ReaderPage, retry: Int): Pair<File?, Boolean> {
-    var failed by remember(page, retry) { mutableStateOf(false) }
+private fun imageFile(services: MangaServices, page: ReaderPage, retry: Int): Pair<File?, Exception?> {
+    var failed by remember(page, retry) { mutableStateOf<Exception?>(null) }
     val file by produceState<File?>(null, page, retry) {
         value = null
         try { value = services.pageFile(page.toMangaPage()) }
         catch (e: CancellationException) { throw e }
-        catch (_: Exception) { failed = true }
+        catch (e: Exception) { failed = e }
     }
     return file to failed
 }
@@ -280,7 +288,8 @@ private fun PagedImage(services: MangaServices, page: ReaderPage, tap: () -> Uni
                     translationX = offset.x
                     translationY = offset.y
                 }, contentScale = ContentScale.Fit)
-            failed -> TextButton(onClick = { retry++ }) { Text(uiText(R.string.manga_retry)) }
+            failed is SourceBrowserRequired -> SourceBrowserButton(failed) { retry++ }
+            failed != null -> TextButton(onClick = { retry++ }) { Text(uiText(R.string.manga_retry)) }
             else -> CircularProgressIndicator()
         }
     }
@@ -301,7 +310,8 @@ private fun WebtoonPage(services: MangaServices, page: ReaderPage, tap: () -> Un
         AsyncImage(file, null, Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.05f, 10f))
             .pointerInput(page) { detectTapGestures(onTap = { tap() }) }, contentScale = ContentScale.FillWidth)
     } else Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-        if (failed) TextButton(onClick = { retry++ }) { Text(uiText(R.string.manga_retry)) }
+        if (failed is SourceBrowserRequired) SourceBrowserButton(failed) { retry++ }
+        else if (failed != null) TextButton(onClick = { retry++ }) { Text(uiText(R.string.manga_retry)) }
         else CircularProgressIndicator()
     }
 }

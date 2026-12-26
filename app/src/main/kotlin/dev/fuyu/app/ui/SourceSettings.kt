@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.fuyu.app.source.MangaServices
+import dev.fuyu.app.source.SourceBrowserRequired
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import dev.sakura.app.R
 import dev.sakura.app.uiText
 import org.koitharu.kotatsu.parsers.config.ConfigKey
@@ -29,9 +31,25 @@ fun SourceSettings(services: MangaServices, sourceName: String, back: () -> Unit
     }
     val prefs = remember(sourceName) { context.getSharedPreferences("manga_source_" + sourceName, Context.MODE_PRIVATE) }
     var revision by remember { mutableIntStateOf(0) }
+    val browserAction = remember(sourceName, revision) {
+        source?.let {
+            runCatching {
+                val parser = services.parsers.newParserInstance(it)
+                val domain = parser.domain
+                val url = (if (domain.startsWith("http://") || domain.startsWith("https://")) domain else "https://" + domain)
+                    .toHttpUrlOrNull() ?: return@runCatching null
+                SourceBrowserRequired(url.toString(), parser.getRequestHeaders()["User-Agent"])
+            }.getOrNull()
+        }
+    }
     var editing by remember { mutableStateOf<ConfigKey<*>?>(null) }
     PageScaffold(source?.title ?: uiText(R.string.manga_source_settings), back) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (browserAction != null) item {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    SourceBrowserButton(browserAction) { revision++ }
+                }
+            }
             items(keys, key = { it.key }) { key ->
                 val label = when (key) {
                     is ConfigKey.Domain -> uiText(R.string.manga_domain)

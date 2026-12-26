@@ -24,6 +24,7 @@ import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Sakura's library, history and position stores are shared with the manga screens. */
 class MangaServices private constructor(context: Context) {
@@ -34,6 +35,7 @@ class MangaServices private constructor(context: Context) {
     val positions: PositionRepository = GlobalContext.get().get()
     private val metadata = app.getSharedPreferences("manga_metadata", Context.MODE_PRIVATE)
     private val cache = File(app.cacheDir, "manga_images").apply { mkdirs() }
+    private val cacheWrites = AtomicInteger()
 
     fun source(name: String): ParserMangaSource? = parsers.parsers.findSource(name)
     fun key(manga: Manga) = manga.source.name + "|" + manga.url
@@ -125,7 +127,10 @@ class MangaServices private constructor(context: Context) {
         val digest = MessageDigest.getInstance("SHA-256").digest((sourceName + "|" + url).toByteArray())
             .joinToString("") { "%02x".format(it) }
         val target = File(cache, digest)
-        if (target.isFile && target.length() > 0) return@withContext target
+        if (target.isFile && target.length() > 0) {
+            target.setLastModified(System.currentTimeMillis())
+            return@withContext target
+        }
         val request = Request.Builder().url(url).headers(parser.getRequestHeaders()).build()
         val client = parsers.httpClient.newBuilder().addInterceptor(parser).build()
         suspendCancellableCoroutine { continuation ->
@@ -140,12 +145,17 @@ class MangaServices private constructor(context: Context) {
                     var temp: File? = null
                     try {
                         response.use {
+                            if (it.code == 401 || it.code == 403) {
+                                throw SourceBrowserRequired(url, parser.getRequestHeaders()["User-Agent"])
+                            }
                             if (!it.isSuccessful) throw IOException("HTTP " + it.code)
                             val body = it.body ?: throw IOException("Empty response")
+                            if (body.contentType()?.type == "text") throw IOException("Expected an image")
                             temp = File.createTempFile("image_", ".tmp", cache)
                             temp!!.outputStream().use { out -> body.byteStream().copyTo(out) }
                             if (temp!!.length() == 0L) throw IOException("Empty image")
                             if (!temp!!.renameTo(target) && !target.isFile) throw IOException("Cannot save image")
+                            if (cacheWrites.incrementAndGet() % 32 == 0) trimCache(target)
                         }
                         if (continuation.isActive) continuation.resumeWith(Result.success(target))
                     } catch (e: Exception) {
@@ -155,6 +165,19 @@ class MangaServices private constructor(context: Context) {
                     }
                 }
             })
+        }
+    }
+
+    private fun trimCache(current: File) = synchronized(cache) {
+        val files = cache.listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(".tmp") }
+            .sortedBy { it.lastModified() }
+        var size = files.sumOf { it.length() }
+        for (file in files) {
+            if (size <= 512L * 1024 * 1024) break
+            if (file != current) {
+                val length = file.length()
+                if (file.delete()) size -= length
+            }
         }
     }
 

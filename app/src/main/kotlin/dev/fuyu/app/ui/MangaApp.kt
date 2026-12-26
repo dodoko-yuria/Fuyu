@@ -35,6 +35,7 @@ import androidx.navigation.navArgument
 import coil3.compose.AsyncImage
 import dev.fuyu.app.reader.MangaReader
 import dev.fuyu.app.source.MangaServices
+import dev.fuyu.app.source.SourceBrowserRequired
 import dev.sakura.app.R
 import dev.sakura.app.data.AppThemePrefs
 import dev.sakura.app.data.CategoryRepository
@@ -201,9 +202,10 @@ private fun Empty(message: String = uiText(R.string.manga_empty), action: (() ->
 }
 
 @Composable
-private fun ErrorPane(retry: () -> Unit) {
+private fun ErrorPane(browser: SourceBrowserRequired? = null, retry: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(uiText(R.string.manga_error))
+        if (browser != null) SourceBrowserButton(browser, retry)
         TextButton(onClick = retry) { Text(uiText(R.string.manga_retry)) }
     }
 }
@@ -247,11 +249,13 @@ private fun CatalogPane(services: MangaServices, source: String, onOpen: (Manga)
     var results by remember(source, query) { mutableStateOf<List<Manga>>(emptyList()) }
     var loading by remember(source, query) { mutableStateOf(true) }
     var error by remember(source, query) { mutableStateOf(false) }
+    var browser by remember(source, query) { mutableStateOf<SourceBrowserRequired?>(null) }
     var end by remember(source, query) { mutableStateOf(false) }
     var retry by remember(source, query) { mutableIntStateOf(0) }
     LaunchedEffect(source, query, offset, retry) {
         loading = true
         error = false
+        browser = null
         if (offset == 0) delay(350)
         try {
             val page = services.catalog(source, query, offset)
@@ -259,6 +263,9 @@ private fun CatalogPane(services: MangaServices, source: String, onOpen: (Manga)
             end = page.isEmpty()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: SourceBrowserRequired) {
+            browser = e
+            error = true
         } catch (e: Exception) {
             error = true
         } finally {
@@ -275,7 +282,7 @@ private fun CatalogPane(services: MangaServices, source: String, onOpen: (Manga)
         MangaGrid(results, services, onOpen, Modifier.weight(1f))
         when {
             loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            error -> ErrorPane { retry++ }
+            error -> ErrorPane(browser) { retry++ }
             end && results.isEmpty() -> Text(uiText(R.string.manga_empty), Modifier.padding(16.dp))
             !end -> TextButton(onClick = { offset = results.size.coerceAtLeast(offset + 1) },
                 modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(uiText(R.string.manga_more)) }
@@ -377,6 +384,7 @@ private fun DetailsPane(services: MangaServices, categories: CategoryRepository,
     back: () -> Unit, onRead: (Long) -> Unit) {
     var manga by remember(source, path) { mutableStateOf(services.get(source, path)) }
     var error by remember(source, path) { mutableStateOf(false) }
+    var browser by remember(source, path) { mutableStateOf<SourceBrowserRequired?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var chooseCategory by remember { mutableStateOf(false) }
     val library by services.library.state.collectAsStateWithLifecycle()
@@ -384,8 +392,10 @@ private fun DetailsPane(services: MangaServices, categories: CategoryRepository,
     LaunchedEffect(source, path, retry) {
         val current = manga ?: return@LaunchedEffect
         error = false
+        browser = null
         try { manga = services.details(current) }
         catch (e: CancellationException) { throw e }
+        catch (e: SourceBrowserRequired) { browser = e; error = true }
         catch (_: Exception) { error = true }
     }
     PageScaffold(manga?.title ?: uiText(R.string.manga_chapters), back) { padding ->
@@ -411,7 +421,7 @@ private fun DetailsPane(services: MangaServices, categories: CategoryRepository,
             if (!item.description.isNullOrBlank()) item {
                 Text(android.text.Html.fromHtml(item.description, android.text.Html.FROM_HTML_MODE_COMPACT).toString())
             }
-            if (error) item { ErrorPane { retry++ } }
+            if (error) item { ErrorPane(browser) { retry++ } }
             val chapters = item.chapters.orEmpty()
             if (chapters.isNotEmpty()) item {
                 val last = library.progress[libraryKey(source, path)]?.chapterPath?.toLongOrNull()

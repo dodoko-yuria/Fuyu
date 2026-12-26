@@ -47,4 +47,6 @@
     <string name="manga_image_server">Сервер изображений</string>
     <string name="manga_disable_updates">Не проверять обновления</string>
     <string name="manga_cloudflare">Проверка Cloudflare</string>
+    <string name="manga_open_site">Открыть сайт</string>
+    <string name="manga_browser_done">Готово</string>
 </resources>

@@ -47,4 +47,6 @@
     <string name="manga_image_server">Image server</string>
     <string name="manga_disable_updates">Disable update checking</string>
     <string name="manga_cloudflare">Cloudflare verification</string>
+    <string name="manga_open_site">Open website</string>
+    <string name="manga_browser_done">Done</string>
 </resources>

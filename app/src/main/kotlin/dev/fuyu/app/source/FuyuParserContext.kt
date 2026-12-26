@@ -21,6 +21,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.koitharu.kotatsu.parsers.DirectParsersAccess
+import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.MangaLoaderContext
 import org.koitharu.kotatsu.parsers.ParsersBundle
 import org.koitharu.kotatsu.parsers.bitmap.Bitmap
@@ -29,6 +30,9 @@ import org.koitharu.kotatsu.parsers.config.ConfigKey
 import org.koitharu.kotatsu.parsers.config.MangaSourceConfig
 import org.koitharu.kotatsu.parsers.core.ParsersBundleImpl
 import org.koitharu.kotatsu.parsers.model.MangaSource
+import org.koitharu.kotatsu.parsers.webview.InterceptedRequest
+import org.koitharu.kotatsu.parsers.webview.InterceptionConfig
+import java.io.IOException
 import java.io.ByteArrayOutputStream
 
 /** Android host for the Kotatsu-Redo parsers. */
@@ -102,6 +106,24 @@ class FuyuParserContext(context: Context) : MangaLoaderContext() {
             }
         }
 
+    override fun requestBrowserAction(parser: MangaParser, url: String): Nothing {
+        val address = requireNotNull(url.toHttpUrlOrNull()) { "Unsupported URL" }
+        throw SourceBrowserRequired(address.toString(), parser.getRequestHeaders()["User-Agent"])
+    }
+
+    override fun requestCloudflareVerification(parser: MangaParser, url: String): Nothing =
+        requestBrowserAction(parser, url)
+
+    override suspend fun interceptWebViewRequests(url: String, interceptorScript: String, timeout: Long): List<InterceptedRequest> =
+        interceptWebViewRequests(url, InterceptionConfig(timeoutMs = timeout, filterScript = interceptorScript))
+
+    override suspend fun interceptWebViewRequests(url: String, config: InterceptionConfig): List<InterceptedRequest> =
+        captureRequests(app, url, config, getDefaultUserAgent())
+
+    override suspend fun captureWebViewUrls(pageUrl: String, urlPattern: Regex, timeout: Long): List<String> =
+        captureRequests(app, pageUrl, InterceptionConfig(timeoutMs = timeout, urlPattern = urlPattern), getDefaultUserAgent())
+            .map { it.url }.distinct()
+
     override fun createBitmap(width: Int, height: Int): Bitmap = AndroidBitmap.create(width, height)
 
     override fun redrawImageResponse(response: Response, redraw: (Bitmap) -> Bitmap): Response {
@@ -156,3 +178,5 @@ private class AndroidBitmap(private val bitmap: android.graphics.Bitmap) : Bitma
             AndroidBitmap(android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888))
     }
 }
+
+class SourceBrowserRequired(val url: String, val userAgent: String?) : IOException("Interactive site action required")

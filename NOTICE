@@ -51,8 +51,9 @@ Kotatsu-Redo
   Source: https://github.com/Kotatsu-Redo/Kotatsu-Redo
   Commit: b9fbfc46ab34c1927804f79e22fd76f6eae81d63
   License: GNU General Public License, version 3. See LICENSE.
-  ChapterPages, ReaderPage, ChaptersLoader and BitmapWrapper were adapted for
-  Fuyu's Compose interface, coroutine lifecycle and Sakura storage.
+  ChapterPages, ReaderPage, ChaptersLoader, BitmapWrapper and WebView request
+  capture were adapted for Fuyu's Compose interface, coroutine lifecycle and
+  Sakura storage.
   Modifications made in Fuyu on 2026-12-26.
 
 Kotatsu-Redo parsers
