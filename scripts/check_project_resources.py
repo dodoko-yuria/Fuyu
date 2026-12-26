@@ -162,8 +162,10 @@ def check_workflow_paths() -> None:
         fail(f"workflow requires missing project files: {missing}")
     if "workflow_dispatch:" not in workflow:
         fail("debug workflow is not manually dispatched")
-    for trigger in ("push:", "pull_request:", "schedule:"):
-        if re.search(rf"^\s*{re.escape(trigger)}", workflow, re.MULTILINE):
+    if not re.search(r"^  push:\n    branches:\n      - main\n    paths:", workflow, re.MULTILINE):
+        fail("debug workflow must check relevant changes pushed to main")
+    for trigger in ("pull_request:", "schedule:"):
+        if re.search(rf"^  {re.escape(trigger)}", workflow, re.MULTILINE):
             fail(f"unexpected automatic workflow trigger: {trigger}")
 
 

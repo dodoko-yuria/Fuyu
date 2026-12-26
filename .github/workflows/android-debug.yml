@@ -1,6 +1,16 @@
 name: Fuyu Android Debug
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - 'scripts/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android-debug.yml'
   workflow_dispatch:
 
 permissions:
