@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Restore library categories, per-category sorting, filters, pinning and grid/list views.
 - Restore grouped settings pages and category management.

@@ -12,7 +12,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = System.getenv("FUYU_VERSION_CODE")?.toIntOrNull() ?: 1000
-        versionName = "0.1.0"
+        versionName = "0.1.1"
     }
 
     signingConfigs {
