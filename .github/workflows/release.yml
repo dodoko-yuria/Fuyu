@@ -81,19 +81,13 @@ jobs:
 
       - name: Подготавливаем ключ подписи
         env:
+          FUYU_KEYSTORE_BASE64: ${{ secrets.FUYU_KEYSTORE_BASE64 }}
+          FUYU_KEY_PASSWORD: ${{ secrets.FUYU_KEY_PASSWORD }}
+          FUYU_KEY_ALIAS: ${{ secrets.FUYU_KEY_ALIAS }}
           SAKURA_KEYSTORE_BASE64: ${{ secrets.SAKURA_KEYSTORE_BASE64 }}
           SAKURA_KEY_PASSWORD: ${{ secrets.SAKURA_KEY_PASSWORD }}
         shell: bash
-        run: |
-          set -euo pipefail
-          KEYSTORE_PATH="$RUNNER_TEMP/fuyu.jks"
-          printf '%s' "$SAKURA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          if [ ! -s "$KEYSTORE_PATH" ]; then
-            echo "::error::Не удалось декодировать keystore"
-            exit 1
-          fi
-          echo "FUYU_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "FUYU_KEY_PASSWORD=$SAKURA_KEY_PASSWORD" >> "$GITHUB_ENV"
+        run: tools/prepare_signing.sh required
 
       - name: assembleRelease
         id: assemble

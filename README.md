@@ -21,10 +21,12 @@ Use JDK 21 and Android SDK 36. The Gradle wrapper is included.
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-Release builds can use `FUYU_KEYSTORE_FILE`, `FUYU_KEY_PASSWORD` and
-`FUYU_KEY_ALIAS`. The default alias is `sakura` for compatibility with the
-original signing key. The GitHub workflows continue to use the existing
-`SAKURA_KEYSTORE_BASE64` and `SAKURA_KEY_PASSWORD` secret names.
+GitHub Actions uses `FUYU_KEYSTORE_BASE64` and `FUYU_KEY_PASSWORD`.
+Set `FUYU_KEY_ALIAS` when the alias differs from `fuyu`.
+The previous `SAKURA_KEYSTORE_BASE64` and `SAKURA_KEY_PASSWORD` secrets
+remain supported with the default alias `sakura`. Fuyu secrets take priority.
+Local builds can use `FUYU_KEYSTORE_FILE`, `FUYU_KEY_PASSWORD` and
+`FUYU_KEY_ALIAS`. Release publication requires a configured signing key.
 
 The application ID is `dev.fuyu.app`. Fuyu installs separately from Sakura.
 The old novel database and settings are not imported.
