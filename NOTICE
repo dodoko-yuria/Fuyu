@@ -1,51 +1,17 @@
-Sakura
-======
+Fuyu
 
-Sakura использует и адаптирует работы других авторов.
+Fuyu is based on Sakura and includes adaptations of Kotatsu-Redo reader logic.
+Copyright remains with the respective contributors.
 
-Tadami-Aniyomi-fork (https://github.com/andarcanum/Tadami-Aniyomi-fork)
-  Лицензия: Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
-  Из этого проекта взяты идеи и адаптированы (переписаны под Sakura) решения для ИИ-перевода глав:
-  структура пресетов стиля перевода, модификаторы промптов, набор провайдеров и подход к параметрам генерации.
-  Исходные тексты промптов и пресетов изменены. Полные тексты лицензии и уведомления об авторских правах
-  смотрите в репозитории Tadami.
+Kotatsu-Redo
+https://github.com/Kotatsu-Redo/Kotatsu-Redo
+Revision 7f8b37758c2c16ab7f763c10b08bb7c890e36e64
+Adapted download scheduling, bitmap handling and border trimming.
+The parser host and reader integration were adapted for Fuyu.
 
-LNReader и lnreader-plugins (https://github.com/LNReader/lnreader-plugins)
-  Формат плагинов источников. Плагины принадлежат их авторам.
+kotatsu-parsers-redo
+https://github.com/Kotatsu-Redo/kotatsu-parsers-redo
+Revision 5f2e793e97dfb482605c156f1f1c70706df84a2c
+GNU General Public License, version 3. See LICENSE.
 
-Aniyomi, Mihon, Tachiyomi
-  Образец для устройства библиотеки, категорий, скачивания и настроек.
-
-Tadami translation service port (tasks 60, 63):
-  Original Kotlin services, model catalogs, JSON/XML parsers, retry algorithms,
-  prompt assembly and language normalization adapted to Sakura under Apache-2.0.
-  Source: app/src/main/java/eu/kanade/tachiyomi/ui/reader/novel/translation/
-  and NovelChapterTranslationProcessor.kt in the provided Tadami archive.
-  Modified package, HTTP/coroutine integration, preference mapping and prompt text.
-  Full license: LICENSE-TADAMI. No private Gemini bridge binary is included.
-
-LNReader plugin error compatibility module (#137b):
-  Adapted src/lib/pluginError.ts and src/types/constants.ts from lnreader-plugins
-  commit 9be1056ce95d86eb67726e4ed9cdaf34425afee1 to JavaScript in bootstrap.js.
-  Copyright (c) 2021 Rajarshee Chatterjee. MIT license: LICENSE-LNREADER.
-
-Tadami recommendation adaptation (#234):
-  Source: the supplied Tadami-Aniyomi-fork main archive, data/suggestions.
-  Adapted title resolution, ranking, cache, related-novel coordinator, search fallback,
-  multilingual genre mappings, and novel catalog adapters in TadamiSuggestions.kt and
-  RelatedCatalogs.kt. Modified for Sakura models, coroutine networking, privacy preferences,
-  and the LNReader runtime. Original contributors retain their copyright.
-  Apache License, Version 2.0: LICENSE-TADAMI.
-
-Fuyu manga reader (2026-12-27):
-  Kotatsu-Redo — https://github.com/Kotatsu-Redo/Kotatsu-Redo
-  Revision: 7f8b37758c2c16ab7f763c10b08bb7c890e36e64.
-  Download scheduling, bitmap adaptation and border trimming are derived from
-  reader/domain/DownloadSlots.kt, core/parser/BitmapWrapper.kt and
-  core/ui/image/TrimTransformation.kt. The host parser context, source request dispatch,
-  page loading and reader modes are adapted to the Fuyu architecture.
-  Kotatsu-Redo contributors retain their copyright.
-  kotatsu-parsers-redo — https://github.com/Kotatsu-Redo/kotatsu-parsers-redo
-  Revision: 5f2e793e97dfb482605c156f1f1c70706df84a2c (built-in artifact as used by Kotatsu-Redo).
-  Both are licensed under GNU GPL v3. The combined Fuyu application is distributed
-  under GPL v3; full license: LICENSE. Existing third-party license notices remain intact.
+Launcher artwork supplied for Fuyu is preserved in branding/fuyu.svg.

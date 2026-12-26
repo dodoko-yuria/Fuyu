@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fuyu</string>
+    <string name="home_library">Библиотека</string>
+    <string name="home_history">История</string>
+    <string name="home_sources">Источники</string>
+    <string name="home_settings">Настройки</string>
+    <string name="library_empty">В библиотеке пока нет манги</string>
+    <string name="history_empty">Вы ещё ничего не читали</string>
+    <string name="open_sources">Открыть источники</string>
+    <string name="favorite_add">В библиотеку</string>
+    <string name="favorite_remove">Из библиотеки</string>
+    <string name="saved_source_missing">Источник больше недоступен</string>
+    <string name="theme_title">Тема</string>
+    <string name="theme_system">Системная</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="theme_amoled">AMOLED</string>
+    <string name="material_you">Material You</string>
+    <string name="language_title">Язык интерфейса</string>
+    <string name="language_system">Системный</string>
+    <string name="language_ru">Русский</string>
+    <string name="language_en">English</string>
+    <string name="reader_defaults">Читалка</string>
+    <string name="web_back">Назад</string>
+</resources>

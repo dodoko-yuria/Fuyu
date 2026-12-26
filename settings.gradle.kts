@@ -6,11 +6,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // The pinned parser artifact uses the same JitPack coordinate as Kotatsu-Redo.
         maven("https://jitpack.io") {
             content { includeGroup("com.github.clquwu") }
         }
     }
 }
-rootProject.name = "Sakura"
-include(":app", ":plugin-runtime")
+rootProject.name = "Fuyu"
+include(":app")

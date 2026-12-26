@@ -1,14 +1,12 @@
 name: Release
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: sakura-release
+  group: fuyu-release
   cancel-in-progress: false
 
 jobs:
@@ -63,12 +61,12 @@ jobs:
         run: |
           code=$(( $(git show -s --format=%ct "$GITHUB_SHA") - 1577836800 ))
           test "$code" -gt 1000 && test "$code" -le 2100000000
-          echo "SAKURA_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "FUYU_VERSION_CODE=$code" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - uses: android-actions/setup-android@v3
         with:
@@ -77,7 +75,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 9.4.1
           cache-cleanup: on-success
           # Signing configuration may contain credentials; never export it unencrypted.
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
@@ -89,18 +86,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          KEYSTORE_PATH="$RUNNER_TEMP/sakura.jks"
+          KEYSTORE_PATH="$RUNNER_TEMP/fuyu.jks"
           printf '%s' "$SAKURA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           if [ ! -s "$KEYSTORE_PATH" ]; then
             echo "::error::Не удалось декодировать keystore"
             exit 1
           fi
-          echo "SAKURA_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "SAKURA_KEY_PASSWORD=$SAKURA_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "FUYU_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "FUYU_KEY_PASSWORD=$SAKURA_KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: assembleRelease
         id: assemble
-        run: gradle :app:assembleRelease --configuration-cache --stacktrace --profile
+        run: ./gradlew :app:assembleRelease --configuration-cache --stacktrace --profile
 
       - name: Профиль сборки Release
         if: ${{ always() && (steps.assemble.outcome == 'success' || steps.assemble.outcome == 'failure') }}
@@ -128,7 +125,6 @@ jobs:
           stages = {
               "Total Build Time": "Время сборки Gradle",
               "Configuring Projects": "Конфигурация проектов",
-              ":plugin-runtime:compileReleaseKotlin": "Kotlin, среда плагинов",
               ":app:compileReleaseKotlin": "Kotlin, приложение",
               ":app:minifyReleaseWithR8": "R8",
               ":app:lintVitalAnalyzeRelease": "Анализ lintVital",
@@ -158,7 +154,7 @@ jobs:
           target = Path("release-files")
           target.mkdir()
           version = os.environ["VERSION"]
-          code = int(os.environ["SAKURA_VERSION_CODE"])
+          code = int(os.environ["FUYU_VERSION_CODE"])
           metadata = json.loads((root / "output-metadata.json").read_text())
           expected = {"arm64-v8a", "armeabi-v7a", "x86_64"}
           seen = set()
@@ -172,7 +168,7 @@ jobs:
               source = root / item["outputFile"]
               if not source.is_file() or not source.stat().st_size:
                   raise SystemExit("Missing APK: " + str(source))
-              shutil.copyfile(source, target / f"Sakura-v{version}-{abi}.apk")
+              shutil.copyfile(source, target / f"Fuyu-v{version}-{abi}.apk")
               seen.add(abi)
           if seen != expected:
               raise SystemExit("Missing ABI: " + str(expected - seen))
@@ -199,7 +195,7 @@ jobs:
           fi
           files=()
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            apk="release-files/Sakura-$tag-$abi.apk"
+            apk="release-files/Fuyu-$tag-$abi.apk"
             test -s "$apk"
             files+=("$apk")
           done
@@ -209,7 +205,7 @@ jobs:
             exit 1
           fi
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "Sakura $tag" \
+            --target "$GITHUB_SHA" --title "Fuyu $tag" \
             --notes-file release-files/release-notes.md --draft \
             "${files[@]}"
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/release-assets.json"
@@ -217,7 +213,7 @@ jobs:
           import json, os
           from pathlib import Path
           version = os.environ["VERSION"]
-          expected = {f"Sakura-v{version}-{abi}.apk" for abi in ("arm64-v8a", "armeabi-v7a", "x86_64")}
+          expected = {f"Fuyu-v{version}-{abi}.apk" for abi in ("arm64-v8a", "armeabi-v7a", "x86_64")}
           assets = json.loads(Path(os.environ["RUNNER_TEMP"], "release-assets.json").read_text())["assets"]
           if {a["name"] for a in assets} != expected or any(a["size"] <= 0 for a in assets):
               raise SystemExit("Release assets incomplete; draft was not published")

@@ -17,9 +17,9 @@ jobs:
         run: |
           code=$(( $(git show -s --format=%ct "$GITHUB_SHA") - 1577836800 ))
           test "$code" -gt 1000 && test "$code" -le 2100000000
-          echo "SAKURA_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "FUYU_VERSION_CODE=$code" >> "$GITHUB_ENV"
 
-      - name: Проверка структуры исходников Sakura
+      - name: Проверка структуры исходников Fuyu
         shell: bash
         run: |
           test -f "$GITHUB_WORKSPACE/settings.gradle.kts" || {
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - uses: android-actions/setup-android@v3
         with:
@@ -44,7 +44,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 9.4.1
           cache-cleanup: on-success
           # Optional: without this key configuration-cache entries are not exported.
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
@@ -59,7 +58,11 @@ jobs:
           SAKURA_KEY_PASSWORD: ${{ secrets.SAKURA_KEY_PASSWORD }}
         shell: bash
         run: |
-          KEYSTORE_PATH="$RUNNER_TEMP/sakura.jks"
+          KEYSTORE_PATH="$RUNNER_TEMP/fuyu.jks"
+          if [ -z "$SAKURA_KEYSTORE_BASE64" ]; then
+            echo "Signing secret is absent. Using the default debug key."
+            exit 0
+          fi
           printf '%s' "$SAKURA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
 
           if [ ! -s "$KEYSTORE_PATH" ]; then
@@ -67,12 +70,12 @@ jobs:
             exit 1
           fi
 
-          echo "SAKURA_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "SAKURA_KEY_PASSWORD=$SAKURA_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "FUYU_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "FUYU_KEY_PASSWORD=$SAKURA_KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Тестируем и собираем Debug
         working-directory: ${{ github.workspace }}
-        run: gradle :app:testDebugUnitTest :app:assembleDebug --configuration-cache --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --configuration-cache --stacktrace
 
       - name: Проверяем наличие Debug APK
         shell: bash
