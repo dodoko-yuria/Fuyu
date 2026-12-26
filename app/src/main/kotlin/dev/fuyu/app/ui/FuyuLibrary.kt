@@ -4,237 +4,313 @@ package dev.fuyu.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
 import dev.fuyu.app.manga.*
+import dev.fuyu.app.ui.library.LibraryAppearanceDialog
+import dev.fuyu.app.ui.settings.SettingsRadioRow
 import dev.fuyu.app.uiText
 import kotlinx.coroutines.launch
 
+@Composable
+internal fun ShelfCover(entry: ShelfEntry, vm: MangaViewModel, modifier: Modifier) {
+    val manga = remember(entry) { vm.restore(entry) }
+    if (manga != null) dev.fuyu.app.manga.MangaCover(manga, vm.coverLoader, modifier)
+    else Spacer(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
+}
+
+internal val ShelfEntry.unread: Int get() = (chapterCount - completedChapters.size).coerceAtLeast(0)
+internal val ShelfEntry.finished: Boolean get() = chapterCount > 0 && unread == 0
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FuyuLibrary(vm: MangaViewModel, bottomBar: @Composable () -> Unit, onSources: () -> Unit) {
+internal fun FuyuLibrary(vm: MangaViewModel, bottomBar: @Composable () -> Unit, onSources: () -> Unit, onBookmarks: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("fuyu_library_view", 0) }
-    val state by vm.categories.collectAsStateWithLifecycle()
-    val entries by vm.entries.collectAsStateWithLifecycle()
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    val category = state.visible.find { it.id == selected } ?: state.visible.first()
-    var menu by remember { mutableStateOf(false) }
-    var search by rememberSaveable { mutableStateOf(false) }
+    val cats by vm.categories.collectAsStateWithLifecycle()
+    val allEntries by vm.entries.collectAsStateWithLifecycle()
+    val busy by vm.checking.collectAsStateWithLifecycle()
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val downloaded = remember(downloads) { downloads.mapTo(hashSetOf()) { it.entry.key } }
+    var selectedCat by rememberSaveable { mutableStateOf<String?>(null) }
+    val category = cats.visible.find { it.id == selectedCat } ?: cats.visible.first()
     var query by rememberSaveable { mutableStateOf("") }
-    var dialog by rememberSaveable { mutableStateOf("") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var viewDialog by remember { mutableStateOf(false) }
+    var appearanceDialog by remember { mutableStateOf(false) }
     var managing by rememberSaveable { mutableStateOf(false) }
-    var assigning by rememberSaveable { mutableStateOf<String?>(null) }
-    var removing by remember { mutableStateOf<ShelfEntry?>(null) }
-    var list by remember { mutableStateOf(prefs.getBoolean("list", false)) }
+    var assigning by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var downloadDialog by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
     var columns by remember { mutableIntStateOf(prefs.getInt("columns", 0).coerceIn(0, 6)) }
+    var listMode by remember { mutableStateOf(prefs.getBoolean("list", false)) }
     var filter by remember { mutableStateOf(LibraryFilter.entries.find { it.name == prefs.getString("filter", null) } ?: LibraryFilter.ALL) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val missing = uiText(R.string.saved_source_missing)
-    val visible = remember(entries, state, category, query, filter) {
-        val members = entries.filter { it.favorite && category.id in state.membership(it.key) &&
-            it.title.contains(query.trim(), ignoreCase = true) }
-        val ordered = filterLibrary(sortLibrary(members, category.sort), filter)
-        val pins = state.pins[category.id].orEmpty().withIndex().associate { it.value to it.index }
+    LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    val members = remember(allEntries, cats, category) {
+        allEntries.filter { it.favorite && category.id in cats.membership(it.key) }
+    }
+    val entries = remember(members, category, cats, query, filter, downloaded) {
+        val ordered = filterLibrary(sortLibrary(members.filter { it.title.contains(query.trim(), true) }, category.sort), filter, downloaded)
+        val pins = cats.pins[category.id].orEmpty().withIndex().associate { it.value to it.index }
         ordered.sortedBy { pins[it.key] ?: Int.MAX_VALUE }
     }
+    val selecting = selected.isNotEmpty()
+    BackHandler(enabled = selecting || searchOpen) {
+        if (selecting) selected = emptySet() else { searchOpen = false; query = "" }
+    }
+    LaunchedEffect(entries) { selected = selected.intersect(entries.mapTo(hashSetOf()) { it.key }) }
     if (managing) {
         CategoryManageScreen(vm) { managing = false }
         return
     }
-    BackHandler(enabled = search) { search = false; query = "" }
     Scaffold(
+        snackbarHost = { FuyuSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = {
-                    if (search) {
-                        val focus = remember { FocusRequester() }
-                        LaunchedEffect(Unit) { focus.requestFocus() }
-                        TextField(value = query, onValueChange = { query = it }, singleLine = true,
-                            placeholder = { Text(uiText(R.string.library_search)) },
-                            modifier = Modifier.fillMaxWidth().focusRequester(focus))
-                    } else Text(uiText(R.string.home_library))
-                },
-                navigationIcon = {
-                    if (search) IconButton(onClick = { search = false; query = "" }) {
-                        Icon(Icons.Default.Close, uiText(R.string.action_close))
-                    }
-                },
-                actions = {
-                    if (!search) Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.library_actions)) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
-                                onClick = { menu = false; search = true })
-                            DropdownMenuItem(text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) },
-                                onClick = { menu = false; dialog = "sort" })
-                            DropdownMenuItem(text = { Text(uiText(R.string.library_view)) }, leadingIcon = { Icon(Icons.Default.GridView, null) },
-                                onClick = { menu = false; dialog = "view" })
-                            DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
-                                onClick = { menu = false; managing = true })
+            if (selecting) {
+                TopAppBar(
+                    title = { Text(selected.size.toString()) },
+                    navigationIcon = { IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Default.Close, uiText(R.string.ui_107)) } },
+                    actions = { IconButton(onClick = { selected = entries.mapTo(hashSetOf()) { it.key } }) {
+                        Icon(Icons.Default.SelectAll, uiText(R.string.ui_204))
+                    } },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                )
+            } else {
+                TopAppBar(
+                    title = { if (searchOpen) ToolbarSearch(query, { query = it }, uiText(R.string.library_search)) else Text(uiText(R.string.ui_205)) },
+                    navigationIcon = { if (searchOpen) IconButton(onClick = { searchOpen = false; query = "" }) {
+                        Icon(Icons.Default.Close, uiText(R.string.ui_107))
+                    } },
+                    actions = {
+                        if (!searchOpen) IconButton(onClick = vm::checkUpdates, enabled = !busy && allEntries.any { it.favorite }) {
+                            Icon(Icons.Default.Refresh, uiText(R.string.ui_206))
                         }
-                    }
-                },
-            )
+                        if (!searchOpen) Box {
+                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.library_view)) }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) }, onClick = { menuOpen = false; searchOpen = true })
+                                DropdownMenuItem(text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) }, onClick = { menuOpen = false; viewDialog = true })
+                                DropdownMenuItem(text = { Text(uiText(R.string.library_view)) }, leadingIcon = { Icon(Icons.Default.GridView, null) }, onClick = { menuOpen = false; appearanceDialog = true })
+                                DropdownMenuItem(text = { Text(uiText(R.string.fuyu_bookmarks)) }, leadingIcon = { Icon(Icons.Default.Bookmark, null) }, onClick = { menuOpen = false; onBookmarks() })
+                                DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) }, onClick = { menuOpen = false; managing = true })
+                            }
+                        }
+                    },
+                )
+            }
         },
-        bottomBar = bottomBar,
-        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (selecting) Surface(color = MaterialTheme.colorScheme.background) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    IconButton(onClick = { assigning = true }) { Icon(Icons.AutoMirrored.Filled.Label, uiText(R.string.category_assign)) }
+                    IconButton(onClick = {
+                        val pins = cats.pins[category.id].orEmpty()
+                        val pin = selected.any { it !in pins }
+                        selected.filter { (it in pins) != pin }.forEach { vm.togglePin(category.id, it) }
+                        selected = emptySet()
+                    }) { Icon(Icons.Default.PushPin, uiText(R.string.category_pin)) }
+                    IconButton(onClick = { vm.markEntriesRead(selected, true); selected = emptySet() }) { Icon(Icons.Default.DoneAll, uiText(R.string.ui_210)) }
+                    IconButton(onClick = { vm.markEntriesRead(selected, false); selected = emptySet() }) { Icon(Icons.Default.RemoveDone, uiText(R.string.ui_211)) }
+                    IconButton(onClick = { downloadDialog = true }) { Icon(Icons.Default.Download, uiText(R.string.library_download_title)) }
+                    IconButton(onClick = { deleting = true }) { Icon(Icons.Default.Delete, uiText(R.string.ui_213)) }
+                }
+            } else bottomBar()
+        },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
-            if (state.visible.size > 1) {
-                val index = state.visible.indexOfFirst { it.id == category.id }.coerceAtLeast(0)
-                ScrollableTabRow(selectedTabIndex = index, edgePadding = 8.dp) {
-                    state.visible.forEach { cat ->
-                        Tab(selected = cat.id == category.id, onClick = { selected = cat.id },
-                            text = { Text(cat.title(), maxLines = 1) })
+        if (allEntries.none { it.favorite }) {
+            Column(Modifier.padding(pad).fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(uiText(R.string.library_empty), textAlign = TextAlign.Center)
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onSources) { Text(uiText(R.string.open_sources)) }
+            }
+        } else Column(Modifier.padding(pad).fillMaxSize()) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            val visibleCategories = cats.visible
+            if (visibleCategories.size > 1) {
+                val categoryScroll = rememberLazyListState()
+                LaunchedEffect(category.id, visibleCategories) {
+                    val index = visibleCategories.indexOfFirst { it.id == category.id }
+                    if (index >= 0 && categoryScroll.layoutInfo.visibleItemsInfo.none { it.index == index }) categoryScroll.scrollToItem(index)
+                }
+                LazyRow(state = categoryScroll, contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(visibleCategories, key = { it.id }) { cat ->
+                        val active = category.id == cat.id
+                        Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                            .selectable(active, role = Role.Tab, onClick = { selectedCat = cat.id })
+                            .height(40.dp).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(cat.title(), color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                style = MaterialTheme.typography.bodyMedium, maxLines = 1, modifier = Modifier.weight(1f).padding(top = 9.dp))
+                            Box(Modifier.fillMaxWidth().height(2.dp).background(
+                                if (active) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                                RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
+                        }
                     }
                 }
             }
-            if (visible.isEmpty()) {
-                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(uiText(if (entries.none { it.favorite }) R.string.library_empty else R.string.library_no_results))
-                        if (entries.none { it.favorite }) Button(onClick = onSources) { Text(uiText(R.string.open_sources)) }
-                    }
-                }
+            if (entries.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(uiText(R.string.library_no_results), textAlign = TextAlign.Center)
             } else LazyVerticalGrid(
-                columns = if (list) GridCells.Fixed(1) else if (columns < 2) GridCells.Adaptive(110.dp) else GridCells.Fixed(columns.coerceIn(2, 6)),
+                columns = if (listMode) GridCells.Fixed(1) else if (columns < 2) GridCells.Adaptive(110.dp) else GridCells.Fixed(columns.coerceIn(2, 6)),
                 modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(visible, key = { it.key }) { entry ->
-                    val manga = remember(entry) { vm.restore(entry) }
-                    val open = { if (!vm.openSaved(entry)) scope.launch { snackbar.showSnackbar(missing) }; Unit }
-                    LibraryCard(entry, manga, vm, list, entry.key in state.pins[category.id].orEmpty(), open,
-                        onAssign = { assigning = entry.key },
-                        onPin = { vm.togglePin(category.id, entry.key) },
-                        onRemove = { removing = entry })
+                items(entries, key = { it.key }) { e ->
+                    LibraryCard(e, vm, pinned = e.key in cats.pins[category.id].orEmpty(), listMode = listMode, selected = e.key in selected,
+                        onClick = {
+                            if (selecting) selected = if (e.key in selected) selected - e.key else selected + e.key
+                            else if (!vm.openSaved(e)) scope.launch { snackbar.showSnackbar(missing) }
+                        }, onLongClick = { selected = selected + e.key })
                 }
             }
         }
     }
-    if (dialog == "sort") {
+    if (viewDialog) {
         var sort by rememberSaveable(category.id) { mutableStateOf(category.sort) }
         var chosenFilter by rememberSaveable { mutableStateOf(filter) }
-        AlertDialog(onDismissRequest = { dialog = "" }, title = { Text(uiText(R.string.library_sort_filter)) },
-            text = {
-                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    SectionTitle(uiText(R.string.library_sort))
-                    SortChoices(sort) { sort = it }
-                    SectionTitle(uiText(R.string.library_filter))
-                    LibraryFilter.entries.forEach { option ->
-                        RadioChoice(uiText(option.label), chosenFilter == option) { chosenFilter = option }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = {
-                vm.setCategorySort(category, sort); filter = chosenFilter
-                prefs.edit().putString("filter", filter.name).apply(); dialog = ""
-            }) { Text(uiText(R.string.action_apply)) } },
-            dismissButton = { TextButton(onClick = { dialog = "" }) { Text(uiText(R.string.action_cancel)) } },
-        )
-    }
-    if (dialog == "view") AlertDialog(onDismissRequest = { dialog = "" }, title = { Text(uiText(R.string.library_view)) },
-        text = {
-            Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !list, onClick = { list = false; prefs.edit().putBoolean("list", false).apply() },
-                        label = { Text(uiText(R.string.library_grid)) })
-                    FilterChip(selected = list, onClick = { list = true; prefs.edit().putBoolean("list", true).apply() },
-                        label = { Text(uiText(R.string.library_list)) })
-                }
-                if (!list) {
-                    Text(if (columns < 2) uiText(R.string.library_auto) else "${uiText(R.string.library_columns)}: $columns")
-                    Slider(value = if (columns < 2) 1f else columns.toFloat(), valueRange = 1f..6f, steps = 4,
-                        onValueChange = { columns = if (it < 1.5f) 0 else kotlin.math.round(it).toInt().coerceIn(2, 6)
-                            prefs.edit().putInt("columns", columns).apply() })
-                }
+        SortFilterDialog(onDismiss = { viewDialog = false }, onConfirm = {
+            vm.setCategorySort(category, sort); filter = chosenFilter
+            prefs.edit().putString("filter", filter.name).apply(); viewDialog = false
+        }) {
+            SortFilterRows(LibrarySort.entries.map { it.label }, sort.ordinal) { sort = LibrarySort.entries[it] }
+            Spacer(Modifier.height(12.dp))
+            SortFilterRows(listOf(R.string.filter_all, R.string.filter_unread, R.string.filter_finished, R.string.filter_not_finished,
+                R.string.fuyu_downloaded, R.string.fuyu_not_downloaded), chosenFilter.ordinal) {
+                chosenFilter = LibraryFilter.entries[it]
             }
-        }, confirmButton = { TextButton(onClick = { dialog = "" }) { Text(uiText(R.string.action_close)) } })
-    assigning?.let { key -> CategoryAssignDialog(key, vm) { assigning = null } }
-    removing?.let { entry ->
-        AlertDialog(onDismissRequest = { removing = null }, title = { Text(uiText(R.string.library_remove)) },
-            text = { Text(entry.title) },
-            confirmButton = { TextButton(onClick = { vm.removeFavorite(entry.key); removing = null }) { Text(uiText(R.string.action_delete)) } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text(uiText(R.string.action_cancel)) } })
+        }
     }
+    if (appearanceDialog) LibraryAppearanceDialog(columns, listMode,
+        onColumns = { columns = it; prefs.edit().putInt("columns", it).apply() },
+        onList = { listMode = it; prefs.edit().putBoolean("list", it).apply() }, onDismiss = { appearanceDialog = false })
+    if (downloadDialog) BatchDownloadDialog(onDismiss = { downloadDialog = false }, onConfirm = { mode, count ->
+        vm.downloadEntries(selected, mode, count); downloadDialog = false; selected = emptySet()
+    })
+    if (assigning) BulkCategoryDialog(selected, vm) { assigning = false; selected = emptySet() }
+    if (deleting) FuyuAlertDialog(onDismissRequest = { deleting = false }, title = { Text(uiText(R.string.library_remove)) },
+        text = { Text(uiText(R.string.fuyu_remove_selected, selected.size)) },
+        confirmButton = { TextButton(onClick = { selected.forEach(vm::removeFavorite); selected = emptySet(); deleting = false }) { Text(uiText(R.string.action_delete)) } },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text(uiText(R.string.action_cancel)) } })
 }
 
-private val LibraryFilter.label: Int get() = when (this) {
-    LibraryFilter.ALL -> R.string.filter_all
-    LibraryFilter.UNREAD -> R.string.filter_unread
-    LibraryFilter.FINISHED -> R.string.filter_finished
-    LibraryFilter.NOT_FINISHED -> R.string.filter_not_finished
+@Composable
+internal fun BulkCategoryDialog(keys: Set<String>, vm: MangaViewModel, onClose: () -> Unit) {
+    val cats by vm.categories.collectAsStateWithLifecycle()
+    var changes by remember { mutableStateOf(emptyMap<String, Boolean>()) }
+    FuyuAlertDialog(onDismissRequest = onClose, title = { Text(uiText(R.string.category_assign)) },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text(uiText(R.string.fuyu_category_selected, keys.size), style = MaterialTheme.typography.bodySmall)
+                cats.categories.filterNot { it.system }.forEach { cat ->
+                    val all = keys.all { cat.id in cats.membership(it) }
+                    val checked = changes[cat.id] ?: all
+                    FuyuCheckRow(cat.name, checked) { changes = changes + (cat.id to it) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            keys.forEach { key ->
+                var ids = cats.assignments[key].orEmpty()
+                changes.forEach { (id, checked) -> ids = if (checked) ids + id else ids - id }
+                vm.assignCategories(key, ids)
+            }
+            onClose()
+        }) { Text(uiText(R.string.action_apply)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(uiText(R.string.action_cancel)) } })
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryCard(
-    entry: ShelfEntry, manga: org.koitharu.kotatsu.parsers.model.Manga?, vm: MangaViewModel,
-    list: Boolean, pinned: Boolean, onOpen: () -> Unit, onAssign: () -> Unit, onPin: () -> Unit, onRemove: () -> Unit,
-) {
-    var menu by remember { mutableStateOf(false) }
-    val menuContent: @Composable () -> Unit = {
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.library_actions)) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text(uiText(R.string.category_assign)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
-                    onClick = { menu = false; onAssign() })
-                DropdownMenuItem(text = { Text(uiText(if (pinned) R.string.category_unpin else R.string.category_pin)) },
-                    leadingIcon = { Icon(Icons.Default.PushPin, null) }, onClick = { menu = false; onPin() })
-                DropdownMenuItem(text = { Text(uiText(R.string.library_remove)) }, leadingIcon = { Icon(Icons.Default.Delete, null) },
-                    onClick = { menu = false; onRemove() })
-            }
+private fun LibraryCard(e: ShelfEntry, vm: MangaViewModel, pinned: Boolean, listMode: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    if (listMode) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ShelfCover(e, vm, Modifier.width(54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)))
+            ItemTitle(e.title, modifier = Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (pinned) Icon(Icons.Default.PushPin, uiText(R.string.pinned_title))
+            if (e.finished) FinishedBadge(Modifier.padding(4.dp)) else if (e.unread > 0) Text(e.unread.toString())
         }
+        return
     }
-    if (list) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-        .combinedClickable(onClick = onOpen, onLongClick = { menu = true }).padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        val cover = Modifier.width(54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-        if (manga != null) MangaCover(manga, vm.coverLoader, cover) else Spacer(cover)
-        Text(entry.title, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (pinned) Icon(Icons.Default.PushPin, null)
-        menuContent()
-    } else Column(Modifier.clip(RoundedCornerShape(12.dp))
-        .combinedClickable(onClick = onOpen, onLongClick = { menu = true }).padding(4.dp)) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .clip(shape)
+            .then(
+                if (selected) Modifier
+                    .border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                else Modifier
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(4.dp)
+    ) {
         Box {
-            val cover = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-            if (manga != null) MangaCover(manga, vm.coverLoader, cover) else Spacer(cover)
-            if (pinned) Icon(Icons.Default.PushPin, null, Modifier.align(Alignment.TopStart).padding(6.dp)
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(4.dp)).padding(3.dp), tint = MaterialTheme.colorScheme.primary)
-            Box(Modifier.align(Alignment.TopEnd).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(8.dp))) {
-                menuContent()
+            ShelfCover(
+                e, vm, Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+            if (pinned) Icon(Icons.Default.PushPin, uiText(R.string.pinned_title), Modifier.align(Alignment.TopEnd).padding(4.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp)).padding(2.dp), tint = MaterialTheme.colorScheme.primary)
+            if (e.unread > 0) {
+                Text(
+                    e.unread.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            } else if (e.finished) {
+                FinishedBadge(Modifier.align(Alignment.TopStart).padding(4.dp))
             }
         }
-        Text(entry.title, Modifier.padding(top = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+        ItemTitle(
+            e.title,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
+

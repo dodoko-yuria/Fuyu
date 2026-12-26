@@ -11,13 +11,14 @@ import java.util.UUID
 internal const val UNCATEGORIZED = "uncategorized"
 
 internal enum class LibrarySort { RECENT, TITLE, PROGRESS, ADDED }
-internal enum class LibraryFilter { ALL, UNREAD, FINISHED, NOT_FINISHED }
+internal enum class LibraryFilter { ALL, UNREAD, FINISHED, NOT_FINISHED, DOWNLOADED, NOT_DOWNLOADED }
 
 internal data class LibraryCategory(
     val id: String,
     val name: String = "",
     val sort: LibrarySort = LibrarySort.RECENT,
     val visible: Boolean = true,
+    val tracking: Boolean = true,
 ) {
     val system: Boolean get() = id == UNCATEGORIZED
 }
@@ -29,6 +30,7 @@ internal data class CategoryState(
 ) {
     fun membership(key: String): Set<String> = assignments[key].orEmpty().ifEmpty { setOf(UNCATEGORIZED) }
     val visible: List<LibraryCategory> get() = categories.filter { it.visible }
+    fun shouldTrack(key: String): Boolean = categories.any { it.id in membership(key) && it.tracking }
 }
 
 /** Categories and memberships are independent of manga metadata. Deleting a category keeps its manga. */
@@ -46,7 +48,7 @@ internal class LibraryCategories(context: Context) {
                 val id = c.getString("id")
                 LibraryCategory(id, c.optString("name"),
                     LibrarySort.entries.find { it.name == c.optString("sort") } ?: LibrarySort.RECENT,
-                    c.optBoolean("visible", true))
+                    c.optBoolean("visible", true), c.optBoolean("tracking", true))
             }.getOrNull()
         }.distinctBy { it.id }
         val system = users.find { it.system }?.copy(name = "") ?: LibraryCategory(UNCATEGORIZED)
@@ -66,12 +68,14 @@ internal class LibraryCategories(context: Context) {
         CategoryState(if (categories.none { it.visible }) categories.map { if (it.system) it.copy(visible = true) else it } else categories, assignments, pins)
     }.getOrDefault(CategoryState())
 
+    @Synchronized fun reload() { _state.value = load() }
+
     @Synchronized
     private fun change(transform: (CategoryState) -> CategoryState) {
         val next = transform(_state.value)
         val categories = JSONArray().apply {
             next.categories.forEach { c ->
-                put(JSONObject().put("id", c.id).put("name", c.name).put("sort", c.sort.name).put("visible", c.visible))
+                put(JSONObject().put("id", c.id).put("name", c.name).put("sort", c.sort.name).put("visible", c.visible).put("tracking", c.tracking))
             }
         }
         val assignments = JSONObject().apply {
@@ -82,14 +86,14 @@ internal class LibraryCategories(context: Context) {
         _state.value = next
     }
 
-    fun save(id: String?, name: String, sort: LibrarySort, visible: Boolean) = change { s ->
+    fun save(id: String?, name: String, sort: LibrarySort, visible: Boolean, tracking: Boolean = true) = change { s ->
         if (id == null) {
-            if (name.isBlank()) s else s.copy(categories = s.categories + LibraryCategory(UUID.randomUUID().toString(), name.trim(), sort, visible))
+            if (name.isBlank()) s else s.copy(categories = s.categories + LibraryCategory(UUID.randomUUID().toString(), name.trim(), sort, visible, tracking))
         } else {
             val current = s.categories.find { it.id == id } ?: return@change s
             val canHide = s.categories.any { it.id != id && it.visible }
             val updated = current.copy(name = if (current.system) "" else name.trim().ifBlank { current.name },
-                sort = sort, visible = visible || !canHide)
+                sort = sort, visible = visible || !canHide, tracking = tracking)
             s.copy(categories = s.categories.map { if (it.id == id) updated else it })
         }
     }
@@ -142,8 +146,10 @@ internal fun sortLibrary(entries: List<ShelfEntry>, sort: LibrarySort): List<She
     }
 }
 
-internal fun filterLibrary(entries: List<ShelfEntry>, filter: LibraryFilter): List<ShelfEntry> = entries.filter {
+internal fun filterLibrary(entries: List<ShelfEntry>, filter: LibraryFilter, downloaded: Set<String> = emptySet()): List<ShelfEntry> = entries.filter {
     when (filter) {
+        LibraryFilter.DOWNLOADED -> it.key in downloaded
+        LibraryFilter.NOT_DOWNLOADED -> it.key !in downloaded
         LibraryFilter.ALL -> true
         LibraryFilter.UNREAD -> it.chapterCount > it.completedChapters.size
         LibraryFilter.FINISHED -> it.chapterCount > 0 && it.completedChapters.size >= it.chapterCount

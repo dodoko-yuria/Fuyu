@@ -29,7 +29,7 @@ internal data class CachedMangaPage(val file: File, val width: Int, val height: 
 }
 
 /** A file cache instead of keeping decoded chapter bitmaps in the heap. */
-internal class MangaPageCache(context: Context, private val host: MangaParserContext) {
+internal class MangaPageCache(context: Context, private val host: MangaParserContext, private val downloads: MangaDownloads) {
     private val directory = File(context.cacheDir, "fuyu_manga_pages")
     // Stable striped locks bound memory usage and serialize visible/prefetch access to the same file.
     private val locks = Array(32) { Mutex() }
@@ -37,6 +37,7 @@ internal class MangaPageCache(context: Context, private val host: MangaParserCon
 
     suspend fun load(chapter: MangaChapter, page: MangaPage, slots: DownloadSlots): CachedMangaPage =
         withContext(Dispatchers.IO) {
+            downloads.pageFile(chapter, page)?.let { readInfo(it) }?.let { return@withContext it }
             val name = mangaKey(chapter.source.name, chapter.id, page.id)
             val lock = locks[(name.hashCode() and Int.MAX_VALUE) % locks.size]
             lock.withLock {
@@ -139,6 +140,16 @@ internal class MangaPageCache(context: Context, private val host: MangaParserCon
                 if (file.delete()) { bytes -= size; count-- }
             }
         }
+    }
+
+    suspend fun size(): Long = withContext(Dispatchers.IO) { directory.listFiles().orEmpty().sumOf { it.length() } }
+
+    suspend fun clear() = withContext(Dispatchers.IO) {
+        val acquired = mutableListOf<Mutex>()
+        try {
+            for (lock in locks) { lock.lock(); acquired.add(lock) }
+            directory.listFiles().orEmpty().forEach { it.delete() }
+        } finally { acquired.asReversed().forEach { it.unlock() } }
     }
 
     companion object {

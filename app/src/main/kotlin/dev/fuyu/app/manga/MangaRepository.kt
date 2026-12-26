@@ -16,16 +16,22 @@ import org.koitharu.kotatsu.parsers.model.SortOrder
 
 /** Source catalog, chapter loading, page cache and manga library. */
 internal class MangaRepository(context: Context) {
-    private val host = MangaParserContext(context)
-    val pageCache = MangaPageCache(context, host)
+    private val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+    val diagnostics = MangaDiagnostics(context)
+    private val host = MangaParserContext(context, diagnostics)
+    val downloads = MangaDownloads(context)
+    val pageCache = MangaPageCache(context, host, downloads)
     val coverLoader: ImageLoader by lazy {
         ImageLoader.Builder(context.applicationContext).components {
             add(OkHttpNetworkFetcherFactory(callFactory = { host.httpClient }))
         }.build()
     }
+    val bookmarks = MangaBookmarks(context)
+    val updates = MangaUpdates(context)
     val positions = MangaPositions(context)
     val shelf = MangaShelf(context)
     val categories = LibraryCategories(context)
+    val backup = MangaBackup(context, shelf, categories, bookmarks, updates)
 
     val sources: List<ParserMangaSource> by lazy {
         host.parsers.sources.filter {
@@ -57,11 +63,25 @@ internal class MangaRepository(context: Context) {
         }
 
     suspend fun details(manga: Manga): Manga = withContext(Dispatchers.IO) {
-        host.parser(manga.source).getDetails(manga)
+        if (connectivity?.activeNetwork == null) downloads.details(manga)?.let { return@withContext it }
+        try { host.parser(manga.source).getDetails(manga) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { downloads.details(manga) ?: throw e }
     }
 
     suspend fun pages(chapter: MangaChapter): List<MangaPage> = withContext(Dispatchers.IO) {
-        host.parser(chapter.source).getPages(chapter).also { require(it.isNotEmpty()) { "No pages" } }
+        downloads.pages(chapter) ?: host.parser(chapter.source).getPages(chapter).also { require(it.isNotEmpty()) { "No pages" } }
+    }
+
+    suspend fun download(manga: Manga, chapter: MangaChapter, progress: (Int, Int) -> Unit) {
+        downloads.download(manga, chapter, pages(chapter), pageCache, progress)
+    }
+
+    suspend fun cacheSize(): Long = pageCache.size() + (coverLoader.diskCache?.size ?: 0L)
+    suspend fun clearCache() {
+        pageCache.clear()
+        coverLoader.diskCache?.clear()
+        coverLoader.memoryCache?.clear()
     }
 
     suspend fun resolveLink(url: String): Manga? = withContext(Dispatchers.IO) {

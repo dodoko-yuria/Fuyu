@@ -37,6 +37,23 @@ class AppThemePrefs(context: Context) {
     fun setDayHour(v: Int) { _dayHour.value = v.coerceIn(0, 23); prefs.edit().putInt("themeDayHour", _dayHour.value).apply() }
     fun setNightHour(v: Int) { _nightHour.value = v.coerceIn(0, 23); prefs.edit().putInt("themeNightHour", _nightHour.value).apply() }
 
+    private val defaultTabs = listOf("history", "library", "feed", "plugins", "settings")
+    private val _tabs = MutableStateFlow(prefs.getString("tabOrder", null)?.split(',')?.let { saved ->
+        when {
+            saved.size == defaultTabs.size && saved.toSet() == defaultTabs.toSet() -> saved
+            saved.size == 4 && saved.toSet() == defaultTabs.filterNot { it == "feed" }.toSet() ->
+                saved.toMutableList().apply { add(indexOf("library") + 1, "feed") }.toList()
+            else -> defaultTabs
+        }
+    } ?: defaultTabs)
+    val tabs = _tabs.asStateFlow()
+    fun moveTab(from: Int, to: Int) {
+        if (from !in _tabs.value.indices || to !in _tabs.value.indices || from == to) return
+        val order = _tabs.value.toMutableList().apply { add(to, removeAt(from)) }.toList()
+        _tabs.value = order
+        prefs.edit().putString("tabOrder", order.joinToString(",")).apply()
+    }
+
     fun setMode(v: String) { _mode.value = v; prefs.edit().putString("mode", v).apply() }
 
     fun setMaterialYou(v: Boolean) { _materialYou.value = v; prefs.edit().putBoolean("materialYou", v).apply() }

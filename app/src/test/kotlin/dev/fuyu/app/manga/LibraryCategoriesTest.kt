@@ -40,4 +40,23 @@ class LibraryCategoriesTest {
         assertEquals(listOf(complete), filterLibrary(entries, LibraryFilter.FINISHED))
         assertEquals(listOf(partial, unknown), filterLibrary(entries, LibraryFilter.NOT_FINISHED))
     }
+    @Test
+    fun downloadFiltersUseMangaKeys() {
+        val a = entry("Alpha", 1, 1, 2)
+        val b = entry("Beta", 2, 2, 2)
+        assertEquals(listOf(a), filterLibrary(listOf(a, b), LibraryFilter.DOWNLOADED, setOf(a.key)))
+        assertEquals(listOf(b), filterLibrary(listOf(a, b), LibraryFilter.NOT_DOWNLOADED, setOf(a.key)))
+    }
+
+    @Test
+    fun trackingRespectsCategorySettingsAndUncategorizedEntries() {
+        val state = CategoryState(
+            listOf(LibraryCategory(UNCATEGORIZED), LibraryCategory("one", "One", tracking = false),
+                LibraryCategory("two", "Two")),
+            mapOf("a" to setOf("one"), "b" to setOf("one", "two")),
+        )
+        assertFalse(state.shouldTrack("a"))
+        assertTrue(state.shouldTrack("b"))
+        assertTrue(state.shouldTrack("c"))
+    }
 }

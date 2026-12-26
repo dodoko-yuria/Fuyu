@@ -6,13 +6,17 @@ Android manga reader built with Kotlin and Jetpack Compose.
 
 ## Features
 
-- Built-in Kotatsu-Redo manga sources, catalog search, source-supported sorting and chapter browsing
-- Manga library with categories, per-category sorting, filters, pinned titles and grid/list views
-- Reading history with date and title sorting
+- Sakura-inspired navigation with configurable History, Library, Feed, Sources and Settings tabs
+- Built-in Kotatsu-Redo sources grouped by language, source pinning, catalog search and source-supported sorting
+- Global search across selected sources
+- Manga library with categories, category tracking, sorting, filters, pinning and grid/list views
+- Reading history, chapter bookmarks and a local library update feed
+- Offline chapter downloads with a cancellable queue and a download manager
 - Left-to-right, right-to-left, vertical and continuous Webtoon reading
 - Zoom, pan, double tap, optional border trimming and chapter navigation
 - Page preloading, bounded disk cache and saved reading positions
-- Material You, AMOLED, Russian and English interfaces
+- Backup and restore of library, history, categories, bookmarks and reading positions
+- Reading statistics, network settings, diagnostics, Material You, AMOLED, Russian and English interfaces
 
 ## Build
 
@@ -40,8 +44,10 @@ Kotatsu-Redo. Fuyu uses its built-in parsers. Some sources may require a browser
 verification or may be unavailable. Remote parser executable bundles and
 automatic CAPTCHA resolution are not included.
 
-Images are cached within the app cache directory. The cache is bounded to
-256 MiB and 400 files. The reader decodes images to bounded dimensions.
+Reading images are cached within the app cache directory. The cache is bounded
+to 256 MiB and 400 files. Explicitly downloaded chapters are stored separately
+in app-private files and survive cache clearing. Reading backups exclude image
+downloads and network credentials. The reader decodes images to bounded dimensions.
 
 ## Artwork
 

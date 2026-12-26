@@ -13,6 +13,14 @@ class FuyuApp : Application() {
     override fun onCreate() {
         super.onCreate()
         UiLanguage.init(this)
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                getSharedPreferences("fuyu_crash", MODE_PRIVATE).edit()
+                    .putString("last", android.util.Log.getStackTraceString(error).take(64_000)).commit()
+            }
+            previousHandler?.uncaughtException(thread, error)
+        }
         startKoin {
             androidContext(this@FuyuApp)
             modules(module {

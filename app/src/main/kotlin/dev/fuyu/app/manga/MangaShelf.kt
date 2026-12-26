@@ -80,6 +80,8 @@ internal class MangaShelf(context: Context) {
         it.source == manga.source.name && it.id == manga.id && it.favorite
     }
 
+    @Synchronized fun reload() { _entries.value = load() }
+
     @Synchronized
     fun toggleFavorite(manga: Manga): Boolean {
         val previous = _entries.value.find { it.source == manga.source.name && it.id == manga.id }
@@ -104,6 +106,27 @@ internal class MangaShelf(context: Context) {
         val read = previous?.completedChapters.orEmpty() + if (completed && chapterId != null) setOf(chapterId) else emptySet()
         update(manga, previous, favorite = previous?.favorite == true,
             lastRead = System.currentTimeMillis(), addedAt = previous?.addedAt ?: 0, completedChapters = read)
+    }
+
+    /** Change chapter state without moving the reading position or adding a history entry. */
+    @Synchronized
+    fun setChapterRead(manga: Manga, ids: Set<Long>, read: Boolean) {
+        val previous = _entries.value.find { it.source == manga.source.name && it.id == manga.id }
+        val completed = previous?.completedChapters.orEmpty().let { if (read) it + ids else it - ids }
+        update(manga, previous, previous?.favorite == true, previous?.lastRead ?: 0,
+            previous?.addedAt ?: 0, completed)
+    }
+
+    /** Remove history while retaining library metadata and chapter progress. */
+    @Synchronized
+    fun removeHistory(keys: Set<String>) {
+        val next = _entries.value.mapNotNull { entry ->
+            if (entry.key !in keys) entry
+            else if (entry.favorite || entry.completedChapters.isNotEmpty()) entry.copy(lastRead = 0)
+            else null
+        }
+        prefs.edit().putString("entries", JSONArray().apply { next.forEach { put(it.json()) } }.toString()).apply()
+        _entries.value = next
     }
 
     @Synchronized

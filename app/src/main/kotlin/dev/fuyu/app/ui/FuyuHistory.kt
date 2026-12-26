@@ -1,113 +1,253 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
-import dev.fuyu.app.manga.MangaCover
 import dev.fuyu.app.manga.MangaViewModel
+import dev.fuyu.app.manga.ShelfEntry
+import dev.fuyu.app.ui.library.LibraryAppearanceDialog
 import dev.fuyu.app.uiText
 import kotlinx.coroutines.launch
-import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FuyuHistory(vm: MangaViewModel, bottomBar: @Composable () -> Unit, onSources: () -> Unit) {
+internal fun FuyuHistory(vm: MangaViewModel, bottomBar: @Composable () -> Unit, onSources: () -> Unit, onGlobalSearch: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("fuyu_library_view", 0) }
-    val entries by vm.entries.collectAsStateWithLifecycle()
+    val all by vm.entries.collectAsStateWithLifecycle()
+    var columns by remember { mutableIntStateOf(prefs.getInt("columns", 0)) }
+    var listMode by remember { mutableStateOf(prefs.getBoolean("list", false)) }
+    var menu by remember { mutableStateOf(false) }
+    var appearance by remember { mutableStateOf(false) }
+    var sortDialog by remember { mutableStateOf(false) }
     var sort by rememberSaveable { mutableIntStateOf(prefs.getInt("history_sort", 0).coerceIn(0, 2)) }
     var membership by rememberSaveable { mutableIntStateOf(prefs.getInt("history_membership", 0).coerceIn(0, 2)) }
-    var menu by remember { mutableStateOf(false) }
-    var dialog by remember { mutableStateOf(false) }
+    var readFilter by rememberSaveable { mutableIntStateOf(prefs.getInt("history_read_filter", 0).coerceIn(0, 2)) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var actionsOpen by remember { mutableStateOf(false) }
+    var assignOpen by remember { mutableStateOf(false) }
+    var deleteOpen by remember { mutableStateOf(false) }
+    var downloadDialog by remember { mutableStateOf(false) }
+    val selecting = selected.isNotEmpty()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val missing = uiText(R.string.saved_source_missing)
-    val groups = remember(entries, sort, membership) {
-        val filtered = entries.filter { it.lastRead > 0 && (membership == 0 || it.favorite == (membership == 1)) }
-        val ordered = when (sort) {
-            1 -> filtered.sortedBy { it.lastRead }
-            2 -> filtered.sortedBy { it.title.lowercase(java.util.Locale.ROOT) }
-            else -> filtered.sortedByDescending { it.lastRead }
-        }
-        if (sort == 2) listOf(0L to ordered) else ordered.groupBy {
-            Calendar.getInstance().apply {
-                timeInMillis = it.lastRead
-                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-        }.toList()
+    val filtered = remember(all, membership, readFilter) {
+        all.filter { it.lastRead > 0 && (membership == 0 || it.favorite == (membership == 1)) &&
+            (readFilter == 0 || if (readFilter == 1) it.finished else it.unread > 0) }
     }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text(uiText(R.string.home_history)) }, actions = {
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.library_actions)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) },
-                        onClick = { menu = false; dialog = true })
+    val groups = remember(filtered, sort) {
+        if (sort == 2) listOf(0L to filtered.sortedBy { it.title.lowercase(Locale.ROOT) })
+        else filtered.sortedBy { it.lastRead }.let { if (sort == 0) it.asReversed() else it }
+            .groupBy { dayStart(it.lastRead) }.toList()
+    }
+    LaunchedEffect(filtered) { selected = selected.intersect(filtered.mapTo(hashSetOf()) { it.key }) }
+    BackHandler(enabled = selecting) { selected = emptySet() }
+    Scaffold(
+        snackbarHost = { FuyuSnackbarHost(snackbar) },
+        topBar = {
+            if (selecting) TopAppBar(
+                title = { Text(selected.size.toString()) },
+                navigationIcon = { IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Default.Close, uiText(R.string.ui_107)) } },
+                actions = {
+                    IconButton(onClick = { deleteOpen = true }) { Icon(Icons.Default.Delete, uiText(R.string.ui_108)) }
+                    Box {
+                        IconButton(onClick = { actionsOpen = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
+                        DropdownMenu(actionsOpen, { actionsOpen = false }) {
+                            DropdownMenuItem(text = { Text(uiText(R.string.library_download_title)) }, leadingIcon = { Icon(Icons.Default.Download, null) },
+                                onClick = { actionsOpen = false; downloadDialog = true })
+                            DropdownMenuItem(text = { Text(uiText(R.string.category_assign)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
+                                onClick = { actionsOpen = false; vm.addFavorites(selected); assignOpen = true })
+                            DropdownMenuItem(text = { Text(uiText(R.string.ui_210)) }, leadingIcon = { Icon(Icons.Default.DoneAll, null) },
+                                onClick = { actionsOpen = false; vm.markEntriesRead(selected, true); selected = emptySet() })
+                            DropdownMenuItem(text = { Text(uiText(R.string.ui_211)) }, leadingIcon = { Icon(Icons.Default.RemoveDone, null) },
+                                onClick = { actionsOpen = false; vm.markEntriesRead(selected, false); selected = emptySet() })
+                        }
+                    }
+                }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            ) else TopAppBar(title = { Text(uiText(R.string.home_history)) }, actions = {
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text(uiText(R.string.fuyu_global_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                            onClick = { menu = false; onGlobalSearch() })
+                        DropdownMenuItem(text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) },
+                            onClick = { menu = false; sortDialog = true })
+                        DropdownMenuItem(text = { Text(uiText(R.string.library_view)) }, leadingIcon = { Icon(Icons.Default.GridView, null) },
+                            onClick = { menu = false; appearance = true })
+                    }
                 }
-            }
-        })
-    }, bottomBar = bottomBar, snackbarHost = { SnackbarHost(snackbar) }) { pad ->
-        if (groups.all { it.second.isEmpty() }) Box(Modifier.fillMaxSize().padding(pad).padding(24.dp), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(uiText(if (entries.none { it.lastRead > 0 }) R.string.history_empty else R.string.history_no_results))
-                if (entries.none { it.lastRead > 0 }) Button(onClick = onSources) { Text(uiText(R.string.open_sources)) }
-            }
-        } else LazyColumn(Modifier.fillMaxSize().padding(pad)) {
-            groups.forEach { (day, items) ->
-                if (sort != 2) item(key = "day:$day") {
-                    Text(DateFormat.getDateInstance(DateFormat.MEDIUM, context.resources.configuration.locales[0]).format(Date(day)),
-                        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
+            })
+        },
+        bottomBar = bottomBar,
+        floatingActionButton = {
+            val last = all.filter { it.lastRead > 0 }.maxByOrNull { it.lastRead }
+            if (last != null && !selecting) FloatingActionButton(onClick = {
+                if (!vm.continueSaved(last)) scope.launch { snackbar.showSnackbar(missing) }
+            }) { Icon(Icons.Default.PlayArrow, uiText(R.string.ui_110)) }
+        },
+    ) { pad ->
+        if (all.none { it.lastRead > 0 }) Column(Modifier.padding(pad).fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(uiText(R.string.history_empty), textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onSources) { Text(uiText(R.string.open_sources)) }
+        } else if (filtered.isEmpty()) Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(uiText(R.string.history_no_results))
+        } else LazyVerticalGrid(
+            columns = if (listMode) GridCells.Fixed(1) else if (columns == 0) GridCells.Adaptive(110.dp) else GridCells.Fixed(columns.coerceIn(2, 6)),
+            modifier = Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 88.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            groups.forEach { (day, list) ->
+                if (sort != 2) item(key = "day$day", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(dayLabel(day), style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
                 }
-                items(items, key = { it.key }) { entry ->
-                    val manga = remember(entry) { vm.restore(entry) }
-                    ListItem(headlineContent = { Text(entry.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(entry.authors.joinToString().ifBlank { entry.source }) },
-                        leadingContent = { if (manga != null) MangaCover(manga, vm.coverLoader, Modifier.size(60.dp, 85.dp)) },
-                        modifier = Modifier.clickable {
-                            if (!vm.openSaved(entry)) scope.launch { snackbar.showSnackbar(missing) }
-                        })
+                items(list, key = { it.key }) { e ->
+                    HistoryCard(e, vm, listMode, e.key in selected, onClick = {
+                        if (selecting) selected = if (e.key in selected) selected - e.key else selected + e.key
+                        else if (!vm.openSaved(e)) scope.launch { snackbar.showSnackbar(missing) }
+                    }, onLongClick = { selected = selected + e.key })
                 }
             }
         }
     }
-    if (dialog) {
+    if (sortDialog) {
         var order by rememberSaveable { mutableIntStateOf(sort) }
         var members by rememberSaveable { mutableIntStateOf(membership) }
-        AlertDialog(onDismissRequest = { dialog = false }, title = { Text(uiText(R.string.library_sort_filter)) },
-            text = {
-                Column {
-                    SectionTitle(uiText(R.string.library_sort))
-                    listOf(R.string.history_newest, R.string.history_oldest, R.string.history_title).forEachIndexed { index, label ->
-                        RadioChoice(uiText(label), order == index) { order = index }
-                    }
-                    SectionTitle(uiText(R.string.library_filter))
-                    listOf(R.string.filter_all, R.string.history_in_library, R.string.history_out_library).forEachIndexed { index, label ->
-                        RadioChoice(uiText(label), members == index) { members = index }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = {
-                sort = order; membership = members
-                prefs.edit().putInt("history_sort", sort).putInt("history_membership", membership).apply()
-                dialog = false
-            }) { Text(uiText(R.string.action_apply)) } },
-            dismissButton = { TextButton(onClick = { dialog = false }) { Text(uiText(R.string.action_cancel)) } })
+        var read by rememberSaveable { mutableIntStateOf(readFilter) }
+        SortFilterDialog(onDismiss = { sortDialog = false }, onConfirm = {
+            sort = order; membership = members; readFilter = read
+            prefs.edit().putInt("history_sort", sort).putInt("history_membership", membership)
+                .putInt("history_read_filter", readFilter).apply()
+            sortDialog = false
+        }) {
+            SortFilterRows(listOf(R.string.history_newest, R.string.history_oldest, R.string.history_title), order) { order = it }
+            TriStateFilter(R.string.history_in_library, R.string.history_out_library, members) { members = it }
+            TriStateFilter(R.string.filter_finished, R.string.filter_unread, read) { read = it }
+        }
+    }
+    if (appearance) LibraryAppearanceDialog(columns, listMode,
+        onColumns = { columns = it; prefs.edit().putInt("columns", it).apply() },
+        onList = { listMode = it; prefs.edit().putBoolean("list", it).apply() }, onDismiss = { appearance = false })
+    if (downloadDialog) BatchDownloadDialog(onDismiss = { downloadDialog = false }, onConfirm = { mode, count ->
+        vm.downloadEntries(selected, mode, count); downloadDialog = false; selected = emptySet()
+    })
+    if (assignOpen) BulkCategoryDialog(selected, vm) { assignOpen = false; selected = emptySet() }
+    if (deleteOpen) FuyuAlertDialog(onDismissRequest = { deleteOpen = false }, title = { Text(uiText(R.string.ui_108)) },
+        text = { Text(uiText(R.string.fuyu_remove_selected, selected.size)) },
+        confirmButton = { TextButton(onClick = { vm.removeHistory(selected); selected = emptySet(); deleteOpen = false }) { Text(uiText(R.string.action_delete)) } },
+        dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text(uiText(R.string.action_cancel)) } })
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HistoryCard(e: ShelfEntry, vm: MangaViewModel, listMode: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    if (listMode) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                ShelfCover(e, vm, Modifier.width(54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)))
+                if (e.favorite) HeartBadge(Modifier.align(Alignment.TopEnd).padding(2.dp))
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                ItemTitle(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(e.authors.joinToString().ifBlank { e.source }, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (e.finished) FinishedBadge(Modifier.padding(4.dp)) else if (e.unread > 0) Text(e.unread.toString())
+        }
+        return
+    }
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .clip(shape)
+            .then(
+                if (selected) Modifier
+                    .border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                else Modifier
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(4.dp)
+    ) {
+        Box {
+            ShelfCover(
+                e, vm, Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+            // Выделение видно по рамке и подсветке карточки, поэтому значки не прячем.
+            // Слева сверху: сколько глав осталось или значок «книга завершена». Справа сверху: роман в библиотеке.
+            if (e.unread > 0) {
+                Text(
+                    e.unread.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            } else if (e.finished) {
+                FinishedBadge(Modifier.align(Alignment.TopStart).padding(4.dp))
+            }
+            if (e.favorite) HeartBadge(Modifier.align(Alignment.TopEnd).padding(4.dp))
+        }
+        ItemTitle(
+            e.title,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/** Начало суток (мс) для группировки по датам. */
+private fun dayStart(time: Long): Long = Calendar.getInstance().apply {
+    timeInMillis = time
+    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+private fun dayLabel(day: Long): String {
+    val today = dayStart(System.currentTimeMillis())
+    return when (day) {
+        today -> uiText(R.string.ui_113)
+        dayStart(today - 1) -> uiText(R.string.ui_114)
+        else -> SimpleDateFormat("d MMMM", Locale.getDefault()).format(day)
     }
 }

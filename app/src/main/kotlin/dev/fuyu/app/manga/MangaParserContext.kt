@@ -52,7 +52,7 @@ internal const val MANGA_SOURCE_HEADER = "X-Fuyu-Manga-Source"
 internal class MangaBrowserActionRequired(val url: String) : IOException("Browser action required")
 
 /** One parser context for catalog, cover and page requests. No downloaded dex/plugin execution. */
-internal class MangaParserContext(context: Context) : MangaLoaderContext() {
+internal class MangaParserContext(context: Context, private val diagnostics: MangaDiagnostics) : MangaLoaderContext() {
     private val app = context.applicationContext
     private val parsersByName = mutableMapOf<String, MangaParser>()
     private val webMutex = Mutex()
@@ -118,11 +118,14 @@ internal class MangaParserContext(context: Context) : MangaLoaderContext() {
             .headers(headers.build())
             .tag(MangaSource::class.java, source)
             .build()
-        return if (parser == null) chain.proceed(tagged) else try {
-            parser.intercept(object : Interceptor.Chain by chain {
+        return try {
+            val response = if (parser == null) chain.proceed(tagged) else parser.intercept(object : Interceptor.Chain by chain {
                 override fun request(): Request = tagged
             })
+            diagnostics.record("${source?.name.orEmpty()} · HTTP ${response.code}", network = true, debug = response.isSuccessful)
+            response
         } catch (e: Exception) {
+            diagnostics.record("${source?.name.orEmpty()} · ${e.javaClass.simpleName}", network = true)
             if (e is IOException) throw e
             throw IOException("Manga source request failed", e)
         }

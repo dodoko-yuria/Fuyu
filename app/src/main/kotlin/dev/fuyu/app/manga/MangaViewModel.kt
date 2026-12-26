@@ -7,8 +7,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -43,13 +46,192 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
     val coverLoader get() = repository.coverLoader
     val entries = repository.shelf.entries
     val categories = repository.categories.state
-    fun saveCategory(id: String?, name: String, sort: LibrarySort, visible: Boolean) = repository.categories.save(id, name, sort, visible)
+    val backup get() = repository.backup
+    val diagnostics get() = repository.diagnostics
+    suspend fun cacheSize() = repository.cacheSize()
+    suspend fun clearCache() = repository.clearCache()
+    val downloads = repository.downloads.entries
+    private val _tasks = MutableStateFlow<Map<String, MangaDownloadTask>>(emptyMap())
+    val tasks = _tasks.asStateFlow()
+    private val downloadJobs = mutableMapOf<String, Job>()
+    private val downloadSlots = kotlinx.coroutines.sync.Semaphore(2)
+
+    fun downloadChapters(manga: Manga, chapters: List<MangaChapter>) {
+        chapters.distinctBy { it.id }.forEach { chapter ->
+            val key = mangaKey(manga.source.name, manga.id, chapter.id)
+            if (key in downloadJobs || repository.downloads.entries.value.any { it.key == key }) return@forEach
+            val task = MangaDownloadTask(key, manga.title, chapter.title ?: chapter.numberString().orEmpty(), 0, 0)
+            _tasks.update { it + (key to task) }
+            val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                try {
+                    downloadSlots.withPermit {
+                        repository.download(manga, chapter) { done, total ->
+                            _tasks.update { current -> current[key]?.let { current + (key to it.copy(done = done, total = total)) } ?: current }
+                        }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_operation_failed)) }
+            }
+            downloadJobs[key] = job
+            job.invokeOnCompletion {
+                viewModelScope.launch {
+                    if (downloadJobs[key] === job) { downloadJobs.remove(key); _tasks.update { it - key } }
+                }
+            }
+            job.start()
+        }
+    }
+
+    fun downloadEntries(keys: Set<String>, mode: MangaDownloadMode, count: Int?) {
+        viewModelScope.launch {
+            var failed = 0
+            repository.shelf.entries.value.filter { it.key in keys }.forEach { entry ->
+                try {
+                    val manga = repository.restore(entry) ?: error("Source unavailable")
+                    val details = repository.details(manga)
+                    val downloaded = repository.downloads.entries.value.filter { it.entry.key == entry.key }.mapTo(hashSetOf()) { it.chapterId }
+                    val chapters = details.chapters.orEmpty().filter { chapter ->
+                        when (mode) {
+                            MangaDownloadMode.UNREAD, MangaDownloadMode.CUSTOM -> chapter.id !in entry.completedChapters
+                            MangaDownloadMode.MISSING -> chapter.id !in downloaded
+                            MangaDownloadMode.ALL -> true
+                        }
+                    }.let { if (mode == MangaDownloadMode.CUSTOM && count != null) it.take(count) else it }
+                    downloadChapters(details, chapters)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { failed++ }
+            }
+            if (failed > 0) _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_partial_failure, failed))
+        }
+    }
+
+    fun cancelDownload(key: String) { downloadJobs[key]?.cancel() }
+    fun removeDownload(key: String) {
+        viewModelScope.launch {
+            try {
+                downloadJobs[key]?.cancel()
+                downloadJobs[key]?.join()
+                repository.downloads.remove(key)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_operation_failed)) }
+        }
+    }
+
+    val updates = repository.updates.events
+    val bookmarks = repository.bookmarks.entries
+    fun toggleBookmark(manga: Manga, chapter: MangaChapter) = repository.bookmarks.toggle(manga, chapter)
+    fun removeBookmark(key: String) = repository.bookmarks.remove(key)
+
+    fun openBookmark(mark: MangaBookmark): Boolean {
+        val manga = repository.restore(mark.entry) ?: return false
+        openedFromShelf = true
+        _state.update { it.copy(stage = MangaStage.DETAILS, manga = manga, chapter = null, session = null) }
+        perform {
+            val details = repository.details(manga)
+            currentCoroutineContext().ensureActive()
+            _state.update { it.copy(manga = details) }
+            val chapter = details.chapters.orEmpty().find { it.id == mark.chapterId }
+            if (chapter != null) openChapter(chapter)
+            else error(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_chapter_missing))
+        }
+        return true
+    }
+    private val _messages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages = _messages.asSharedFlow()
+    private val _checking = MutableStateFlow(false)
+    val checking = _checking.asStateFlow()
+    private var updateJob: Job? = null
+
+    suspend fun searchSource(source: ParserMangaSource, query: String) =
+        repository.catalog(source, 0, query, null).manga
+
+    fun continueSaved(entry: ShelfEntry): Boolean {
+        val manga = repository.restore(entry) ?: return false
+        openedFromShelf = true
+        _state.update { it.copy(stage = MangaStage.DETAILS, manga = manga, chapter = null, session = null) }
+        perform {
+            val details = repository.details(manga)
+            currentCoroutineContext().ensureActive()
+            repository.shelf.refresh(details)
+            _state.update { it.copy(manga = details) }
+            resume(details)
+        }
+        return true
+    }
+
+    fun addFavorites(keys: Set<String>) {
+        repository.shelf.entries.value.filter { it.key in keys && !it.favorite }.forEach { entry ->
+            repository.restore(entry)?.let(repository.shelf::toggleFavorite)
+        }
+    }
+
+    fun openExternal(manga: Manga) {
+        openedFromShelf = true
+        loadManga(manga)
+    }
+
+    fun removeHistory(keys: Set<String>) = repository.shelf.removeHistory(keys)
+    fun clearUpdates() = repository.updates.clear()
+
+    fun setChaptersRead(manga: Manga, ids: Set<Long>, read: Boolean) {
+        repository.shelf.setChapterRead(manga, ids, read)
+    }
+
+    fun markEntriesRead(keys: Set<String>, read: Boolean) {
+        viewModelScope.launch {
+            var failed = 0
+            val entries = repository.shelf.entries.value.filter { it.key in keys }
+            for (entry in entries) {
+                try {
+                    val manga = repository.restore(entry) ?: error("Source unavailable")
+                    val details = repository.details(manga)
+                    repository.shelf.setChapterRead(details, details.chapters.orEmpty().mapTo(hashSetOf()) { it.id }, read)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { failed++ }
+            }
+            if (failed > 0) _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_partial_failure, failed))
+        }
+    }
+
+    fun checkUpdates() {
+        if (updateJob?.isActive == true) return
+        updateJob = viewModelScope.launch {
+            _checking.value = true
+            try {
+                val limit = kotlinx.coroutines.sync.Semaphore(3)
+                val entries = repository.shelf.entries.value.filter { it.favorite && repository.categories.state.value.shouldTrack(it.key) }
+                kotlinx.coroutines.coroutineScope {
+                    entries.map { entry ->
+                        async {
+                            limit.withPermit {
+                                try {
+                                    val manga = repository.restore(entry) ?: error("Source unavailable")
+                                    val details = repository.details(manga)
+                                    val count = details.chapters.orEmpty().distinctBy { it.id }.size
+                                    if (entry.chapterCount > 0 && count > entry.chapterCount) {
+                                        repository.updates.add(entry.key, count - entry.chapterCount)
+                                    }
+                                    repository.shelf.refresh(details)
+                                    true
+                                } catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { false }
+                            }
+                        }
+                    }.map { it.await() }.count { !it }.let { failed ->
+                        if (failed > 0) _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_partial_failure, failed))
+                    }
+                }
+            } finally { _checking.value = false }
+        }
+    }
+
+    fun saveCategory(id: String?, name: String, sort: LibrarySort, visible: Boolean, tracking: Boolean = true) = repository.categories.save(id, name, sort, visible, tracking)
     fun deleteCategory(id: String) = repository.categories.delete(id)
     fun moveCategory(id: String, delta: Int) = repository.categories.move(id, delta)
     fun assignCategories(key: String, ids: Set<String>) = repository.categories.assign(key, ids)
     fun togglePin(category: String, key: String) = repository.categories.togglePin(category, key)
     fun setCategorySort(category: LibraryCategory, sort: LibrarySort) =
-        repository.categories.save(category.id, category.name, sort, category.visible)
+        repository.categories.save(category.id, category.name, sort, category.visible, category.tracking)
     private var openedFromShelf = false
 
     fun restore(entry: ShelfEntry): Manga? = repository.restore(entry)
@@ -94,7 +276,10 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (token == generation) _state.update { it.copy(error = e) }
+                if (token == generation) {
+                    repository.diagnostics.record("${_state.value.stage} · ${e.javaClass.simpleName}")
+                    _state.update { it.copy(error = e) }
+                }
             } finally {
                 if (token == generation) _state.update { it.copy(loading = false) }
             }
@@ -222,12 +407,14 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         _state.update { it.copy(crop = enabled) }
     }
 
+    fun refreshDetails() { _state.value.manga?.let(::loadManga) }
+
     fun retry() {
         val s = _state.value
         when (s.stage) {
             MangaStage.SOURCES -> Unit
             MangaStage.CATALOG -> fetchCatalog(s.query, append = s.catalog.isNotEmpty())
-            MangaStage.DETAILS -> s.manga?.let(::openManga)
+            MangaStage.DETAILS -> s.manga?.let(::loadManga)
             MangaStage.READER -> s.chapter?.let(::openChapter)
         }
     }

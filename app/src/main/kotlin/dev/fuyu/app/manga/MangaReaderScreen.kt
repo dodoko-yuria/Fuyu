@@ -3,6 +3,16 @@ package dev.fuyu.app.manga
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material3.Slider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -69,6 +79,8 @@ import dev.fuyu.app.uiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+private data class ReaderSeek(val index: Int, val revision: Int)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun MangaReaderScreen(
@@ -79,70 +91,111 @@ internal fun MangaReaderScreen(
 ) {
     val session = state.session ?: return
     var controls by rememberSaveable { mutableStateOf(true) }
-    var settings by remember { mutableStateOf(false) }
-    val modes = MangaReaderMode.entries
-    DisposableEffect(session) {
-        onDispose { session.setVisible(emptyList()) }
+    var sheet by remember { mutableStateOf("") }
+    var seek by remember(session) { mutableStateOf<ReaderSeek?>(null) }
+    var drag by remember(session) { mutableStateOf<Float?>(null) }
+    val marks by vm.bookmarks.collectAsStateWithLifecycle()
+    val bookmarked = marks.any { it.entry.source == session.manga.source.name && it.entry.id == session.manga.id && it.chapterId == session.chapter.id }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val activity = remember(context) {
+        var c: android.content.Context = context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        c as? android.app.Activity
     }
-    Scaffold(
-        containerColor = Color.Black,
-        topBar = {
-            if (controls) TopAppBar(
+    DisposableEffect(activity, view, controls) {
+        val controller = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, view) }
+        val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
+        if (controls) controller?.show(bars) else {
+            controller?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(bars)
+        }
+        onDispose { controller?.show(bars) }
+    }
+    DisposableEffect(session) { onDispose { session.setVisible(emptyList()) } }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color.Black)) {
+        key(session.chapter.id, state.mode) {
+            val initial = remember { state.pageIndex.coerceIn(session.pages.indices) }
+            if (state.mode == MangaReaderMode.WEBTOON) {
+                WebtoonReader(session, initial, state.crop, vm::selectPage, vm::completeChapter, { controls = !controls }, onOpenWeb, seek)
+            } else {
+                PagedReader(session, initial, state.mode, state.crop, vm::selectPage, { controls = !controls }, onOpenWeb, seek)
+            }
+        }
+        if (controls) {
+            androidx.compose.material3.TopAppBar(
                 title = {
                     Column {
                         Text(chapterLabel(session.chapter), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(uiText(R.string.manga_page_count, state.pageIndex + 1, session.pages.size),
-                            style = MaterialTheme.typography.labelMedium)
+                        Text(session.manga.title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
-                navigationIcon = { IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.manga_back))
+                modifier = Modifier.align(Alignment.TopCenter),
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.manga_back)) } },
+                actions = { IconButton(onClick = { sheet = "settings" }) {
+                    Icon(Icons.Default.MoreVert, uiText(R.string.manga_reader_settings))
                 } },
-                actions = {
-                    Box {
-                        IconButton(onClick = { settings = true }) {
-                            Icon(Icons.Default.Settings, uiText(R.string.manga_reader_settings))
-                        }
-                        DropdownMenu(expanded = settings, onDismissRequest = { settings = false }) {
-                            modes.forEach { mode ->
-                                DropdownMenuItem(
-                                    text = { Text((if (state.mode == mode) "✓  " else "") + modeLabel(mode)) },
-                                    onClick = { vm.setMode(mode); settings = false },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text((if (state.crop) "✓  " else "") + uiText(R.string.manga_trim)) },
-                                onClick = { vm.toggleCrop(); settings = false },
-                            )
-                        }
-                    }
-                },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
-        },
-        bottomBar = {
-            if (controls) Row(
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .then(Modifier.navigationBarsPadding()).padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 val previous = vm.adjacentChapter(-1)
                 val next = vm.adjacentChapter(1)
-                TextButton(onClick = { previous?.let(vm::openChapter) }, enabled = previous != null) {
-                    Text(uiText(R.string.manga_previous_chapter))
+                IconButton(onClick = { previous?.let(vm::openChapter) }, enabled = previous != null) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, uiText(R.string.manga_previous_chapter))
                 }
-                TextButton(onClick = { next?.let(vm::openChapter) }, enabled = next != null) {
-                    Text(uiText(R.string.manga_next_chapter))
+                Slider(value = drag ?: state.pageIndex.toFloat(),
+                    onValueChange = { drag = it },
+                    onValueChangeFinished = {
+                        drag?.let { seek = ReaderSeek(it.toInt().coerceIn(session.pages.indices), (seek?.revision ?: 0) + 1) }
+                        drag = null
+                    }, valueRange = 0f..session.pages.lastIndex.coerceAtLeast(1).toFloat(),
+                    enabled = session.pages.size > 1, modifier = Modifier.weight(1f))
+                IconButton(onClick = { next?.let(vm::openChapter) }, enabled = next != null) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, uiText(R.string.manga_next_chapter))
+                }
+                IconButton(onClick = { sheet = "chapters" }) {
+                    Icon(Icons.AutoMirrored.Filled.List, uiText(R.string.fuyu_chapters_count, session.manga.chapters.orEmpty().size))
                 }
             }
-        },
-    ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
-            // Recreate only the viewport on mode changes, preserving the logical page index.
-            key(session.chapter.id, state.mode) {
-                val initial = remember { state.pageIndex.coerceIn(session.pages.indices) }
-                if (state.mode == MangaReaderMode.WEBTOON) {
-                    WebtoonReader(session, initial, state.crop, vm::selectPage, vm::completeChapter, { controls = !controls }, onOpenWeb)
-                } else {
-                    PagedReader(session, initial, state.mode, state.crop, vm::selectPage, { controls = !controls }, onOpenWeb)
+        } else {
+            dev.fuyu.app.ui.reader.ReaderInfoBar(
+                uiText(R.string.manga_page_count, state.pageIndex + 1, session.pages.size),
+                Modifier.align(Alignment.TopStart)
+            )
+        }
+    }
+    if (sheet.isNotEmpty()) {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { sheet = "" },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            if (sheet == "settings") {
+                Text(uiText(R.string.manga_reader_settings), Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
+                MangaReaderMode.entries.forEach { mode ->
+                    dev.fuyu.app.ui.settings.SettingsRadioRow(modeLabel(mode), state.mode == mode) { vm.setMode(mode); sheet = "" }
+                }
+                androidx.compose.material3.ListItem(headlineContent = { Text(uiText(R.string.manga_trim)) },
+                    trailingContent = { androidx.compose.material3.Switch(checked = state.crop, onCheckedChange = { vm.toggleCrop() }) })
+                androidx.compose.material3.ListItem(headlineContent = { Text(uiText(R.string.fuyu_bookmarks)) },
+                    trailingContent = { Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, null) },
+                    modifier = Modifier.clickable { vm.toggleBookmark(session.manga, session.chapter); sheet = "" })
+                if (session.manga.publicUrl.startsWith("https://") || session.manga.publicUrl.startsWith("http://")) {
+                    androidx.compose.material3.TextButton(onClick = { sheet = ""; onOpenWeb(session.manga.publicUrl) }) {
+                        Text(uiText(R.string.manga_open_site))
+                    }
+                }
+            } else {
+                val chapters = session.manga.chapters.orEmpty().filter { it.branch == session.chapter.branch }
+                Text(uiText(R.string.fuyu_chapters_count, chapters.size), Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
+                androidx.compose.foundation.lazy.LazyColumn {
+                    items(chapters.size, key = { chapters[chapters.lastIndex - it].id }) { index ->
+                        val chapter = chapters.asReversed()[index]
+                        androidx.compose.material3.ListItem(headlineContent = { Text(chapterLabel(chapter)) },
+                            modifier = Modifier.clickable { sheet = ""; vm.openChapter(chapter) },
+                            colors = androidx.compose.material3.ListItemDefaults.colors(
+                                containerColor = if (chapter.id == session.chapter.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent))
+                    }
                 }
             }
         }
@@ -159,8 +212,10 @@ private fun PagedReader(
     onPage: (Int) -> Unit,
     onToggle: () -> Unit,
     onOpenWeb: (String) -> Unit,
+    seek: ReaderSeek?,
 ) {
     val pager = rememberPagerState(initialPage = initial, pageCount = { session.pages.size })
+    LaunchedEffect(seek) { seek?.let { pager.scrollToPage(it.index) } }
     LaunchedEffect(session, pager) {
         snapshotFlow { pager.currentPage }.distinctUntilChanged().collect { index ->
             session.setVisible(listOf(index))
@@ -191,8 +246,10 @@ private fun WebtoonReader(
     onComplete: () -> Unit,
     onToggle: () -> Unit,
     onOpenWeb: (String) -> Unit,
+    seek: ReaderSeek?,
 ) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = initial)
+    LaunchedEffect(seek) { seek?.let { list.scrollToItem(it.index) } }
     LaunchedEffect(session, list) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.index } }.distinctUntilChanged().collect { indices ->
             session.setVisible(indices)

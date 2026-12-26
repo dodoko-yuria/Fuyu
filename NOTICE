@@ -3,6 +3,11 @@ Fuyu
 Fuyu is based on Sakura and includes adaptations of Kotatsu-Redo reader logic.
 Copyright remains with the respective contributors.
 
+Sakura
+https://github.com/dodoko-yuria/Sakura
+Revision 708ecdffb9128dcf175a404e3097f60f70d9fa89
+Adapted shared Compose screens, navigation, dialogs and visual components.
+
 Kotatsu-Redo
 https://github.com/Kotatsu-Redo/Kotatsu-Redo
 Revision 7f8b37758c2c16ab7f763c10b08bb7c890e36e64

@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.filled.LibraryBooks
+import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
 import dev.fuyu.app.data.AppThemePrefs
@@ -21,54 +22,73 @@ import dev.fuyu.app.manga.MangaViewModel
 import dev.fuyu.app.uiText
 import org.koin.androidx.compose.koinViewModel
 
-private enum class HomeTab { LIBRARY, HISTORY, SOURCES, SETTINGS }
+private val routes = setOf("history", "library", "feed", "plugins", "settings")
 
 @Composable
 internal fun FuyuHome(theme: AppThemePrefs, vm: MangaViewModel = koinViewModel()) {
-    var tab by rememberSaveable { mutableStateOf(HomeTab.LIBRARY) }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("fuyu_theme", 0) }
+    var tab by rememberSaveable {
+        val choice = prefs.getString("startup", "history")
+        val start = if (choice == "last") prefs.getString("lastTab", "history") else choice
+        mutableStateOf(start?.takeIf { it in routes } ?: "history")
+    }
+    var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var webUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    val holder = rememberSaveableStateHolder()
+    val discovery = remember { DiscoveryCache() }
+    fun closeOverlay() {
+        overlay?.let { holder.removeState("overlay:$it") }
+        if (overlay == "search") discovery.clearSearch()
+        overlay = null
+    }
     val state by vm.state.collectAsStateWithLifecycle()
-    val currentUrl = webUrl
-    if (currentUrl != null) {
-        SourceBrowser(currentUrl) { webUrl = null }
-        return
+    fun select(route: String) {
+        tab = route
+        prefs.edit().putString("lastTab", route).apply()
     }
+    webUrl?.let { SourceBrowser(it) { webUrl = null }; return }
     if (state.stage != MangaStage.SOURCES) {
-        MangaScreen(onBack = {}, onOpenWeb = { webUrl = it }, vm = vm, root = true)
+        MangaScreen(onBack = {}, onOpenWeb = { webUrl = it }, vm = vm)
         return
     }
-    val navigation: @Composable () -> Unit = { FuyuNavigation(tab) { tab = it } }
-    when (tab) {
-        HomeTab.LIBRARY -> FuyuLibrary(vm, navigation) { tab = HomeTab.SOURCES }
-        HomeTab.HISTORY -> FuyuHistory(vm, navigation) { tab = HomeTab.SOURCES }
-        HomeTab.SETTINGS -> FuyuSettings(theme, vm, navigation)
-        HomeTab.SOURCES -> Scaffold(bottomBar = navigation) { pad ->
-            Box(Modifier.padding(pad)) {
-                MangaScreen(onBack = {}, onOpenWeb = { webUrl = it }, vm = vm, root = true)
+    if (overlay != null) {
+        BackHandler { closeOverlay() }
+        holder.SaveableStateProvider("overlay:${overlay}") {
+            when (overlay) {
+                "bookmarks" -> FuyuBookmarks(vm, ::closeOverlay)
+                "search" -> FuyuGlobalSearch(vm, discovery, ::closeOverlay)
             }
+        }
+        return
+    }
+    val navigation: @Composable () -> Unit = { MainTabs(tab, theme, ::select) }
+    holder.SaveableStateProvider(tab) {
+        when (tab) {
+            "history" -> FuyuHistory(vm, navigation, onSources = { select("plugins") }, onGlobalSearch = { overlay = "search" })
+            "library" -> FuyuLibrary(vm, navigation, onSources = { select("plugins") }, onBookmarks = { overlay = "bookmarks" })
+            "feed" -> FuyuFeed(vm, discovery, navigation, onSearch = { overlay = "search" })
+            "plugins" -> FuyuSources(vm, navigation, onGlobalSearch = { overlay = "search" })
+            else -> FuyuSettings(theme, vm, navigation)
         }
     }
 }
 
-private val HomeTab.label: Int get() = when (this) {
-    HomeTab.LIBRARY -> R.string.home_library
-    HomeTab.HISTORY -> R.string.home_history
-    HomeTab.SOURCES -> R.string.home_sources
-    HomeTab.SETTINGS -> R.string.home_settings
-}
-
+/** Root navigation follows Sakura's configurable five-tab layout. */
 @Composable
-private fun FuyuNavigation(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
+private fun MainTabs(selected: String, prefs: AppThemePrefs, onSelect: (String) -> Unit) {
+    val order by prefs.tabs.collectAsStateWithLifecycle()
     NavigationBar {
-        HomeTab.entries.forEach { tab ->
-            val icon = when (tab) {
-                HomeTab.LIBRARY -> Icons.Default.Favorite
-                HomeTab.HISTORY -> Icons.Default.History
-                HomeTab.SOURCES -> Icons.AutoMirrored.Filled.LibraryBooks
-                HomeTab.SETTINGS -> Icons.Default.Settings
+        order.forEach { route ->
+            val (icon, label) = when (route) {
+                "history" -> Icons.Default.History to R.string.ui_109
+                "library" -> Icons.Default.Favorite to R.string.ui_205
+                "feed" -> Icons.Default.Newspaper to R.string.feed_title
+                "plugins" -> Icons.Default.LibraryBooks to R.string.home_sources
+                else -> Icons.Default.Settings to R.string.home_settings
             }
-            NavigationBarItem(selected = tab == selected, onClick = { onSelect(tab) },
-                icon = { Icon(icon, null) }, label = { Text(uiText(tab.label)) })
+            NavigationBarItem(selected = selected == route, onClick = { onSelect(route) },
+                icon = { Icon(icon, null) }, label = { Text(uiText(label)) })
         }
     }
 }

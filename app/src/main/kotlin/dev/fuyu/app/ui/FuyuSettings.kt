@@ -2,15 +2,19 @@
 package dev.fuyu.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
@@ -19,176 +23,308 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
-import dev.fuyu.app.UiLanguage
-import dev.fuyu.app.data.*
-import dev.fuyu.app.manga.MangaReaderMode
-import dev.fuyu.app.manga.MangaViewModel
-import dev.fuyu.app.manga.modeLabel
+import dev.fuyu.app.manga.*
+import dev.fuyu.app.ui.settings.AppearanceSection
+import dev.fuyu.app.ui.settings.SettingsIcon
+import dev.fuyu.app.ui.settings.SettingsScaffold
 import dev.fuyu.app.uiText
+import dev.fuyu.app.data.AppThemePrefs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.text.DateFormat
+import java.util.Date
 
-private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, NETWORK }
+private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, NETWORK, STORAGE, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, bottomBar: @Composable () -> Unit) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.HUB) }
-    if (page == SettingsPage.LIBRARY) {
-        CategoryManageScreen(vm) { page = SettingsPage.HUB }
-        return
+    fun back() {
+        page = when (page) {
+            SettingsPage.APP_LOG, SettingsPage.NETWORK_LOG, SettingsPage.CRASH -> SettingsPage.LOGS
+            else -> SettingsPage.HUB
+        }
     }
-    BackHandler(enabled = page != SettingsPage.HUB) { page = SettingsPage.HUB }
-    val title = when (page) {
-        SettingsPage.HUB -> R.string.home_settings
-        SettingsPage.APPEARANCE -> R.string.settings_appearance
-        SettingsPage.LIBRARY -> R.string.library_categories
-        SettingsPage.READER -> R.string.reader_defaults
-        SettingsPage.NETWORK -> R.string.network_title
+    BackHandler(enabled = page != SettingsPage.HUB) { back() }
+    when (page) {
+        SettingsPage.HUB -> SettingsHub(bottomBar) { page = it }
+        SettingsPage.LIBRARY -> CategoryManageScreen(vm) { back() }
+        SettingsPage.APPEARANCE -> SettingsScaffold(uiText(R.string.settings_appearance), ::back) { AppearanceSection(theme) }
+        SettingsPage.READER -> SettingsScaffold(uiText(R.string.reader_defaults), ::back) { ReaderSettings(vm) }
+        SettingsPage.NETWORK -> SettingsScaffold(uiText(R.string.network_title), ::back) { FuyuNetworkSettings() }
+        SettingsPage.DOWNLOADS -> FuyuDownloads(vm, ::back)
+        SettingsPage.STORAGE -> SettingsScaffold(uiText(R.string.fuyu_storage), ::back) { StorageSettings(vm) }
+        SettingsPage.STATS -> SettingsScaffold(uiText(R.string.fuyu_statistics), ::back) { StatisticsSettings(vm) }
+        SettingsPage.BACKUP -> SettingsScaffold(uiText(R.string.fuyu_backup), ::back) { BackupSettings(vm) }
+        SettingsPage.LOGS -> SettingsScaffold(uiText(R.string.ui_382), ::back) { LogSettings(vm) { page = it } }
+        SettingsPage.APP_LOG -> LogPage(vm, false, ::back)
+        SettingsPage.NETWORK_LOG -> LogPage(vm, true, ::back)
+        SettingsPage.CRASH -> CrashPage(::back)
+        SettingsPage.ABOUT -> SettingsScaffold(uiText(R.string.ui_403), ::back) { AboutSettings() }
     }
-    Scaffold(
-        topBar = {
-            TopAppBar(title = { Text(uiText(title)) }, navigationIcon = {
-                if (page != SettingsPage.HUB) IconButton(onClick = { page = SettingsPage.HUB }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back))
-                }
-            })
-        },
-        bottomBar = { if (page == SettingsPage.HUB) bottomBar() },
-    ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
-            when (page) {
-                SettingsPage.HUB -> {
-                    SectionTitle(uiText(R.string.settings_interface))
-                    SettingsLink(Icons.Default.Palette, R.string.settings_appearance, R.string.settings_appearance_summary) { page = SettingsPage.APPEARANCE }
-                    SettingsLink(Icons.AutoMirrored.Filled.Label, R.string.home_library, R.string.settings_library_summary) { page = SettingsPage.LIBRARY }
-                    SectionTitle(uiText(R.string.settings_reading))
-                    SettingsLink(Icons.AutoMirrored.Filled.MenuBook, R.string.reader_defaults, R.string.settings_reader_summary) { page = SettingsPage.READER }
-                    SectionTitle(uiText(R.string.settings_data))
-                    SettingsLink(Icons.Default.Wifi, R.string.network_title, R.string.settings_network_summary) { page = SettingsPage.NETWORK }
-                }
-                SettingsPage.APPEARANCE -> AppearanceSettings(theme)
-                SettingsPage.READER -> ReaderSettings(vm)
-                SettingsPage.NETWORK -> FuyuNetworkSettings()
-                SettingsPage.LIBRARY -> Unit
-            }
+}
+
+/** Adapted from Sakura's settings hub. */
+@Composable
+private fun SettingsHub(bottomBar: @Composable () -> Unit, open: (SettingsPage) -> Unit) {
+    val context = LocalContext.current
+    val enabled = remember(context) { context.getSharedPreferences("fuyu_diagnostics", 0).getBoolean("enabled", true) }
+    @OptIn(ExperimentalMaterial3Api::class)
+    Scaffold(topBar = { TopAppBar(title = { Text(uiText(R.string.home_settings)) }) }, bottomBar = bottomBar) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
+            SectionTitle(uiText(R.string.ui_395))
+            HubItem(Icons.Default.Palette, uiText(R.string.settings_appearance), uiText(R.string.settings_appearance_summary)) { open(SettingsPage.APPEARANCE) }
+            HubItem(Icons.AutoMirrored.Filled.Label, uiText(R.string.library_categories), uiText(R.string.settings_library_summary)) { open(SettingsPage.LIBRARY) }
+            Spacer(Modifier.height(8.dp))
+            SectionTitle(uiText(R.string.ui_392))
+            HubItem(Icons.AutoMirrored.Filled.MenuBook, uiText(R.string.reader_defaults), uiText(R.string.settings_reader_summary)) { open(SettingsPage.READER) }
+            Spacer(Modifier.height(8.dp))
+            SectionTitle(uiText(R.string.ui_398))
+            HubItem(Icons.Default.Wifi, uiText(R.string.network_title), uiText(R.string.settings_network_summary)) { open(SettingsPage.NETWORK) }
+            HubItem(Icons.Default.Storage, uiText(R.string.fuyu_storage), uiText(R.string.fuyu_storage_summary)) { open(SettingsPage.STORAGE) }
+            HubItem(Icons.Default.Download, uiText(R.string.fuyu_downloads), uiText(R.string.fuyu_downloads_summary)) { open(SettingsPage.DOWNLOADS) }
+            HubItem(Icons.Default.BarChart, uiText(R.string.fuyu_statistics), uiText(R.string.fuyu_stats_summary)) { open(SettingsPage.STATS) }
+            HubItem(Icons.Default.Backup, uiText(R.string.fuyu_backup), uiText(R.string.fuyu_backup_summary)) { open(SettingsPage.BACKUP) }
+            Spacer(Modifier.height(8.dp))
+            SectionTitle(uiText(R.string.ui_400))
+            HubItem(Icons.Default.BugReport, uiText(R.string.ui_382), uiText(if (enabled) R.string.ui_401 else R.string.ui_402)) { open(SettingsPage.LOGS) }
+            Spacer(Modifier.height(8.dp))
+            HubItem(Icons.Default.Info, uiText(R.string.ui_403), uiText(R.string.ui_404)) { open(SettingsPage.ABOUT) }
         }
     }
 }
 
 @Composable
-internal fun SectionTitle(label: String) {
-    Text(label, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+private fun HubItem(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
+    ListItem(headlineContent = { Text(title) }, supportingContent = { Text(summary) },
+        leadingContent = { SettingsIcon(icon) }, modifier = Modifier.clickable(onClick = onClick))
 }
 
 @Composable
-private fun SettingsLink(icon: ImageVector, title: Int, summary: Int, onClick: () -> Unit) {
-    ListItem(headlineContent = { Text(uiText(title)) }, supportingContent = { Text(uiText(summary)) },
-        leadingContent = { Icon(icon, null) }, modifier = Modifier.clickable(onClick = onClick))
-}
-
-@Composable
-private fun AppearanceSettings(theme: AppThemePrefs) {
-    val context = LocalContext.current
-    val mode by theme.mode.collectAsStateWithLifecycle()
-    val dynamic by theme.materialYou.collectAsStateWithLifecycle()
-    val accent by theme.accent.collectAsStateWithLifecycle()
-    val schedule by theme.schedule.collectAsStateWithLifecycle()
-    val day by theme.dayHour.collectAsStateWithLifecycle()
-    val night by theme.nightHour.collectAsStateWithLifecycle()
-    var language by remember { mutableStateOf(UiLanguage.selected(context)) }
-    val languages = listOf("system" to uiText(R.string.language_system), "ru" to "Русский", "en" to "English")
-    val themes = listOf(THEME_SYSTEM to uiText(R.string.theme_system), THEME_LIGHT to uiText(R.string.theme_light),
-        THEME_DARK to uiText(R.string.theme_dark), THEME_AMOLED to uiText(R.string.theme_amoled))
-    ChoiceSetting(Icons.Default.Language, uiText(R.string.language_title), language, languages) {
-        language = it
-        UiLanguage.select(context, it)
-    }
-    ChoiceSetting(Icons.Default.Palette, uiText(R.string.theme_title), mode, themes, theme::setMode)
-    SwitchSetting(Icons.Default.Schedule, uiText(R.string.settings_schedule), schedule, theme::setSchedule)
-    if (schedule) {
-        HourSetting(uiText(R.string.settings_day_hour), day, theme::setDayHour)
-        HourSetting(uiText(R.string.settings_night_hour), night, theme::setNightHour)
-    }
-    SwitchSetting(Icons.Default.ColorLens, uiText(R.string.material_you), dynamic, theme::setMaterialYou,
-        enabled = android.os.Build.VERSION.SDK_INT >= 31)
-    if (!dynamic || android.os.Build.VERSION.SDK_INT < 31) {
-        SectionTitle(uiText(R.string.settings_accent))
-        AccentSettings(accent, theme::setAccent)
-    }
+internal fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp))
 }
 
 @Composable
 private fun ReaderSettings(vm: MangaViewModel) {
     val reader by vm.state.collectAsStateWithLifecycle()
-    val modes = MangaReaderMode.entries.map { it.name to modeLabel(it) }
-    ChoiceSetting(Icons.AutoMirrored.Filled.MenuBook, uiText(R.string.reader_defaults), reader.mode.name, modes) { value ->
-        MangaReaderMode.entries.find { it.name == value }?.let(vm::setMode)
-    }
-    SwitchSetting(Icons.Default.Crop, uiText(R.string.manga_trim), reader.crop, onChange = { vm.toggleCrop() })
+    var modes by remember { mutableStateOf(false) }
+    ListItem(headlineContent = { Text(uiText(R.string.fuyu_reader_mode)) }, supportingContent = { Text(modeLabel(reader.mode)) },
+        leadingContent = { SettingsIcon(Icons.AutoMirrored.Filled.MenuBook) }, modifier = Modifier.clickable { modes = true })
+    SwitchRow(Icons.Default.Crop, uiText(R.string.manga_trim), null, reader.crop, true) { vm.toggleCrop() }
+    if (modes) dev.fuyu.app.ui.settings.SettingsRadioDialog(uiText(R.string.fuyu_reader_mode),
+        MangaReaderMode.entries.map(::modeLabel), MangaReaderMode.entries.indexOf(reader.mode),
+        onDismiss = { modes = false }, onSelect = { vm.setMode(MangaReaderMode.entries[it]) })
 }
 
 @Composable
-private fun ChoiceSetting(icon: ImageVector, title: String, current: String, choices: List<Pair<String, String>>, onSelect: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    ListItem(headlineContent = { Text(title) }, supportingContent = { Text(choices.firstOrNull { it.first == current }?.second.orEmpty()) },
-        leadingContent = { Icon(icon, null) }, modifier = Modifier.clickable { open = true })
-    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                choices.forEach { (id, label) -> RadioChoice(label, current == id) { onSelect(id); open = false } }
-            }
-        }, confirmButton = { TextButton(onClick = { open = false }) { Text(uiText(R.string.action_close)) } })
-}
-
-@Composable
-private fun SwitchSetting(icon: ImageVector, title: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    ListItem(headlineContent = { Text(title) }, leadingContent = { Icon(icon, null) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) },
+private fun SwitchRow(icon: ImageVector, title: String, subtitle: String?, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(headlineContent = { Text(title) }, leadingContent = { SettingsIcon(icon, enabled) },
+        supportingContent = if (subtitle == null) null else { { Text(subtitle) } },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) })
 }
 
 @Composable
-private fun HourSetting(title: String, hour: Int, onChange: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Text("$title · %02d:00".format(hour), style = MaterialTheme.typography.bodyMedium)
-        Slider(value = hour.toFloat(), onValueChange = { onChange(it.toInt()) }, valueRange = 0f..23f, steps = 22)
+private fun StorageSettings(vm: MangaViewModel) {
+    var refresh by remember { mutableIntStateOf(0) }
+    val size by produceState<Long?>(null, refresh) { value = vm.cacheSize() }
+    var confirm by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val downloadBytes = downloads.sumOf { it.bytes }
+    ListItem(headlineContent = { Text(uiText(R.string.fuyu_downloads)) },
+        supportingContent = { Text(android.text.format.Formatter.formatFileSize(LocalContext.current, downloadBytes)) },
+        leadingContent = { SettingsIcon(Icons.Default.Download) })
+    SectionTitle(uiText(R.string.fuyu_cache))
+    ListItem(headlineContent = { Text(uiText(R.string.fuyu_cache)) },
+        supportingContent = { Text(size?.let { android.text.format.Formatter.formatFileSize(LocalContext.current, it) } ?: "…") },
+        leadingContent = { SettingsIcon(Icons.Default.Storage) })
+    TextButton(onClick = { confirm = true }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(uiText(R.string.fuyu_clear_cache)) }
+    if (confirm) FuyuAlertDialog(onDismissRequest = { confirm = false }, title = { Text(uiText(R.string.fuyu_clear_cache)) },
+        text = { Text(uiText(R.string.fuyu_cache_hint)) },
+        confirmButton = { TextButton(onClick = {
+            confirm = false
+            scope.launch {
+                try { vm.clearCache(); refresh++ }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { snackbar.showSnackbar(uiText(R.string.fuyu_operation_failed)) }
+            }
+        }) { Text(uiText(R.string.action_delete)) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(uiText(R.string.action_cancel)) } })
+    SnackbarHost(snackbar)
+}
+
+@Composable
+private fun StatisticsSettings(vm: MangaViewModel) {
+    val entries by vm.entries.collectAsStateWithLifecycle()
+    SectionTitle(uiText(R.string.fuyu_stats_total))
+    StatRow(R.string.fuyu_stats_library, entries.count { it.favorite })
+    StatRow(R.string.fuyu_stats_titles, entries.count { it.lastRead > 0 })
+    StatRow(R.string.fuyu_stats_chapters, entries.sumOf { it.completedChapters.size })
+    SectionTitle(uiText(R.string.fuyu_recent_updates))
+    entries.filter { it.lastRead > 0 }.sortedByDescending { it.lastRead }.take(20).forEach { entry ->
+        ListItem(headlineContent = { Text(entry.title) }, supportingContent = {
+            Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(entry.lastRead)))
+        }, leadingContent = { ShelfCover(entry, vm, Modifier.size(40.dp, 56.dp)) },
+            modifier = Modifier.clickable { vm.openSaved(entry) })
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AccentSettings(accent: Int, onChange: (Int) -> Unit) {
-    val presets = listOf(DEFAULT_ACCENT, 0xFFE53935.toInt(), 0xFFFB8C00.toInt(), 0xFFFDD835.toInt(),
-        0xFF43A047.toInt(), 0xFF00ACC1.toInt(), 0xFF8E24AA.toInt(), 0xFFEC407A.toInt())
-    var custom by remember { mutableStateOf(false) }
-    FlowRow(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        presets.forEach { color ->
-            Box(Modifier.size(40.dp).background(Color(color), CircleShape)
-                .then(if (accent == color) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                .clickable { onChange(color) }, contentAlignment = Alignment.Center) {
-                if (accent == color) Icon(Icons.Default.Check, null, tint = Color.White)
+private fun StatRow(label: Int, count: Int) {
+    ListItem(headlineContent = { Text(uiText(label)) }, trailingContent = { Text(count.toString()) })
+}
+
+@Composable
+private fun BackupSettings(vm: MangaViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var prepared by remember { mutableStateOf<Map<String, Map<String, Any>>?>(null) }
+    var working by remember { mutableStateOf(false) }
+    val checking by vm.checking.collectAsStateWithLifecycle()
+    fun failure() { scope.launch { snackbar.showSnackbar(uiText(R.string.fuyu_operation_failed)) } }
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            working = true
+            try {
+                withContext(Dispatchers.IO) {
+                    val bytes = vm.backup.export().toByteArray(Charsets.UTF_8)
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+                }
+                snackbar.showSnackbar(uiText(R.string.fuyu_backup_saved))
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { failure() }
+            finally { working = false }
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            working = true
+            try {
+                prepared = withContext(Dispatchers.IO) {
+                    val output = ByteArrayOutputStream()
+                    val coroutine = currentCoroutineContext()
+                    requireNotNull(context.contentResolver.openInputStream(uri)).use {
+                        copyLimited(it, output, 8L * 1024 * 1024) { coroutine.isActive }
+                    }
+                    vm.backup.validate(output.toString("UTF-8"))
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { failure() }
+            finally { working = false }
+        }
+    }
+    ListItem(headlineContent = { Text(uiText(R.string.fuyu_backup_export)) }, supportingContent = { Text(uiText(R.string.fuyu_backup_summary)) },
+        leadingContent = { SettingsIcon(Icons.Default.FileUpload) },
+        modifier = Modifier.clickable(enabled = !working) { create.launch("Fuyu-backup.json") })
+    ListItem(headlineContent = { Text(uiText(R.string.fuyu_backup_import)) }, leadingContent = { SettingsIcon(Icons.Default.FileDownload) },
+        modifier = Modifier.clickable(enabled = !working && !checking) { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) })
+    if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
+    SnackbarHost(snackbar)
+    val data = prepared
+    if (data != null) FuyuAlertDialog(onDismissRequest = { prepared = null }, title = { Text(uiText(R.string.fuyu_backup_import)) },
+        text = { Text(uiText(R.string.fuyu_backup_replace)) },
+        confirmButton = { TextButton(onClick = {
+            prepared = null
+            scope.launch {
+                working = true
+                try {
+                    withContext(Dispatchers.IO) { vm.backup.restore(data) }
+                    snackbar.showSnackbar(uiText(R.string.fuyu_backup_restored))
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { failure() }
+                finally { working = false }
+            }
+        }) { Text(uiText(R.string.action_apply)) } },
+        dismissButton = { TextButton(onClick = { prepared = null }) { Text(uiText(R.string.action_cancel)) } })
+}
+
+@Composable
+private fun LogSettings(vm: MangaViewModel, open: (SettingsPage) -> Unit) {
+    val enabled by vm.diagnostics.enabled.collectAsStateWithLifecycle()
+    val verbose by vm.diagnostics.verbose.collectAsStateWithLifecycle()
+    SwitchRow(Icons.Default.BugReport, uiText(R.string.ui_383), uiText(R.string.fuyu_log_hint), enabled, true, vm.diagnostics::setEnabled)
+    SwitchRow(Icons.Default.Subject, uiText(R.string.ui_385), null, verbose, enabled, vm.diagnostics::setVerbose)
+    HubItem(Icons.Default.Description, uiText(R.string.ui_389), uiText(R.string.fuyu_log_hint)) { open(SettingsPage.APP_LOG) }
+    HubItem(Icons.Default.Wifi, uiText(R.string.fuyu_network_log), uiText(R.string.fuyu_network_log_hint)) { open(SettingsPage.NETWORK_LOG) }
+    HubItem(Icons.Default.Warning, uiText(R.string.fuyu_crash_log), "") { open(SettingsPage.CRASH) }
+}
+
+@Composable
+private fun LogPage(vm: MangaViewModel, network: Boolean, back: () -> Unit) {
+    val entries by vm.diagnostics.entries.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val filtered = entries.filter { it.network == network }
+    SettingsScaffold(uiText(if (network) R.string.fuyu_network_log else R.string.ui_389), back) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = {
+                val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                manager.setPrimaryClip(android.content.ClipData.newPlainText("Fuyu", filtered.joinToString("\n") { "${Date(it.time)} ${it.message}" }))
+            }) { Text(uiText(R.string.ui_093)) }
+            TextButton(onClick = { vm.diagnostics.clear(network) }) { Text(uiText(R.string.ui_094)) }
+        }
+        SelectionContainer {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (filtered.isEmpty()) Text(uiText(R.string.fuyu_log_empty))
+                filtered.forEach { Text("${DateFormat.getDateTimeInstance().format(Date(it.time))} · ${it.message}", style = MaterialTheme.typography.bodySmall) }
             }
         }
-        Box(Modifier.size(40.dp).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-            .clickable { custom = true }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Edit, uiText(R.string.settings_custom_color))
+    }
+}
+
+@Composable
+private fun CrashPage(back: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("fuyu_crash", 0) }
+    var crash by remember { mutableStateOf(prefs.getString("last", null)) }
+    SettingsScaffold(uiText(R.string.fuyu_crash_log), back) {
+        if (crash == null) Text(uiText(R.string.fuyu_log_empty), Modifier.padding(16.dp))
+        else {
+            TextButton(onClick = { prefs.edit().remove("last").apply(); crash = null }) { Text(uiText(R.string.ui_094)) }
+            SelectionContainer { Text(crash.orEmpty(), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
         }
     }
-    if (custom) {
-        var input by remember { mutableStateOf("%06X".format(accent and 0xffffff)) }
-        val value = input.removePrefix("#").takeIf { it.length == 6 }?.toIntOrNull(16)
-        AlertDialog(onDismissRequest = { custom = false }, title = { Text(uiText(R.string.settings_custom_color)) },
-            text = { OutlinedTextField(input, { input = it }, singleLine = true) },
-            confirmButton = { TextButton(enabled = value != null, onClick = {
-                if (value != null) onChange(value or 0xff000000.toInt())
-                custom = false
-            }) { Text(uiText(R.string.action_save)) } },
-            dismissButton = { TextButton(onClick = { custom = false }) { Text(uiText(R.string.action_cancel)) } })
+}
+
+@Composable
+private fun AboutSettings() {
+    val context = LocalContext.current
+    val uri = LocalUriHandler.current
+    val version = remember(context) { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
+    val icon = remember(context) { runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap(192, 192).asImageBitmap() }.getOrNull() }
+    Column(Modifier.padding(16.dp)) {
+        if (icon != null) Image(icon, "Fuyu", Modifier.size(72.dp))
+        Text("Fuyu", style = MaterialTheme.typography.headlineMedium)
+        Text(uiText(R.string.ui_452, version), style = MaterialTheme.typography.bodyMedium)
+        Text(uiText(R.string.fuyu_about), Modifier.padding(top = 8.dp))
     }
+    SectionTitle(uiText(R.string.ui_454))
+    listOf("Sakura" to "https://github.com/dodoko-yuria/Sakura",
+        "Kotatsu-Redo" to "https://github.com/Kotatsu-Redo/Kotatsu-Redo",
+        "Jetpack Compose, Material 3, Koin, Coil, OkHttp, Jsoup" to "").forEach { (name, link) ->
+        Column(Modifier.then(if (link.isNotEmpty()) Modifier.clickable { uri.openUri(link) } else Modifier)
+            .padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            if (link.isNotEmpty()) Text(link, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+    SectionTitle(uiText(R.string.ui_455))
+    Text(uiText(R.string.fuyu_about_notice), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
 }
