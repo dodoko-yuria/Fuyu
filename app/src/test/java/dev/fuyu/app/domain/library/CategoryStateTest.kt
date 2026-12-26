@@ -19,7 +19,7 @@ class CategoryStateTest {
 
         val deleted = original.deleteCategory(first.id)
 
-        assertEquals(listOf(second), deleted.categories)
+        assertEquals(listOf(second.copy(position = 0)), deleted.categories)
         assertEquals(setOf(second.id), deleted.memberships[manga])
         assertEquals(second.id, CategoryRules.resolveActiveCategory(first.id, deleted.categories))
     }
