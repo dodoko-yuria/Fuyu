@@ -31,7 +31,7 @@
   <string name="ui_018">"Could not open file for writing"</string>
   <string name="ui_019">"Could not open file"</string>
   <string name="ui_020">"Invalid archive path"</string>
-  <string name="ui_021">"This is not a Fuyu backup"</string>
+  <string name="ui_021">"This is not a Sakura backup"</string>
   <string name="ui_022">"File is too large for a plugin"</string>
   <string name="ui_023">"Could not download %1$s chapters. %2$s"</string>
   <string name="ui_024">"Some illustrations could not be downloaded: %1$s"</string>
@@ -440,7 +440,7 @@
   <string name="ui_439">"Custom CSS"</string>
   <string name="ui_440">"Custom JavaScript (runs after page load)"</string>
   <string name="ui_441">"LNReader and lnreader-plugins"</string>
-  <string name="ui_442">"Source plugin format used by the Fuyu catalog. Plugins are written by the LNReader community."</string>
+  <string name="ui_442">"Source plugin format used by the Sakura catalog. Plugins are written by the LNReader community."</string>
   <string name="ui_443">"Tadami (Aniyomi fork)"</string>
   <string name="ui_444">"AI chapter translation logic adapted from its source code (Apache License 2.0)."</string>
   <string name="ui_445">"Aniyomi, Mihon and Tachiyomi"</string>
@@ -454,13 +454,13 @@
   <string name="ui_453">"A personal novel reader with LNReader source support."</string>
   <string name="ui_454">"Credits"</string>
   <string name="ui_455">"Important"</string>
-  <string name="ui_456">"Fuyu does not provide or distribute novels. Content and sources belong to their authors and website owners. "</string>
+  <string name="ui_456">"Sakura does not provide or distribute novels. Content and sources belong to their authors and website owners. "</string>
   <string name="ui_457">"Only use sources you have permission to access."</string>
   <string name="language_title">"App language"</string>
   <string name="language_system">"System default"</string>
   <string name="language_russian">"Russian"</string>
   <string name="language_english">"English"</string>
-  <string name="storage_current_path">"Fuyu/downloads/novels"</string>
+  <string name="storage_current_path">"Sakura/downloads/novels"</string>
   <plurals name="chapter_count">
     <item quantity="one">"%d chapter"</item>
     <item quantity="other">"%d chapters"</item>
@@ -484,7 +484,7 @@
   <string name="stats_per_novel">Time per novel</string>
   <string name="stats_empty">No reading data yet</string>
   <string name="stats_duration">%1$d h %2$d min</string>
-  <string name="welcome_title">Welcome to Fuyu</string>
+  <string name="welcome_title">Welcome to Sakura</string>
   <string name="welcome_description">Set up the app before reading.</string>
   <string name="welcome_language">App language</string>
   <string name="welcome_theme">Theme</string>
@@ -852,7 +852,7 @@
     <string name="backup_group_settings">Application settings</string>
     <string name="backup_group_sources">Sources and repositories</string>
     <string name="backup_group_statistics">Reading statistics</string>
-    <string name="backup_invalid">Invalid or unsupported Fuyu backup.</string>
+    <string name="backup_invalid">Invalid or unsupported Sakura backup.</string>
     <string name="backup_too_large">The backup exceeds the supported size or file count.</string>
     <string name="backup_empty">The archive contains no supported data to restore.</string>
     <string name="backup_pending">A restore is already pending. Restart the application.</string>
@@ -907,7 +907,7 @@
     <string name="library_delete_novels">Novels from library</string>
     <string name="library_delete_downloads">Downloaded chapters</string>
     <string name="library_action_ok">OK</string>
-    <string name="local_delete_warning">Local books will be removed from Fuyu together with chapters, downloads and translations. Retained archives from earlier imports are also removed. Original files outside Fuyu are retained. This cannot be undone.</string>
+    <string name="local_delete_warning">Local books will be removed from Sakura together with chapters, downloads and translations. Retained archives from earlier imports are also removed. Original files outside Sakura are retained. This cannot be undone.</string>
     <string name="local_delete_ambiguous">The imported EPUB/FB2 could not be identified unambiguously. The book was retained to avoid deleting an unrelated file.</string>
     <string name="local_delete_busy">Wait for the downloads, translations or storage operations for this book to finish.</string>
     <string name="library_download_title">Download</string>

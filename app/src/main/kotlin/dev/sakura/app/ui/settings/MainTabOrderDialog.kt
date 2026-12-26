@@ -49,8 +49,8 @@ internal fun MainTabOrderDialog(prefs: AppThemePrefs, onClose: () -> Unit) {
                             val (icon, label) = when (route) {
                                 "history" -> Icons.Default.History to R.string.ui_109
                                 "library" -> Icons.Default.Favorite to R.string.ui_205
-                                "feed" -> Icons.Default.Newspaper to R.string.manga_catalog
-                                "plugins" -> Icons.Default.LibraryBooks to R.string.manga_sources
+                                "feed" -> Icons.Default.Newspaper to R.string.feed_title
+                                "plugins" -> Icons.Default.LibraryBooks to R.string.ui_292
                                 else -> Icons.Default.Settings to R.string.ui_192
                             }
                             Surface(modifier = Modifier.offset(y = y).fillMaxWidth().height(rowHeight).zIndex(if (route == dragged) 1f else 0f),

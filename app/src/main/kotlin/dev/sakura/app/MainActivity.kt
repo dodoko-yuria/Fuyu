@@ -2,13 +2,13 @@ package dev.sakura.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import dev.fuyu.app.ui.MangaApp
-import dev.sakura.app.data.AppThemePrefs
-import dev.sakura.app.ui.SakuraTheme
 import org.koin.android.ext.android.inject
+import dev.sakura.app.data.AppThemePrefs
+import dev.sakura.app.ui.SakuraNav
+import dev.sakura.app.ui.SakuraTheme
 
 class MainActivity : ComponentActivity() {
     internal var readerVolumeScroll: ((Int) -> Boolean)? = null
@@ -32,11 +32,15 @@ class MainActivity : ComponentActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
-    private val theme: AppThemePrefs by inject()
-
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(UiLanguage.wrap(newBase))
     }
+
+    private val themePrefs: AppThemePrefs by inject()
+    private val downloads: dev.sakura.app.data.ChapterDownloads by inject()
+
+    // Android 13+ требует разрешения на уведомления. Спрашиваем один раз при первом запуске.
+    private val askNotifications = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,6 +48,20 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
-        setContent { SakuraTheme(theme) { MangaApp(theme) } }
+        val misc = getSharedPreferences("sakura_misc", MODE_PRIVATE)
+        setContent { SakuraTheme(themePrefs) {
+            dev.sakura.app.ui.settings.WelcomeGate(themePrefs, downloads) {
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    if (android.os.Build.VERSION.SDK_INT >= 33 && !misc.getBoolean("askedNotifications", false)) {
+                        misc.edit().putBoolean("askedNotifications", true).apply()
+                        askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    if (savedInstanceState == null) org.koin.core.context.GlobalContext.get().get<dev.sakura.app.data.UpdatePrefs>().schedule(true)
+                }
+                SakuraNav()
+            }
+        } }
     }
 }

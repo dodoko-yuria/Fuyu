@@ -31,7 +31,7 @@
   <string name="ui_018">"Не удалось открыть файл для записи"</string>
   <string name="ui_019">"Не удалось открыть файл"</string>
   <string name="ui_020">"Недопустимый путь в архиве"</string>
-  <string name="ui_021">"Это не резервная копия Fuyu"</string>
+  <string name="ui_021">"Это не резервная копия Sakura"</string>
   <string name="ui_022">"Файл слишком большой для плагина"</string>
   <string name="ui_023">"Не удалось скачать глав: %1$s. %2$s"</string>
   <string name="ui_024">"Часть иллюстраций не скачалась: %1$s"</string>
@@ -440,7 +440,7 @@
   <string name="ui_439">"Свой CSS"</string>
   <string name="ui_440">"Свой JavaScript (выполняется после загрузки страницы)"</string>
   <string name="ui_441">"LNReader и lnreader-plugins"</string>
-  <string name="ui_442">"Формат плагинов источников, на котором работает каталог Fuyu. Сами плагины пишут авторы сообщества LNReader."</string>
+  <string name="ui_442">"Формат плагинов источников, на котором работает каталог Sakura. Сами плагины пишут авторы сообщества LNReader."</string>
   <string name="ui_443">"Tadami (форк Aniyomi)"</string>
   <string name="ui_444">"Логика ИИ-перевода глав адаптирована из его исходников (Apache License 2.0)."</string>
   <string name="ui_445">"Aniyomi, Mihon и Tachiyomi"</string>
@@ -454,13 +454,13 @@
   <string name="ui_453">"Личная читалка новелл с поддержкой источников LNReader."</string>
   <string name="ui_454">"Благодарности"</string>
   <string name="ui_455">"Важно"</string>
-  <string name="ui_456">"Fuyu не предоставляет и не распространяет новеллы. Содержимое и источники принадлежат их авторам и владельцам сайтов. "</string>
+  <string name="ui_456">"Sakura не предоставляет и не распространяет новеллы. Содержимое и источники принадлежат их авторам и владельцам сайтов. "</string>
   <string name="ui_457">"Используйте только те источники, на которые у вас есть права."</string>
   <string name="language_title">"Язык приложения"</string>
   <string name="language_system">"Как в системе"</string>
   <string name="language_russian">"Русский"</string>
   <string name="language_english">"English"</string>
-  <string name="storage_current_path">"Fuyu/downloads/novels"</string>
+  <string name="storage_current_path">"Sakura/downloads/novels"</string>
   <plurals name="chapter_count">
     <item quantity="one">"%d глава"</item>
     <item quantity="few">"%d главы"</item>
@@ -486,7 +486,7 @@
   <string name="stats_per_novel">Время по новеллам</string>
   <string name="stats_empty">Нет данных о чтении</string>
   <string name="stats_duration">%1$d ч %2$d мин</string>
-  <string name="welcome_title">Добро пожаловать в Fuyu</string>
+  <string name="welcome_title">Добро пожаловать в Sakura</string>
   <string name="welcome_description">Настройте приложение перед началом чтения.</string>
   <string name="welcome_language">Язык приложения</string>
   <string name="welcome_theme">Тема оформления</string>
@@ -854,7 +854,7 @@
     <string name="backup_group_settings">Настройки приложения</string>
     <string name="backup_group_sources">Источники и репозитории</string>
     <string name="backup_group_statistics">Статистика чтения</string>
-    <string name="backup_invalid">Некорректный или неподдерживаемый архив Fuyu.</string>
+    <string name="backup_invalid">Некорректный или неподдерживаемый архив Sakura.</string>
     <string name="backup_too_large">Превышен допустимый размер или количество файлов резервной копии.</string>
     <string name="backup_empty">В архиве нет поддерживаемых данных для восстановления.</string>
     <string name="backup_pending">Уже подготовлено восстановление. Перезапустите приложение.</string>
@@ -909,7 +909,7 @@
     <string name="library_delete_novels">Новеллы из библиотеки</string>
     <string name="library_delete_downloads">Загруженные главы</string>
     <string name="library_action_ok">ОК</string>
-    <string name="local_delete_warning">Локальные книги будут удалены из Fuyu вместе с главами, загрузками и переводами. Сохранённые копии старых импортов также удаляются. Исходные файлы за пределами Fuyu сохранятся. Отменить удаление нельзя.</string>
+    <string name="local_delete_warning">Локальные книги будут удалены из Sakura вместе с главами, загрузками и переводами. Сохранённые копии старых импортов также удаляются. Исходные файлы за пределами Sakura сохранятся. Отменить удаление нельзя.</string>
     <string name="local_delete_ambiguous">Не удалось однозначно определить импортированный EPUB/FB2. Книга сохранена, чтобы не удалить чужой файл.</string>
     <string name="local_delete_busy">Дождитесь завершения загрузки, перевода или операций с хранилищем этой книги.</string>
     <string name="library_download_title">Загрузка</string>

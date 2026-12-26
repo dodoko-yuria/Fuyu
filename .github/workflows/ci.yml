@@ -1,0 +1,82 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build signed Debug APKs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Вычисляем общий versionCode
+        shell: bash
+        run: |
+          code=$(( $(git show -s --format=%ct "$GITHUB_SHA") - 1577836800 ))
+          test "$code" -gt 1000 && test "$code" -le 2100000000
+          echo "SAKURA_VERSION_CODE=$code" >> "$GITHUB_ENV"
+
+      - name: Проверка структуры исходников Sakura
+        shell: bash
+        run: |
+          test -f "$GITHUB_WORKSPACE/settings.gradle.kts" || {
+            echo "::error::Не найден settings.gradle.kts"
+            exit 1
+          }
+
+          test -f "$GITHUB_WORKSPACE/app/build.gradle.kts" || {
+            echo "::error::Не найден app/build.gradle.kts"
+            exit 1
+          }
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+        with:
+          # Пакет "tools" удалён из репозитория Android SDK.
+          packages: platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.4.1
+          cache-cleanup: on-success
+          # Optional: without this key configuration-cache entries are not exported.
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Лицензии SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Подготавливаем ключ подписи
+        if: github.event_name != 'pull_request'
+        env:
+          SAKURA_KEYSTORE_BASE64: ${{ secrets.SAKURA_KEYSTORE_BASE64 }}
+          SAKURA_KEY_PASSWORD: ${{ secrets.SAKURA_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          KEYSTORE_PATH="$RUNNER_TEMP/sakura.jks"
+          printf '%s' "$SAKURA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::Не удалось декодировать keystore"
+            exit 1
+          fi
+
+          echo "SAKURA_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "SAKURA_KEY_PASSWORD=$SAKURA_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Тестируем и собираем Debug
+        working-directory: ${{ github.workspace }}
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --configuration-cache --stacktrace
+
+      - name: Проверяем наличие Debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          compgen -G 'app/build/outputs/apk/debug/*.apk' > /dev/null
+

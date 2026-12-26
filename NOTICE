@@ -36,27 +36,3 @@ Tadami recommendation adaptation (#234):
   RelatedCatalogs.kt. Modified for Sakura models, coroutine networking, privacy preferences,
   and the LNReader runtime. Original contributors retain their copyright.
   Apache License, Version 2.0: LICENSE-TADAMI.
-
-Fuyu
-====
-
-Application foundation
-  Adapted from Sakura, commit 708ecdffb9128dcf175a404e3097f60f70d9fa89.
-  Source: https://github.com/dodoko-yuria/Sakura
-  The author authorized publication of the Sakura source in Fuyu under GPLv3.
-  Existing Sakura third-party notices and license texts are retained above and in
-  LICENSE-LNREADER and LICENSE-TADAMI.
-
-Kotatsu-Redo
-  Source: https://github.com/Kotatsu-Redo/Kotatsu-Redo
-  Commit: b9fbfc46ab34c1927804f79e22fd76f6eae81d63
-  License: GNU General Public License, version 3. See LICENSE.
-  ChapterPages, ReaderPage, ChaptersLoader, BitmapWrapper and WebView request
-  capture were adapted for Fuyu's Compose interface, coroutine lifecycle and
-  Sakura storage.
-  Modifications made in Fuyu on 2026-12-26.
-
-Kotatsu-Redo parsers
-  Source: https://github.com/Kotatsu-Redo/kotatsu-parsers-redo
-  Dependency revision: 5f2e793e97
-  License: GNU General Public License, version 3.

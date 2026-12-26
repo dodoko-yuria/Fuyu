@@ -74,7 +74,7 @@ fun AppearanceSection(prefs: AppThemePrefs) {
     val startupPrefs = remember(context) { context.getSharedPreferences("sakura_theme", android.content.Context.MODE_PRIVATE) }
     var startup by remember { mutableStateOf(startupPrefs.getString("startup", "history") ?: "history") }
     val languages = listOf("system" to uiText(R.string.language_system), "ru" to "Русский", "en" to "English")
-    val starts = listOf("history" to R.string.ui_109, "library" to R.string.ui_205, "feed" to R.string.manga_catalog, "plugins" to R.string.manga_sources, "settings" to R.string.ui_192, "last" to R.string.startup_last).map { it.first to uiText(it.second) }
+    val starts = listOf("history" to R.string.ui_109, "library" to R.string.ui_205, "feed" to R.string.feed_title, "plugins" to R.string.ui_292, "settings" to R.string.ui_192, "last" to R.string.startup_last).map { it.first to uiText(it.second) }
     val themes = listOf(THEME_SYSTEM to uiText(R.string.ui_406), THEME_LIGHT to uiText(R.string.ui_407), THEME_DARK to uiText(R.string.ui_408), THEME_AMOLED to uiText(R.string.ui_409))
     AppearanceChoice(Icons.Default.Language, uiText(R.string.language_title), language, languages) { dev.sakura.app.UiLanguage.select(context, it) }
     AppearanceChoice(Icons.Default.Home, uiText(R.string.startup_title), startup, starts) { startup = it; startupPrefs.edit().putString("startup", it).apply() }

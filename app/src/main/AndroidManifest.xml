@@ -13,15 +13,15 @@
     </queries>
     <application
         android:name=".SakuraApp"
+        android:backupAgent=".SakuraBackupAgent"
         android:fullBackupOnly="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="Fuyu"
+        android:label="Sakura"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
         android:usesCleartextTraffic="true">
-        <activity android:name="dev.fuyu.app.source.SourceBrowserActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

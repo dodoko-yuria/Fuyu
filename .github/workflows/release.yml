@@ -1,0 +1,225 @@
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sakura-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and publish signed Release APKs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проверяем ветку, версию и описание релиза
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main || {
+            echo "::error::Релизы публикуются только из main"
+            exit 1
+          }
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          matches = re.findall(r'^\s*versionName\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$', Path("app/build.gradle.kts").read_text(), re.M)
+          if len(matches) != 1:
+              raise SystemExit("Expected exactly one numeric versionName")
+          version = matches[0]
+          notes = Path("CHANGELOG.md").read_text()
+          heading = re.compile(r"^##\s+v?" + re.escape(version) + r"(?=\s|:|$).*$", re.M)
+          found = list(heading.finditer(notes))
+          if len(found) != 1:
+              raise SystemExit("Expected exactly one CHANGELOG section for v" + version)
+          body = re.split(r"^##\s+", notes[found[0].end():], maxsplit=1, flags=re.M)[0].strip()
+          if not body:
+              raise SystemExit("Empty release notes")
+          Path(os.environ["RUNNER_TEMP"], "release-notes.md").write_text(body + "\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={version}\n")
+          PY
+          version="$(sed -n 's/^version=//p' "$GITHUB_OUTPUT")"
+          tag="v$version"
+          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::Тег $tag уже существует. Обновите versionName или разберитесь с предыдущим релизом."
+            exit 1
+          fi
+
+      - name: Вычисляем общий versionCode
+        shell: bash
+        run: |
+          code=$(( $(git show -s --format=%ct "$GITHUB_SHA") - 1577836800 ))
+          test "$code" -gt 1000 && test "$code" -le 2100000000
+          echo "SAKURA_VERSION_CODE=$code" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.4.1
+          cache-cleanup: on-success
+          # Signing configuration may contain credentials; never export it unencrypted.
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Подготавливаем ключ подписи
+        env:
+          SAKURA_KEYSTORE_BASE64: ${{ secrets.SAKURA_KEYSTORE_BASE64 }}
+          SAKURA_KEY_PASSWORD: ${{ secrets.SAKURA_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$RUNNER_TEMP/sakura.jks"
+          printf '%s' "$SAKURA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::Не удалось декодировать keystore"
+            exit 1
+          fi
+          echo "SAKURA_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "SAKURA_KEY_PASSWORD=$SAKURA_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: assembleRelease
+        id: assemble
+        run: gradle :app:assembleRelease --configuration-cache --stacktrace --profile
+
+      - name: Профиль сборки Release
+        if: ${{ always() && (steps.assemble.outcome == 'success' || steps.assemble.outcome == 'failure') }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re
+          from pathlib import Path
+
+          reports = sorted(Path("build/reports/profile").glob("profile-*.html"))
+          print("## Профиль сборки Gradle\n")
+          if not reports:
+              print("Gradle не создал отчёт о длительности задач.")
+              raise SystemExit(0)
+
+          rows = {
+              name: (duration, result)
+              for name, duration, result in re.findall(
+                  r'<tr>\s*<td(?: class="indentPath")?>([^<]+)</td>'
+                  r'\s*<td class="numeric">([^<]+)</td>(?:\s*<td>([^<]*)</td>)?',
+                  reports[-1].read_text(encoding="utf-8"),
+              )
+          }
+          stages = {
+              "Total Build Time": "Время сборки Gradle",
+              "Configuring Projects": "Конфигурация проектов",
+              ":plugin-runtime:compileReleaseKotlin": "Kotlin, среда плагинов",
+              ":app:compileReleaseKotlin": "Kotlin, приложение",
+              ":app:minifyReleaseWithR8": "R8",
+              ":app:lintVitalAnalyzeRelease": "Анализ lintVital",
+              ":app:convertShrunkResourcesToBinaryRelease": "Преобразование ресурсов",
+              ":app:packageRelease": "Упаковка APK",
+          }
+          timings = [(label, *rows[name]) for name, label in stages.items() if name in rows]
+          if not timings:
+              print("В отчёте Gradle отсутствуют ожидаемые строки профиля.")
+              raise SystemExit(0)
+          print("| Этап | Длительность | Результат Gradle |\n| --- | ---: | --- |")
+          for label, duration, result in timings:
+              print(f"| {label} | {duration} | {result or '—'} |")
+          print("\nЗадачи могут выполняться параллельно.")
+          PY
+
+      - name: Проверяем и переименовываем APK по ABI
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, shutil
+          from pathlib import Path
+          root = Path("app/build/outputs/apk/release")
+          target = Path("release-files")
+          target.mkdir()
+          version = os.environ["VERSION"]
+          code = int(os.environ["SAKURA_VERSION_CODE"])
+          metadata = json.loads((root / "output-metadata.json").read_text())
+          expected = {"arm64-v8a", "armeabi-v7a", "x86_64"}
+          seen = set()
+          for item in metadata["elements"]:
+              abis = [f["value"] for f in item["filters"] if f["filterType"] == "ABI"]
+              if len(abis) != 1 or abis[0] not in expected or abis[0] in seen:
+                  raise SystemExit("Unexpected or duplicate ABI: " + str(abis))
+              abi = abis[0]
+              if item["versionName"] != version or item["versionCode"] != code:
+                  raise SystemExit("APK version mismatch")
+              source = root / item["outputFile"]
+              if not source.is_file() or not source.stat().st_size:
+                  raise SystemExit("Missing APK: " + str(source))
+              shutil.copyfile(source, target / f"Sakura-v{version}-{abi}.apk")
+              seen.add(abi)
+          if seen != expected:
+              raise SystemExit("Missing ABI: " + str(expected - seen))
+          shutil.copyfile(Path(os.environ["RUNNER_TEMP"], "release-notes.md"), target / "release-notes.md")
+          PY
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$signer"
+          for apk in release-files/*.apk; do
+            "$signer" verify "$apk"
+          done
+
+      - name: Публикуем проверенный комплект APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::Тег $tag уже существует; существующий релиз не изменён."
+            exit 1
+          fi
+          files=()
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk="release-files/Sakura-$tag-$abi.apk"
+            test -s "$apk"
+            files+=("$apk")
+          done
+          test -s release-files/release-notes.md
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Релиз $tag уже существует; перезапись запрещена."
+            exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Sakura $tag" \
+            --notes-file release-files/release-notes.md --draft \
+            "${files[@]}"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/release-assets.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          expected = {f"Sakura-v{version}-{abi}.apk" for abi in ("arm64-v8a", "armeabi-v7a", "x86_64")}
+          assets = json.loads(Path(os.environ["RUNNER_TEMP"], "release-assets.json").read_text())["assets"]
+          if {a["name"] for a in assets} != expected or any(a["size"] <= 0 for a in assets):
+              raise SystemExit("Release assets incomplete; draft was not published")
+          PY
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false

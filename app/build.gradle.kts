@@ -7,12 +7,34 @@ android {
     namespace = "dev.sakura.app"
     compileSdk = 36
     defaultConfig {
-        applicationId = "dev.fuyu.app"
+        applicationId = "dev.sakura.app"
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 3
-        versionName = "0.3.0"
+        // CI and Release use the same commit timestamp (epoch: 2020-01-01 UTC).
+        versionCode = System.getenv("SAKURA_VERSION_CODE")?.toIntOrNull() ?: 1000
+        versionName = "0.32.3"
+    }
+    // Use the external signing key for update compatibility; local builds fall back to debug signing.
+    signingConfigs {
+        val keystoreFile = System.getenv("SAKURA_KEYSTORE_FILE")
+        if (!keystoreFile.isNullOrBlank()) {
+            getByName("debug") {
+                storeFile = file(keystoreFile)
+                storePassword = System.getenv("SAKURA_KEY_PASSWORD")
+                keyAlias = System.getenv("SAKURA_KEY_ALIAS") ?: "sakura"
+                keyPassword = System.getenv("SAKURA_KEY_PASSWORD")
+            }
+        }
+    }
+    // ABI-specific APKs contain only the corresponding QuickJS native libraries.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
     }
     // Retain the supported application locales.
     androidResources { localeFilters += listOf("ru", "en") }
@@ -22,10 +44,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
-        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -55,15 +77,7 @@ dependencies {
     implementation("io.insert-koin:koin-androidx-compose:4.1.0")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
-    implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
-}
-
-dependencies {
-    implementation("com.github.clquwu:kotatsu-parsers-redo:5f2e793e97") {
-        exclude(group = "org.json", module = "json")
-    }
-    implementation("androidx.collection:collection-ktx:1.5.0")
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }
