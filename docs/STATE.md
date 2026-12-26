@@ -6,3 +6,12 @@
 
 Проверка Android и JUnit выполняется в GitHub Actions. Проверка на устройстве
 ещё не проводилась.
+
+## Проверка 2026-12-26
+
+Fuyu Android Debug успешно завершился для коммита
+e48165612e29b90cf17eefcf58e3c5bebaf8ae0d.
+JUnit, компиляция Kotlin и сборка Debug APK прошли.
+[Запуск GitHub Actions](https://github.com/dodoko-yuria/Fuyu/actions/runs/51948799158).
+Артефакт fuyu-debug содержит APK. Установка и работа источников на устройстве
+не проверялись.
