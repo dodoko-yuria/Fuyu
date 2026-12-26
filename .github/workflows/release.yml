@@ -86,6 +86,10 @@ jobs:
           FUYU_KEY_ALIAS: ${{ secrets.FUYU_KEY_ALIAS }}
           SAKURA_KEYSTORE_BASE64: ${{ secrets.SAKURA_KEYSTORE_BASE64 }}
           SAKURA_KEY_PASSWORD: ${{ secrets.SAKURA_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         shell: bash
         run: tools/prepare_signing.sh required
 

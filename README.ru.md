@@ -14,11 +14,11 @@
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-Для подписи в GitHub Actions задайте `FUYU_KEYSTORE_BASE64` и
-`FUYU_KEY_PASSWORD`. Если alias отличается от `fuyu`, задайте
-`FUYU_KEY_ALIAS`. Прежние `SAKURA_KEYSTORE_BASE64` и
-`SAKURA_KEY_PASSWORD` тоже поддерживаются с alias `sakura`.
-Приоритет у секретов Fuyu. Для публикации релиза ключ обязателен.
+Для подписи в GitHub Actions задайте секреты репозитория
+`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_PASSWORD` и `KEY_ALIAS`.
+Пароли хранилища и ключа могут различаться. Прежние секреты
+`FUYU_*` и `SAKURA_*` также поддерживаются. Для публикации релиза
+ключ обязателен.
 
 Идентификатор приложения — `dev.fuyu.app`. Fuyu устанавливается отдельно от
 Sakura. Данные новелл не переносятся.

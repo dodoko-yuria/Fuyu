@@ -20,8 +20,8 @@ android {
         if (!keyFile.isNullOrBlank()) {
             getByName("debug") {
                 storeFile = file(keyFile)
-                storePassword = System.getenv("FUYU_KEY_PASSWORD")
-                // Preserve the existing signing key alias when reusing the original keystore.
+                storePassword = System.getenv("FUYU_STORE_PASSWORD") ?: System.getenv("FUYU_KEY_PASSWORD")
+                // Preserve the original alias for older local signing configurations.
                 keyAlias = System.getenv("FUYU_KEY_ALIAS") ?: "sakura"
                 keyPassword = System.getenv("FUYU_KEY_PASSWORD")
             }
