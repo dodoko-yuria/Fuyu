@@ -23,4 +23,17 @@
     <string name="language_en">English</string>
     <string name="reader_defaults">Читалка</string>
     <string name="web_back">Назад</string>
+    <string name="network_title">Сеть</string>
+    <string name="network_dns">DNS через HTTPS</string>
+    <string name="network_system">Системный DNS</string>
+    <string name="network_proxy">HTTP-прокси</string>
+    <string name="network_off">Выключен</string>
+    <string name="network_certificate">Дополнительный сертификат</string>
+    <string name="network_cert_hint">Доверять выбранному сертификату для источников</string>
+    <string name="network_cert_error">Не удалось прочитать сертификат X.509</string>
+    <string name="network_cancel">Отмена</string>
+    <string name="network_save">Сохранить</string>
+    <string name="network_host">Адрес прокси</string>
+    <string name="network_port">Порт</string>
+    <string name="network_dns_unfiltered">AdGuard DNS без фильтрации</string>
 </resources>

@@ -23,4 +23,17 @@
     <string name="language_en">English</string>
     <string name="reader_defaults">Reader</string>
     <string name="web_back">Back</string>
+    <string name="network_title">Network</string>
+    <string name="network_dns">DNS over HTTPS</string>
+    <string name="network_system">System DNS</string>
+    <string name="network_proxy">HTTP proxy</string>
+    <string name="network_off">Off</string>
+    <string name="network_certificate">Additional certificate</string>
+    <string name="network_cert_hint">Trust a selected certificate for sources</string>
+    <string name="network_cert_error">Could not read the X.509 certificate</string>
+    <string name="network_cancel">Cancel</string>
+    <string name="network_save">Save</string>
+    <string name="network_host">Proxy host</string>
+    <string name="network_port">Port</string>
+    <string name="network_dns_unfiltered">AdGuard DNS unfiltered</string>
 </resources>

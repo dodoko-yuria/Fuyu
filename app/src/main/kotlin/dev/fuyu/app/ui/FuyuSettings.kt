@@ -61,6 +61,8 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel) {
             headlineContent = { Text(uiText(R.string.manga_trim)) },
             trailingContent = { Switch(checked = reader.crop, onCheckedChange = { vm.toggleCrop() }) },
         )
+        SettingsHeading(uiText(R.string.network_title))
+        FuyuNetworkSettings()
         SettingsHeading(uiText(R.string.language_title))
         listOf(
             "system" to R.string.language_system,

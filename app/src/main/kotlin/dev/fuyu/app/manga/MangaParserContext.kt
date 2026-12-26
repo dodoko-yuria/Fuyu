@@ -67,7 +67,11 @@ internal class MangaParserContext(context: Context) : MangaLoaderContext() {
             ?: "Mozilla/5.0 (Android; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0"
     }
 
-    override val httpClient: OkHttpClient = SourceNetwork(app).client(
+    private val network = SourceNetwork(app)
+    private var networkSettings = network.prefs.all
+    private var currentClient = createClient()
+
+    private fun createClient(): OkHttpClient = network.client(
         OkHttpClient.Builder()
             .cookieJar(cookieJar)
             .connectTimeout(25, TimeUnit.SECONDS)
@@ -75,6 +79,16 @@ internal class MangaParserContext(context: Context) : MangaLoaderContext() {
             .callTimeout(90, TimeUnit.SECONDS)
             .addInterceptor { chain -> dispatchSourceRequest(chain) }
     )
+
+    override val httpClient: OkHttpClient
+        get() = synchronized(network) {
+            val settings = network.prefs.all
+            if (settings != networkSettings) {
+                currentClient = createClient()
+                networkSettings = settings
+            }
+            currentClient
+        }
 
     fun parser(source: MangaSource): MangaParser = synchronized(parsersByName) {
         parsersByName.getOrPut(source.name) {
