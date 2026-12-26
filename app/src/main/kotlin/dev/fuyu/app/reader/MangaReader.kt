@@ -43,6 +43,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.koitharu.kotatsu.parsers.model.Manga
+import org.koitharu.kotatsu.parsers.model.MangaChapter
 import java.io.File
 
 private const val RTL = "rtl"
@@ -154,8 +155,9 @@ fun MangaReader(services: MangaServices, source: String, path: String, chapterId
             val index = if (mode == WEBTOON) listState.firstVisibleItemIndex else pagerState.currentPage
             val page = pages.getOrNull(index.coerceAtMost(pages.lastIndex))
             val current = manga
-            val chapters = current?.chapters.orEmpty()
-            val activeChapter = chapters.find { it.id == page?.chapterId }
+            val allChapters = current?.chapters.orEmpty()
+            val activeChapter = allChapters.find { it.id == page?.chapterId }
+            val chapters = allChapters.inBranch(page?.chapterId)
             val chapterIndex = chapters.indexOfFirst { it.id == page?.chapterId }
             val pageCount = pages.count { it.chapterId == page?.chapterId }
             var lastChapter by remember(source, path, chapterId) { mutableStateOf<Long?>(null) }
@@ -171,16 +173,28 @@ fun MangaReader(services: MangaServices, source: String, path: String, chapterId
                     if (page.index >= pageCount - 1) services.read(current, activeChapter)
                 }
             }
+            var previousMode by remember { mutableStateOf(mode) }
+            LaunchedEffect(mode) {
+                if (previousMode != mode) {
+                    if (mode == WEBTOON) listState.scrollToItem(pagerState.currentPage.coerceIn(pages.indices))
+                    else pagerState.scrollToPage(listState.firstVisibleItemIndex.coerceIn(pages.indices))
+                    previousMode = mode
+                }
+            }
             var attemptedNext by remember(source, path, chapterId) { mutableStateOf<Set<Long>>(emptySet()) }
-            LaunchedEffect(mode, index, pages.size) {
-                val last = pages.lastOrNull()?.chapterId
-                if (mode == WEBTOON && current != null && last != null && index >= pages.size - 3 && last !in attemptedNext) {
-                    attemptedNext = attemptedNext + last
+            val last = pages.lastOrNull()?.chapterId
+            val nearEnd = index >= pages.size - 3
+            LaunchedEffect(mode, nearEnd, last) {
+                if (mode == WEBTOON && current != null && last != null && nearEnd && last !in attemptedNext) {
                     try {
-                        if (loader.loadPrevNextChapter(current, last, true, page?.chapterId)) pages = loader.snapshot()
+                        val added = loader.loadPrevNextChapter(current.copy(chapters = chapters), last, true, page?.chapterId)
+                        attemptedNext = attemptedNext + last
+                        if (added) pages = loader.snapshot()
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) { }
+                    } catch (_: Exception) {
+                        attemptedNext = attemptedNext + last
+                    }
                 }
             }
             if (mode == WEBTOON) {
@@ -290,4 +304,10 @@ private fun WebtoonPage(services: MangaServices, page: ReaderPage, tap: () -> Un
         if (failed) TextButton(onClick = { retry++ }) { Text(uiText(R.string.manga_retry)) }
         else CircularProgressIndicator()
     }
+}
+
+/** Keep navigation within the selected translation or edition. */
+internal fun List<MangaChapter>.inBranch(chapterId: Long?): List<MangaChapter> {
+    val current = firstOrNull { it.id == chapterId } ?: return emptyList()
+    return filter { it.branch == current.branch }
 }

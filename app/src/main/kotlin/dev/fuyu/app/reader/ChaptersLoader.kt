@@ -2,6 +2,8 @@
 package dev.fuyu.app.reader
 
 import android.util.LongSparseArray
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.koitharu.kotatsu.parsers.MangaLoaderContext
@@ -138,11 +140,11 @@ class ChaptersLoader(
 		return index >= 0 && readingIndex >= 0 && abs(index - readingIndex) <= 1
 	}
 
-	private suspend fun loadChapter(chapterId: Long): List<ReaderPage> {
+	private suspend fun loadChapter(chapterId: Long): List<ReaderPage> = withContext(Dispatchers.IO) {
 		val chapter = checkNotNull(chapters[chapterId]) { "Requested chapter not found" }
 		val source = requireNotNull(sources.parsers.findSource(chapter.source.name))
 		val pages = sources.newParserInstance(source).getPages(chapter)
-		return pages.mapIndexed { index, page -> ReaderPage(page, index, chapterId) }
+		pages.mapIndexed { index, page -> ReaderPage(page, index, chapterId) }
 	}
 
 	suspend fun snapshot(): List<ReaderPage> = mutex.withLock { chapterPages.toList() }

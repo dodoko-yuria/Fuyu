@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.koitharu.kotatsu.parsers.model.MangaSource
+import org.koitharu.kotatsu.parsers.model.MangaChapter
 
 class ReaderPositionTest {
     private val source = object : MangaSource { override val name = "test" }
@@ -30,5 +31,13 @@ class ReaderPositionTest {
         assertEquals(2, pages.size(2))
         pages.removeLast()
         assertEquals(0, pages.size)
+    }
+
+    @Test fun chapterNavigationStaysInTheSelectedBranch() {
+        fun chapter(id: Long, branch: String?) = MangaChapter(id, null, 0f, 0, "url", null, 0L, branch, source)
+        val chapters = listOf(chapter(1, "A"), chapter(2, "B"), chapter(3, "A"), chapter(4, null))
+        assertEquals(listOf(1L, 3L), chapters.inBranch(1).map { it.id })
+        assertEquals(listOf(4L), chapters.inBranch(4).map { it.id })
+        assertEquals(emptyList<MangaChapter>(), chapters.inBranch(99))
     }
 }
