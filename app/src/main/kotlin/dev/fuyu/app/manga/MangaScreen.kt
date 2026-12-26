@@ -18,9 +18,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -91,9 +95,30 @@ internal fun MangaScreen(
                 }
             },
             actions = {
+                if (s.stage == MangaStage.CATALOG && s.catalogOrders.size > 1) {
+                    var sortOpen by remember { mutableStateOf(false) }
+                    androidx.compose.foundation.layout.Box {
+                        IconButton(onClick = { sortOpen = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, uiText(R.string.library_sort))
+                        }
+                        DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                            s.catalogOrders.forEach { order ->
+                                DropdownMenuItem(text = { Text(catalogSortLabel(order)) },
+                                    onClick = { sortOpen = false; vm.setCatalogOrder(order) })
+                            }
+                        }
+                    }
+                }
                 if (s.stage == MangaStage.DETAILS) s.manga?.let { manga ->
                     val entries by vm.entries.collectAsStateWithLifecycle()
                     val favorite = entries.any { it.source == manga.source.name && it.id == manga.id && it.favorite }
+                    var assigning by rememberSaveable { mutableStateOf(false) }
+                    if (favorite) IconButton(onClick = { assigning = true }) {
+                        Icon(Icons.AutoMirrored.Filled.Label, uiText(R.string.category_assign))
+                    }
+                    if (assigning && favorite) dev.fuyu.app.ui.CategoryAssignDialog(
+                        key = mangaKey(manga.source.name, manga.id), vm = vm, onDismiss = { assigning = false },
+                    )
                     IconButton(onClick = { vm.toggleFavorite(manga) }) {
                         Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             uiText(if (favorite) R.string.favorite_remove else R.string.favorite_add))
@@ -238,5 +263,30 @@ internal fun MangaError(error: Throwable, retry: () -> Unit, onOpenWeb: (String)
                 TextButton(onClick = { onOpenWeb(url) }) { Text(uiText(R.string.manga_open_site)) }
             }
         }
+    }
+}
+
+internal fun catalogSortLabel(order: org.koitharu.kotatsu.parsers.model.SortOrder): String {
+    val name = order.name
+    return when (name) {
+        "UPDATED" -> uiText(R.string.catalog_updated)
+        "UPDATED_ASC" -> uiText(R.string.catalog_updated_asc)
+        "POPULARITY" -> uiText(R.string.catalog_popular)
+        "POPULARITY_ASC" -> uiText(R.string.catalog_popular_asc)
+        "RATING" -> uiText(R.string.catalog_rating)
+        "RATING_ASC" -> uiText(R.string.catalog_rating_asc)
+        "NEWEST" -> uiText(R.string.catalog_newest)
+        "NEWEST_ASC" -> uiText(R.string.catalog_oldest)
+        "ALPHABETICAL" -> uiText(R.string.sort_title)
+        "ALPHABETICAL_DESC" -> uiText(R.string.catalog_title_desc)
+        "ADDED" -> uiText(R.string.sort_added)
+        "ADDED_ASC" -> uiText(R.string.catalog_added_asc)
+        "RELEVANCE" -> uiText(R.string.catalog_relevance)
+        "POPULARITY_HOUR" -> uiText(R.string.catalog_popular_hour)
+        "POPULARITY_TODAY" -> uiText(R.string.catalog_popular_today)
+        "POPULARITY_WEEK" -> uiText(R.string.catalog_popular_week)
+        "POPULARITY_MONTH" -> uiText(R.string.catalog_popular_month)
+        "POPULARITY_YEAR" -> uiText(R.string.catalog_popular_year)
+        else -> name
     }
 }

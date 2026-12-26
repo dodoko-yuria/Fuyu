@@ -20,7 +20,11 @@ internal data class ShelfEntry(
     val authors: Set<String>,
     val favorite: Boolean,
     val lastRead: Long,
+    val addedAt: Long = 0,
+    val chapterCount: Int = 0,
+    val completedChapters: Set<Long> = emptySet(),
 ) {
+    val progress: Float get() = if (chapterCount > 0) (completedChapters.size.toFloat() / chapterCount).coerceIn(0f, 1f) else 0f
     val key: String get() = mangaKey(source, id)
 
     fun toManga(source: ParserMangaSource): Manga = Manga(
@@ -33,11 +37,13 @@ internal data class ShelfEntry(
         .put("source", source).put("id", id).put("url", url).put("publicUrl", publicUrl)
         .put("title", title).put("cover", cover).put("largeCover", largeCover)
         .put("authors", JSONArray(authors.toList())).put("favorite", favorite).put("lastRead", lastRead)
+        .put("addedAt", addedAt).put("chapterCount", chapterCount).put("completedChapters", JSONArray(completedChapters.toList()))
 
     companion object {
         fun from(manga: Manga, favorite: Boolean, lastRead: Long) = ShelfEntry(
             manga.source.name, manga.id, manga.url, manga.publicUrl, manga.title, manga.coverUrl,
             manga.largeCoverUrl, manga.authors, favorite, lastRead,
+            chapterCount = manga.chapters?.distinctBy { it.id }?.size ?: 0,
         )
 
         fun from(json: JSONObject): ShelfEntry {
@@ -49,6 +55,9 @@ internal data class ShelfEntry(
                 if (json.isNull("largeCover")) null else json.optString("largeCover"),
                 (0 until (authors?.length() ?: 0)).mapNotNull { authors?.optString(it) }.toSet(),
                 json.optBoolean("favorite"), json.optLong("lastRead"),
+                json.optLong("addedAt", 0), json.optInt("chapterCount"),
+                (0 until (json.optJSONArray("completedChapters")?.length() ?: 0))
+                    .mapNotNull { json.optJSONArray("completedChapters")?.optLong(it) }.toSet(),
             )
         }
     }
@@ -72,19 +81,47 @@ internal class MangaShelf(context: Context) {
     }
 
     @Synchronized
-    fun toggleFavorite(manga: Manga) {
+    fun toggleFavorite(manga: Manga): Boolean {
         val previous = _entries.value.find { it.source == manga.source.name && it.id == manga.id }
-        update(manga, favorite = previous?.favorite != true, lastRead = previous?.lastRead ?: 0)
+        val favorite = previous?.favorite != true
+        update(manga, previous, favorite = favorite,
+            lastRead = previous?.lastRead ?: 0,
+            addedAt = if (favorite) System.currentTimeMillis() else previous.addedAt)
+        return favorite
     }
 
     @Synchronized
-    fun markRead(manga: Manga) {
-        val previous = _entries.value.find { it.source == manga.source.name && it.id == manga.id }
-        update(manga, favorite = previous?.favorite == true, lastRead = System.currentTimeMillis())
+    fun removeFavorite(key: String) {
+        val previous = _entries.value.find { it.key == key && it.favorite } ?: return
+        val next = _entries.value.map { if (it.key == key) previous.copy(favorite = false) else it }
+        prefs.edit().putString("entries", JSONArray().apply { next.forEach { put(it.json()) } }.toString()).apply()
+        _entries.value = next
     }
 
-    private fun update(manga: Manga, favorite: Boolean, lastRead: Long) {
-        val entry = ShelfEntry.from(manga, favorite, lastRead)
+    @Synchronized
+    fun markRead(manga: Manga, chapterId: Long? = null, completed: Boolean = false) {
+        val previous = _entries.value.find { it.source == manga.source.name && it.id == manga.id }
+        val read = previous?.completedChapters.orEmpty() + if (completed && chapterId != null) setOf(chapterId) else emptySet()
+        update(manga, previous, favorite = previous?.favorite == true,
+            lastRead = System.currentTimeMillis(), addedAt = previous?.addedAt ?: 0, completedChapters = read)
+    }
+
+    @Synchronized
+    fun refresh(manga: Manga) {
+        val previous = _entries.value.find { it.source == manga.source.name && it.id == manga.id } ?: return
+        update(manga, previous, previous.favorite, previous.lastRead, previous.addedAt)
+    }
+
+    private fun update(
+        manga: Manga, previous: ShelfEntry?, favorite: Boolean, lastRead: Long, addedAt: Long,
+        completedChapters: Set<Long> = previous?.completedChapters.orEmpty(),
+    ) {
+        val chapters = manga.chapters?.mapTo(hashSetOf()) { it.id }
+        val entry = ShelfEntry.from(manga, favorite, lastRead).copy(
+            addedAt = addedAt,
+            chapterCount = chapters?.size ?: previous?.chapterCount ?: 0,
+            completedChapters = if (chapters == null) completedChapters else completedChapters.intersect(chapters),
+        )
         val next = _entries.value.filterNot { it.key == entry.key } + entry
         val serialized = JSONArray().apply { next.forEach { put(it.json()) } }.toString()
         prefs.edit().putString("entries", serialized).apply()

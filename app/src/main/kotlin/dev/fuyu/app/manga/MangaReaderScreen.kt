@@ -140,7 +140,7 @@ internal fun MangaReaderScreen(
             key(session.chapter.id, state.mode) {
                 val initial = remember { state.pageIndex.coerceIn(session.pages.indices) }
                 if (state.mode == MangaReaderMode.WEBTOON) {
-                    WebtoonReader(session, initial, state.crop, vm::selectPage, { controls = !controls }, onOpenWeb)
+                    WebtoonReader(session, initial, state.crop, vm::selectPage, vm::completeChapter, { controls = !controls }, onOpenWeb)
                 } else {
                     PagedReader(session, initial, state.mode, state.crop, vm::selectPage, { controls = !controls }, onOpenWeb)
                 }
@@ -188,6 +188,7 @@ private fun WebtoonReader(
     initial: Int,
     crop: Boolean,
     onPage: (Int) -> Unit,
+    onComplete: () -> Unit,
     onToggle: () -> Unit,
     onOpenWeb: (String) -> Unit,
 ) {
@@ -195,6 +196,7 @@ private fun WebtoonReader(
     LaunchedEffect(session, list) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.index } }.distinctUntilChanged().collect { indices ->
             session.setVisible(indices)
+            if (indices.lastOrNull() == session.pages.lastIndex) onComplete()
         }
     }
     LaunchedEffect(session, list) {

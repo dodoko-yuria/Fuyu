@@ -14,6 +14,7 @@ import kotlinx.coroutines.ensureActive
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
+import org.koitharu.kotatsu.parsers.model.SortOrder
 
 internal enum class MangaStage { SOURCES, CATALOG, DETAILS, READER }
 
@@ -24,6 +25,8 @@ internal data class MangaState(
     val catalog: List<Manga> = emptyList(),
     val offset: Int = 0,
     val hasMore: Boolean = false,
+    val catalogOrders: List<SortOrder> = emptyList(),
+    val catalogOrder: SortOrder? = null,
     val manga: Manga? = null,
     val chapter: MangaChapter? = null,
     val session: MangaReaderSession? = null,
@@ -39,6 +42,14 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
     val revision get() = repository.revision
     val coverLoader get() = repository.coverLoader
     val entries = repository.shelf.entries
+    val categories = repository.categories.state
+    fun saveCategory(id: String?, name: String, sort: LibrarySort, visible: Boolean) = repository.categories.save(id, name, sort, visible)
+    fun deleteCategory(id: String) = repository.categories.delete(id)
+    fun moveCategory(id: String, delta: Int) = repository.categories.move(id, delta)
+    fun assignCategories(key: String, ids: Set<String>) = repository.categories.assign(key, ids)
+    fun togglePin(category: String, key: String) = repository.categories.togglePin(category, key)
+    fun setCategorySort(category: LibraryCategory, sort: LibrarySort) =
+        repository.categories.save(category.id, category.name, sort, category.visible)
     private var openedFromShelf = false
 
     fun restore(entry: ShelfEntry): Manga? = repository.restore(entry)
@@ -50,7 +61,14 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         return true
     }
 
-    fun toggleFavorite(manga: Manga) = repository.shelf.toggleFavorite(manga)
+    fun removeFavorite(key: String) {
+        repository.shelf.removeFavorite(key)
+        repository.categories.forget(key)
+    }
+
+    fun toggleFavorite(manga: Manga) {
+        if (!repository.shelf.toggleFavorite(manga)) repository.categories.forget(mangaKey(manga.source.name, manga.id))
+    }
     fun isFavorite(manga: Manga): Boolean = repository.shelf.isFavorite(manga)
     private val _state = MutableStateFlow(MangaState(
         mode = repository.positions.mode,
@@ -89,7 +107,16 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         fetchCatalog("", append = false)
     }
 
-    fun search(query: String) = fetchCatalog(query.trim(), append = false)
+    fun search(query: String) {
+        _state.update { it.copy(catalogOrder = null) }
+        fetchCatalog(query.trim(), append = false)
+    }
+
+    fun setCatalogOrder(order: SortOrder) {
+        if (order !in _state.value.catalogOrders) return
+        _state.update { it.copy(catalogOrder = order) }
+        fetchCatalog(_state.value.query, append = false)
+    }
 
     fun loadMore() {
         val s = _state.value
@@ -102,12 +129,15 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         val offset = if (append) old.offset else 0
         if (!append) _state.update { it.copy(query = query, catalog = emptyList(), offset = 0, hasMore = false) }
         perform {
-            val result = repository.catalog(source, offset, query)
+            val page = repository.catalog(source, offset, query, old.catalogOrder)
+            val result = page.manga
             currentCoroutineContext().ensureActive()
             val previous = if (append) old.catalog else emptyList()
             val merged = (previous + result).distinctBy { it.source.name to it.id }
             _state.update {
-                it.copy(catalog = merged, offset = offset + result.size, hasMore = result.isNotEmpty() && merged.size > previous.size)
+                it.copy(catalog = merged, offset = offset + result.size,
+                    catalogOrders = page.orders, catalogOrder = page.order,
+                    hasMore = result.isNotEmpty() && merged.size > previous.size)
             }
         }
     }
@@ -122,6 +152,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         perform {
             val details = repository.details(manga)
             currentCoroutineContext().ensureActive()
+            repository.shelf.refresh(details)
             _state.update { it.copy(manga = details) }
         }
     }
@@ -156,8 +187,18 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
             repository.positions.get(session.manga.source.name, session.manga.id) == MangaPosition(session.chapter.id, index)
         ) return
         repository.positions.save(session.manga.source.name, session.manga.id, session.chapter.id, index)
-        repository.shelf.markRead(session.manga)
+        repository.shelf.markRead(session.manga, session.chapter.id, index == session.pages.lastIndex)
         _state.update { it.copy(pageIndex = index) }
+    }
+
+    fun completeChapter() {
+        val session = _state.value.session ?: return
+        val entry = repository.shelf.entries.value.find {
+            it.source == session.manga.source.name && it.id == session.manga.id
+        }
+        if (session.chapter.id !in entry?.completedChapters.orEmpty()) {
+            repository.shelf.markRead(session.manga, session.chapter.id, completed = true)
+        }
     }
 
     fun adjacentChapter(delta: Int): MangaChapter? {

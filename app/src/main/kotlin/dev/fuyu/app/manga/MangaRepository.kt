@@ -25,6 +25,7 @@ internal class MangaRepository(context: Context) {
     }
     val positions = MangaPositions(context)
     val shelf = MangaShelf(context)
+    val categories = LibraryCategories(context)
 
     val sources: List<ParserMangaSource> by lazy {
         host.parsers.sources.filter {
@@ -39,17 +40,20 @@ internal class MangaRepository(context: Context) {
         return entry.toManga(source)
     }
 
-    suspend fun catalog(source: ParserMangaSource, offset: Int, query: String): List<Manga> =
+    data class CatalogPage(val manga: List<Manga>, val orders: List<SortOrder>, val order: SortOrder)
+
+    suspend fun catalog(source: ParserMangaSource, offset: Int, query: String, requested: SortOrder?): CatalogPage =
         withContext(Dispatchers.IO) {
             val parser = host.parser(source)
-            val orders = parser.availableSortOrders
+            val orders = parser.availableSortOrders.toList()
             val order = when {
+                requested != null && requested in orders -> requested
                 query.isNotBlank() && SortOrder.RELEVANCE in orders -> SortOrder.RELEVANCE
                 SortOrder.POPULARITY in orders -> SortOrder.POPULARITY
                 SortOrder.UPDATED in orders -> SortOrder.UPDATED
-                else -> orders.first()
+                else -> orders.firstOrNull() ?: SortOrder.POPULARITY
             }
-            parser.getList(offset, order, MangaListFilter(query = query.trim().ifEmpty { null }))
+            CatalogPage(parser.getList(offset, order, MangaListFilter(query = query.trim().ifEmpty { null })), orders, order)
         }
 
     suspend fun details(manga: Manga): Manga = withContext(Dispatchers.IO) {

@@ -6,8 +6,9 @@ Android manga reader built with Kotlin and Jetpack Compose.
 
 ## Features
 
-- Built-in Kotatsu-Redo manga sources, catalog search and chapter browsing
-- Manga library and reading history
+- Built-in Kotatsu-Redo manga sources, catalog search, source-supported sorting and chapter browsing
+- Manga library with categories, per-category sorting, filters, pinned titles and grid/list views
+- Reading history with date and title sorting
 - Left-to-right, right-to-left, vertical and continuous Webtoon reading
 - Zoom, pan, double tap, optional border trimming and chapter navigation
 - Page preloading, bounded disk cache and saved reading positions
@@ -29,7 +30,7 @@ Fuyu-prefixed secrets take priority when present. Local builds can use
 `FUYU_KEY_ALIAS`. Release publication requires a configured signing key.
 
 The application ID is `dev.fuyu.app`. Fuyu installs separately from Sakura.
-The old novel database and settings are not imported.
+The old novel database and settings are not imported. Existing Fuyu entries without an addition timestamp retain an unknown date. Chapter progress becomes available as manga details are loaded and chapters are read.
 
 ## Reader and sources
 
