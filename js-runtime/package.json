@@ -1,0 +1,23 @@
+{
+  "name": "sakura-js-runtime",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/polyfills.mjs && node test/erolate.mjs",
+    "test:all": "node test/load-all.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@noble/ciphers": "^2.4.0",
+    "cheerio": "^1.2.0",
+    "core-js": "^3.51.0",
+    "dayjs": "^1.11.23",
+    "esbuild": "^0.28.2",
+    "htmlparser2": "^12.0.0",
+    "quickjs-emscripten": "^0.32.0"
+  },
+  "type": "module"
+}

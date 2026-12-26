@@ -1,0 +1,61 @@
+Sakura
+======
+
+Sakura использует и адаптирует работы других авторов.
+
+Tadami-Aniyomi-fork (https://github.com/andarcanum/Tadami-Aniyomi-fork)
+  Лицензия: Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+  Из этого проекта взяты идеи и адаптированы (переписаны под Sakura) решения для ИИ-перевода глав:
+  структура пресетов стиля перевода, модификаторы промптов, набор провайдеров и подход к параметрам генерации.
+  Исходные тексты промптов и пресетов изменены. Полные тексты лицензии и уведомления об авторских правах
+  смотрите в репозитории Tadami.
+
+LNReader и lnreader-plugins (https://github.com/LNReader/lnreader-plugins)
+  Формат плагинов источников. Плагины принадлежат их авторам.
+
+Aniyomi, Mihon, Tachiyomi
+  Образец для устройства библиотеки, категорий, скачивания и настроек.
+
+Tadami translation service port (tasks 60, 63):
+  Original Kotlin services, model catalogs, JSON/XML parsers, retry algorithms,
+  prompt assembly and language normalization adapted to Sakura under Apache-2.0.
+  Source: app/src/main/java/eu/kanade/tachiyomi/ui/reader/novel/translation/
+  and NovelChapterTranslationProcessor.kt in the provided Tadami archive.
+  Modified package, HTTP/coroutine integration, preference mapping and prompt text.
+  Full license: LICENSE-TADAMI. No private Gemini bridge binary is included.
+
+LNReader plugin error compatibility module (#137b):
+  Adapted src/lib/pluginError.ts and src/types/constants.ts from lnreader-plugins
+  commit 9be1056ce95d86eb67726e4ed9cdaf34425afee1 to JavaScript in bootstrap.js.
+  Copyright (c) 2021 Rajarshee Chatterjee. MIT license: LICENSE-LNREADER.
+
+Tadami recommendation adaptation (#234):
+  Source: the supplied Tadami-Aniyomi-fork main archive, data/suggestions.
+  Adapted title resolution, ranking, cache, related-novel coordinator, search fallback,
+  multilingual genre mappings, and novel catalog adapters in TadamiSuggestions.kt and
+  RelatedCatalogs.kt. Modified for Sakura models, coroutine networking, privacy preferences,
+  and the LNReader runtime. Original contributors retain their copyright.
+  Apache License, Version 2.0: LICENSE-TADAMI.
+
+Fuyu
+====
+
+Application foundation
+  Adapted from Sakura, commit 708ecdffb9128dcf175a404e3097f60f70d9fa89.
+  Source: https://github.com/dodoko-yuria/Sakura
+  The author authorized publication of the Sakura source in Fuyu under GPLv3.
+  Existing Sakura third-party notices and license texts are retained above and in
+  LICENSE-LNREADER and LICENSE-TADAMI.
+
+Kotatsu-Redo
+  Source: https://github.com/Kotatsu-Redo/Kotatsu-Redo
+  Commit: b9fbfc46ab34c1927804f79e22fd76f6eae81d63
+  License: GNU General Public License, version 3. See LICENSE.
+  ChapterPages, ReaderPage, ChaptersLoader and BitmapWrapper were adapted for
+  Fuyu's Compose interface, coroutine lifecycle and Sakura storage.
+  Modifications made in Fuyu on 2026-12-26.
+
+Kotatsu-Redo parsers
+  Source: https://github.com/Kotatsu-Redo/kotatsu-parsers-redo
+  Dependency revision: 5f2e793e97
+  License: GNU General Public License, version 3.

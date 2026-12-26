@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="novel_cache/" />
+    <exclude domain="file" path="corrupt_snapshots/" />
+    <exclude domain="root" path="app_webview/" />
+    <exclude domain="file" path="library.json.tmp" />
+    <exclude domain="file" path="library.json.bak" />
+    <exclude domain="file" path="library.json.new" />
+    <exclude domain="file" path="history.json.tmp" />
+    <exclude domain="file" path="history.json.bak" />
+    <exclude domain="file" path="history.json.new" />
+    <exclude domain="sharedpref" path="sakura_translate.xml" />
+    <exclude domain="sharedpref" path="sakura_translation_credentials.xml" />
+    <exclude domain="sharedpref" path="sakura_plugin_storage.xml" />
+</full-backup-content>

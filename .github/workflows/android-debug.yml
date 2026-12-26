@@ -2,15 +2,8 @@ name: Fuyu Android Debug
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - 'app/**'
-      - 'scripts/**'
-      - 'gradle/**'
-      - '*.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/android-debug.yml'
+    branches: [main, 'restart/**']
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -18,134 +11,25 @@ permissions:
 
 jobs:
   build:
-    name: Unit tests and debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
     steps:
-      - name: Checkout selected revision
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Check expected project files
-        shell: bash
-        run: |
-          set -euo pipefail
-          required_files=(
-            settings.gradle.kts
-            build.gradle.kts
-            gradle.properties
-            app/build.gradle.kts
-            app/src/main/AndroidManifest.xml
-            app/src/main/kotlin/dev/fuyu/app/FuyuApplication.kt
-            app/src/main/icon/ic_fuyu.svg
-            app/src/main/icon/ic_fuyu_foreground.svg
-            app/src/main/kotlin/dev/fuyu/app/MainActivity.kt
-            app/src/main/kotlin/dev/fuyu/app/data/AppThemePrefs.kt
-            app/src/main/kotlin/dev/fuyu/app/data/CategoryRepository.kt
-            app/src/main/kotlin/dev/fuyu/app/data/FuyuDatabase.kt
-            app/src/main/kotlin/dev/fuyu/app/di/AppModule.kt
-            app/src/main/kotlin/dev/fuyu/app/domain/library/CategoryState.kt
-            app/src/main/kotlin/dev/fuyu/app/domain/manga/MangaModels.kt
-            app/src/main/kotlin/dev/fuyu/app/domain/navigation/NavigationRules.kt
-            app/src/main/kotlin/dev/fuyu/app/domain/theme/ThemeRules.kt
-            app/src/main/kotlin/dev/fuyu/app/ui/FuyuRoot.kt
-            app/src/main/kotlin/dev/fuyu/app/ui/theme/FuyuTheme.kt
-            app/src/main/kotlin/dev/fuyu/app/ui/theme/WindowSystemBars.kt
-            app/src/main/kotlin/dev/fuyu/app/ui/library/LibraryScreen.kt
-            app/src/main/kotlin/dev/fuyu/app/ui/model/LibraryViewModel.kt
-            app/src/main/kotlin/dev/fuyu/app/ui/model/MainViewModel.kt
-            app/src/main/kotlin/dev/fuyu/app/ui/model/SettingsViewModel.kt
-            app/src/main/kotlin/dev/fuyu/app/ui/settings/SettingsScreen.kt
-            app/src/test/java/dev/fuyu/app/domain/library/CategoryStateTest.kt
-            app/src/test/java/dev/fuyu/app/domain/manga/MangaModelsTest.kt
-            app/src/test/java/dev/fuyu/app/domain/navigation/NavigationRulesTest.kt
-            app/src/test/java/dev/fuyu/app/domain/theme/ThemeRulesTest.kt
-            app/src/main/res/mipmap-anydpi-v26/ic_fuyu.xml
-            app/src/main/res/mipmap-anydpi-v26/ic_fuyu_round.xml
-            app/src/main/res/values/fuyu_icon.xml
-            app/src/main/res/values/strings.xml
-            app/src/main/res/values-en/strings.xml
-            scripts/render_launcher_icons.sh
-            scripts/check_project_resources.py
-          )
-          for file in "${required_files[@]}"; do
-            if [[ ! -f "$file" ]]; then
-              echo "::error::Expected Fuyu project file is missing: $file"
-              exit 1
-            fi
-          done
-
-      - name: Render launcher icons
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fontconfig librsvg2-bin fonts-noto-cjk
-          fc-cache -f
-          bash scripts/render_launcher_icons.sh
-
-      - name: Validate resources, locales, and icons
-        run: python3 scripts/check_project_resources.py --generated-icons
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v6
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
-          accept-android-sdk-licenses: 'true'
-          log-accepted-android-sdk-licenses: 'false'
-
-      - name: Install Android platform 36
-        run: sdkmanager "platforms;android-36"
-
-      - name: Set up Gradle 9.4.1
-        uses: gradle/actions/setup-gradle@v6
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'
-          cache-cleanup: on-success
-
-      - name: Run unit tests when source files exist
-        shell: bash
-        run: |
-          set -euo pipefail
-          test_sources=""
-          if [[ -d app/src/test ]]; then
-            test_sources="$(find app/src/test -type f \( -name '*.kt' -o -name '*.java' \) -print -quit)"
-          fi
-          if [[ -n "$test_sources" ]]; then
-            gradle :app:testDebugUnitTest --no-daemon --stacktrace
-          else
-            echo "::notice::No unit-test source files found under app/src/test; tests were not run."
-          fi
-
-      - name: Assemble debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
-
-      - name: Verify debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          apks=(app/build/outputs/apk/debug/*.apk)
-          if (( ${#apks[@]} != 1 )); then
-            echo "::error::Expected exactly one debug APK, found ${#apks[@]}."
-            exit 1
-          fi
-          if [[ ! -s "${apks[0]}" ]]; then
-            echo "::error::The debug APK is empty: ${apks[0]}"
-            exit 1
-          fi
-
-      - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v7
+      - name: Test and build
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Verify APK
+        run: test -n "$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
+      - uses: actions/upload-artifact@v4
         with:
-          name: Fuyu-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: fuyu-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
