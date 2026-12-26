@@ -12,3 +12,10 @@ local.properties
 *.p12
 .env*
 keystore.properties
+
+# Launcher PNGs are reproducibly rendered by the manually approved Actions workflow.
+app/src/main/res/mipmap-mdpi/ic_fuyu*.png
+app/src/main/res/mipmap-hdpi/ic_fuyu*.png
+app/src/main/res/mipmap-xhdpi/ic_fuyu*.png
+app/src/main/res/mipmap-xxhdpi/ic_fuyu*.png
+app/src/main/res/mipmap-xxxhdpi/ic_fuyu*.png
