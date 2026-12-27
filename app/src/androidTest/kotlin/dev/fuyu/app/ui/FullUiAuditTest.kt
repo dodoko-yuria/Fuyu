@@ -142,9 +142,9 @@ class FullUiAuditTest {
                 File(context.cacheDir, "audit-cover.png").toURI().toString(), null,
                 emptySet(), false, 0)
             val first = entry(0); val second = entry(1)
-            (1..4).forEach { repository.downloadHistory.finish(DownloadResult(first, it.toLong(), "First chapter $it", "completed", it.toLong())) }
-            repository.downloadHistory.finish(DownloadResult(second, 5, "Second chapter", "completed", 5))
-            repository.downloadHistory.finish(DownloadResult(second, 6, "Failed chapter", "failed", 6))
+            (1..4).forEach { repository.downloadHistory.finish(DownloadResult(first, it.toLong(), "First chapter $it", "completed", 1700000000000L + it)) }
+            repository.downloadHistory.finish(DownloadResult(second, 5, "Second chapter", "completed", 1700000000005L))
+            repository.downloadHistory.finish(DownloadResult(second, 6, "Failed chapter", "failed", 1700000000006L))
             @Suppress("UNCHECKED_CAST")
             val tasks = vm.javaClass.getDeclaredField("_tasks").apply { isAccessible = true }
                 .get(vm) as MutableStateFlow<Map<String, MangaDownloadTask>>
@@ -179,10 +179,14 @@ class FullUiAuditTest {
                 compose.onNodeWithText(uiText(R.string.action_cancel)).performClick()
             }
             if (candidate && id == R.string.fuyu_downloads) {
-                val count = context.resources.getIdentifier("port_chapter_count", "string", context.packageName)
-                val label = uiText(count, 4)
-                repeat(6) { if (compose.onAllNodesWithText(label, substring = true).fetchSemanticsNodes().isEmpty()) swipe(true) }
-                compose.onNodeWithText(label, substring = true).performClick()
+                val tag = "download-group:completed:${mangaKey(sources.first().name, 9182736000L)}"
+                val queue = compose.onNodeWithTag("download-queue")
+                queue.performScrollToNode(hasTestTag(tag))
+                capture("03-downloads-completed")
+                compose.onNodeWithTag(tag).performClick()
+                (1..4).forEach { compose.onNodeWithText("First chapter $it").assertExists() }
+                // Place the completed section at the top so all four chapters are visible.
+                queue.performScrollToIndex(5)
                 capture("03-downloads-expanded")
             }
             if (candidate && name == "02-updates") {
