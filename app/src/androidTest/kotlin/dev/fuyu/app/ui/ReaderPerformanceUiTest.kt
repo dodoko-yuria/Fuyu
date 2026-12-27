@@ -338,32 +338,59 @@ class ReaderPerformanceUiTest {
     private fun distance(a: Int, b: Int): Int = max(abs(Color.red(a)-Color.red(b)),
         max(abs(Color.green(a)-Color.green(b)), abs(Color.blue(a)-Color.blue(b))))
 
-    private data class Timing(val recognize: Long, val top: Long, val bottom: Long, val interval: Long)
+    private data class PanelTiming(val first: Long, val transition: Long, val interval: Long)
+    private data class Timing(
+        val recognize: Long, val top: Long, val bottom: Long, val interval: Long,
+        val topTransition: Long, val bottomTransition: Long,
+    )
     private fun timing(touch: TouchFrames, from: Sample, to: Sample, top: IntRange, bottom: IntRange): Timing {
-        fun first(range: IntRange): Pair<Long, Long> {
+        fun panel(range: IntRange): PanelTiming {
             var previous = touch.up
+            var first = -1L
+            var interval = 0L
+            var stableAt = -1L
+            var stableSamples = 0
+            val changedPixels = range.filter { distance(from.pixels[it], to.pixels[it]) >= 48 }
+            check(changedPixels.size >= 3) { "Insufficient panel contrast in $range" }
             for (sample in touch.frames) {
                 if (sample.end < touch.up) continue
-                var streak = 0
-                var visible = false
-                for (i in range) {
-                    val total = distance(from.pixels[i], to.pixels[i])
-                    val threshold = min(32, max(12, total/3))
-                    val changed = total >= 48 && distance(sample.pixels[i], from.pixels[i]) >= threshold &&
-                        distance(sample.pixels[i], to.pixels[i]) <= total - threshold/2
-                    streak = if (changed) streak + 1 else 0
-                    if (streak >= 3) { visible = true; break }
+                if (first < 0) {
+                    var streak = 0
+                    for (i in range) {
+                        val total = distance(from.pixels[i], to.pixels[i])
+                        val threshold = min(32, max(12, total/3))
+                        val changed = total >= 48 && distance(sample.pixels[i], from.pixels[i]) >= threshold &&
+                            distance(sample.pixels[i], to.pixels[i]) <= total - threshold/2
+                        streak = if (changed) streak + 1 else 0
+                        if (streak >= 3) {
+                            first = (sample.end - touch.up).coerceAtLeast(0)
+                            interval = (sample.end - previous).coerceAtLeast(0)
+                            break
+                        }
+                    }
                 }
-                if (visible) return (sample.end - touch.up).coerceAtLeast(0) to
-                    (sample.end - previous).coerceAtLeast(0)
+                if (first >= 0) {
+                    // Measure the visible transition until at least 90% of the changed
+                    // strip matches the destination in two consecutive samples.
+                    val matching = changedPixels.count { i ->
+                        val total = distance(from.pixels[i], to.pixels[i])
+                        distance(sample.pixels[i], to.pixels[i]) <= max(8, total/6)
+                    }
+                    if (matching * 10 >= changedPixels.size * 9) {
+                        if (stableSamples++ == 0) stableAt = (sample.end - touch.up).coerceAtLeast(0)
+                        if (stableSamples >= 2) return PanelTiming(first, (stableAt - first).coerceAtLeast(0), interval)
+                    } else {
+                        stableSamples = 0
+                    }
+                }
                 previous = sample.end
             }
-            error("No visible panel change in ${range.first}..${range.last}")
+            error("No stable panel change in ${range.first}..${range.last}")
         }
-        val a = first(top)
-        val b = first(bottom)
+        val a = panel(top)
+        val b = panel(bottom)
         check(touch.recognized >= touch.up) { "Missing recognition timestamp" }
-        return Timing(touch.recognized-touch.up, a.first, b.first, max(a.second,b.second))
+        return Timing(touch.recognized-touch.up, a.first, b.first, max(a.interval,b.interval), a.transition, b.transition)
     }
 
     @Test fun measureRealTouchToVisiblePanels() {
@@ -407,9 +434,9 @@ class ReaderPerformanceUiTest {
                 }
                 val output = File(instrumentation.targetContext.getExternalFilesDir(null), "reader-evidence")
                 output.mkdirs()
-                File(output, "latency-$label.csv").writeText("phase,recognition_ms,top_ms,bottom_ms,sample_interval_ms\n" +
+                File(output, "latency-$label.csv").writeText("phase,recognition_ms,top_ms,bottom_ms,sample_interval_ms,top_transition_ms,bottom_transition_ms\n" +
                     records.joinToString("\n") { (phase, v) ->
-                        "$phase,${v.recognize},${v.top},${v.bottom},${v.interval}"
+                        "$phase,${v.recognize},${v.top},${v.bottom},${v.interval},${v.topTransition},${v.bottomTransition}"
                     } + "\n")
                 for (phase in listOf("first-close", "first-open", "close", "open")) {
                     val values = records.filter { it.first == phase }.map { it.second }
@@ -422,6 +449,8 @@ class ReaderPerformanceUiTest {
                     android.util.Log.i("ReaderPerf", "$label $phase n=${values.size} " +
                         "recognition[${summary(values.map { it.recognize })}] " +
                         "top[${summary(values.map { it.top })}] bottom[${summary(values.map { it.bottom })}] " +
+                        "top_transition[${summary(values.map { it.topTransition })}] " +
+                        "bottom_transition[${summary(values.map { it.bottomTransition })}] " +
                         "max_sample_interval=${values.maxOf { it.interval }}ms")
                 }
             }
