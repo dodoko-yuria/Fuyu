@@ -10,11 +10,16 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.fuyu.app.UiLanguage
-import dev.fuyu.app.manga.*
+import dev.fuyu.app.manga.MangaRepository
+import dev.fuyu.app.manga.MangaState
+import dev.fuyu.app.manga.MangaStage
+import dev.fuyu.app.manga.MangaViewModel
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.koitharu.kotatsu.parsers.model.*
+import org.koitharu.kotatsu.parsers.model.Manga
+import org.koitharu.kotatsu.parsers.model.MangaChapter
+import org.koitharu.kotatsu.parsers.model.MangaSource
 import java.io.File
 
 /** The same controlled checking frame is rendered against v0.3.2 and the candidate. */
