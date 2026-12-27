@@ -2,6 +2,7 @@
 package dev.fuyu.app.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -19,12 +20,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.fuyu.app.R
 import dev.fuyu.app.manga.MangaViewModel
 import dev.fuyu.app.uiText
+import kotlinx.coroutines.CancellationException
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import java.util.Locale
 
@@ -42,9 +46,24 @@ internal fun sourceRank(code: String): Int = when (code.substringBefore('-').low
 }
 
 @Composable
-internal fun SourceIcon(name: String) {
-    Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
+internal fun SourceIcon(source: ParserMangaSource?, vm: MangaViewModel, modifier: Modifier = Modifier.size(40.dp)) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, source?.name, vm) {
+        value = null
+        if (source != null) {
+            try { value = vm.sourceIcon(source) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { value = null }
+        }
+    }
+    Box(modifier.clip(RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+        val image = bitmap
+        if (image != null) {
+            val model = remember(image) { image.asImageBitmap() }
+            Image(model, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        } else {
+            Icon(Icons.Default.Public, contentDescription = null, modifier = Modifier.fillMaxSize().padding(3.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -86,7 +105,7 @@ internal fun FuyuSources(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
                     label = { Text(uiText(R.string.ui_297)) }, modifier = Modifier.fillMaxWidth().padding(12.dp))
             }
             if (favorites.isNotEmpty()) item { SectionTitle(uiText(R.string.fuyu_pinned_sources, favorites.size)) }
-            items(favorites, key = { "p:${it.name}" }) { source -> SourceRow(source, true, { open(source) }, { pin(source) }) }
+            items(favorites, key = { "p:${it.name}" }) { source -> SourceRow(source, vm, true, { open(source) }, { pin(source) }) }
             item { SectionTitle(uiText(R.string.ui_304, groups.sumOf { it.value.size })) }
             if (hidden.isNotEmpty()) item {
                 Text(uiText(R.string.ui_305, hidden.size), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
@@ -101,7 +120,7 @@ internal fun FuyuSources(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
                             expanded = ArrayList(if (lang in expanded) expanded - lang else expanded + lang)
                         })
                 }
-                if (isOpen) items(list, key = { "s:${it.name}" }) { source -> SourceRow(source, false, { open(source) }, { pin(source) }) }
+                if (isOpen) items(list, key = { "s:${it.name}" }) { source -> SourceRow(source, vm, false, { open(source) }, { pin(source) }) }
             }
         }
     }
@@ -132,7 +151,7 @@ internal fun FuyuSources(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SourceRow(source: ParserMangaSource, pinned: Boolean, onOpen: () -> Unit, onPin: () -> Unit) {
+private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, pinned: Boolean, onOpen: () -> Unit, onPin: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     ListItem(
         headlineContent = {
@@ -142,7 +161,7 @@ private fun SourceRow(source: ParserMangaSource, pinned: Boolean, onOpen: () -> 
             }
         },
         supportingContent = { Text(sourceLanguage(source.locale)) },
-        leadingContent = { SourceIcon(source.title) },
+        leadingContent = { SourceIcon(source, vm) },
         trailingContent = {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }

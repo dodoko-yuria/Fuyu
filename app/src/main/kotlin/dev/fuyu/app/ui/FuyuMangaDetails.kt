@@ -36,6 +36,7 @@ import dev.fuyu.app.uiText
 import org.jsoup.Jsoup
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
+import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import java.text.DateFormat
 import java.util.Date
 
@@ -153,14 +154,6 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             if (s.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             s.error?.let { error -> item { MangaError(error, vm::retry, onOpenWeb) } }
             item { MangaHeader(manga, vm, expanded, { expanded = !expanded }, { cover = true }) }
-            if (all.isNotEmpty()) item {
-                val last = vm.position(manga)
-                val chapter = all.find { it.id == last?.chapterId }
-                FuyuTonalButton(onClick = { vm.resume(manga) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = !s.loading) {
-                    Text(if (chapter != null) uiText(R.string.manga_resume) + " · " + chapterLabel(chapter) else uiText(R.string.manga_read),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
             if (branches.size > 1) item {
                 Column(Modifier.padding(top = 8.dp)) {
                     Text(uiText(R.string.fuyu_branches), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -234,10 +227,14 @@ private fun MangaHeader(n: Manga, vm: MangaViewModel, expanded: Boolean, onToggl
             Column(Modifier.width(110.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MangaCover(n, vm.coverLoader, Modifier.width(110.dp).height(165.dp)
                     .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onCover), large = true)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SourceIcon(n.source.name)
+                val source = remember(n.source.name) {
+                    n.source as? ParserMangaSource ?: vm.sources.find { it.name == n.source.name }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SourceIcon(source, vm, Modifier.size(24.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(n.source.name, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(source?.title ?: n.source.name, modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

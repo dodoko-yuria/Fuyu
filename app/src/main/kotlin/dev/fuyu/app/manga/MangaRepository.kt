@@ -19,6 +19,7 @@ internal class MangaRepository(context: Context) {
     private val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
     val diagnostics = MangaDiagnostics(context)
     private val host = MangaParserContext(context, diagnostics)
+    val sourceIcons = MangaSourceIcons(context, host)
     val downloads = MangaDownloads(context)
     val pageCache = MangaPageCache(context, host, downloads)
     val coverLoader: ImageLoader by lazy {
@@ -79,9 +80,10 @@ internal class MangaRepository(context: Context) {
         downloads.download(manga, chapter, pages(chapter), pageCache, progress)
     }
 
-    suspend fun cacheSize(): Long = pageCache.size() + (coverLoader.diskCache?.size ?: 0L)
+    suspend fun cacheSize(): Long = pageCache.size() + sourceIcons.size() + (coverLoader.diskCache?.size ?: 0L)
     suspend fun clearCache() {
         pageCache.clear()
+        sourceIcons.clear()
         coverLoader.diskCache?.clear()
         coverLoader.memoryCache?.clear()
     }

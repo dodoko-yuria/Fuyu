@@ -48,6 +48,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
     val sources get() = repository.sources
     val revision get() = repository.revision
     val coverLoader get() = repository.coverLoader
+    suspend fun sourceIcon(source: ParserMangaSource) = repository.sourceIcons.load(source)
     val overrides = repository.overrides.entries
     val entries = combine(repository.shelf.entries, overrides) { entries, values ->
         entries.map { repository.overrides.display(it, values) }

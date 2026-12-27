@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Remove the separate Read button from manga details to match Sakura's layout. Chapters remain directly selectable.
+- Show source favicons and a single-line, ellipsized source name on manga details.
+- Cache source icons and support PNG and Windows ICO images in the source list.
+
 ## 0.1.2
 
 - Adapt Sakura's five-tab navigation, library and history cards, category selection, sorting, source grouping, catalog, details and reader controls for manga.
