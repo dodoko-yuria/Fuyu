@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,8 +60,10 @@ internal fun BatchDownloadDialog(onDismiss: () -> Unit, onConfirm: (MangaDownloa
 internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val history by vm.downloadHistory.collectAsStateWithLifecycle()
     val overrides by vm.overrides.collectAsStateWithLifecycle()
     var removing by remember { mutableStateOf<String?>(null) }
+    var confirmation by remember { mutableStateOf("") }
     var expanded by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     Scaffold(topBar = {
         TopAppBar(title = { Text(uiText(R.string.fuyu_downloads)) }, navigationIcon = {
@@ -68,7 +71,12 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
         })
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            if (tasks.isNotEmpty()) item { SectionTitle(uiText(R.string.fuyu_download_queue, tasks.size)) }
+            if (tasks.isNotEmpty()) item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SectionTitle(uiText(R.string.fuyu_download_queue, tasks.size)) }
+                    TextButton(onClick = { confirmation = "cancel" }) { Text(uiText(R.string.action_cancel)) }
+                }
+            }
             items(tasks.values.toList(), key = { "task:${it.key}" }) { task ->
                 Column {
                     ListItem(headlineContent = { Text(task.title) }, supportingContent = { Text(task.chapter) },
@@ -92,8 +100,38 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
                         trailingContent = { IconButton(onClick = { removing = item.key }) { Icon(Icons.Default.Delete, uiText(R.string.action_delete)) } })
                 }
             }
+            if (history.isNotEmpty()) {
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { SectionTitle(uiText(R.string.download_history)) }
+                        TextButton(onClick = { confirmation = "clear" }) { Text(uiText(R.string.action_delete)) }
+                    }
+                }
+                items(history, key = { "history:${it.key}" }) { record ->
+                    val status = when (record.status) {
+                        "completed" -> R.string.download_completed
+                        "cancelled" -> R.string.download_cancelled
+                        "interrupted" -> R.string.download_interrupted
+                        else -> R.string.download_failed
+                    }
+                    ListItem(headlineContent = { Text(record.entry.title) },
+                        supportingContent = { Text("${record.chapter} · ${uiText(status)}") },
+                        trailingContent = {
+                            if (record.status != "completed") IconButton(onClick = { vm.retryDownload(record) }) {
+                                Icon(Icons.Default.Refresh, uiText(R.string.catalog_retry))
+                            }
+                        })
+                }
+            }
         }
     }
+    if (confirmation.isNotEmpty()) FuyuAlertDialog(onDismissRequest = { confirmation = "" },
+        title = { Text(uiText(if (confirmation == "cancel") R.string.download_cancel_all else R.string.search_clear_history)) },
+        confirmButton = { TextButton(onClick = {
+            if (confirmation == "cancel") vm.cancelAllDownloads() else vm.clearDownloadHistory()
+            confirmation = ""
+        }) { Text(uiText(R.string.action_apply)) } },
+        dismissButton = { TextButton(onClick = { confirmation = "" }) { Text(uiText(R.string.action_cancel)) } })
     removing?.let { key ->
         FuyuAlertDialog(onDismissRequest = { removing = null }, title = { Text(uiText(R.string.fuyu_remove_download)) },
             confirmButton = { TextButton(onClick = { vm.removeDownload(key); removing = null }) { Text(uiText(R.string.action_delete)) } },

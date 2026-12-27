@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package dev.fuyu.app.manga
+
+import android.content.Context
+import org.json.JSONObject
+import org.koitharu.kotatsu.parsers.model.MangaChapter
+
+/** Display preferences are independent for each source and title. */
+internal data class TitlePreferences(
+    val reverse: Boolean = true,
+    val read: Int = 0,
+    val downloaded: Int = 0,
+    val bookmarked: Int = 0,
+    val branch: String? = null,
+    val translator: String? = null,
+    val readerMode: String? = null,
+    val crop: Boolean? = null,
+)
+
+internal fun chapterBranch(chapter: MangaChapter) = chapter.branch?.trim().orEmpty()
+internal fun chapterTranslator(chapter: MangaChapter) = chapter.scanlator?.trim().orEmpty()
+
+internal fun translatorCounts(chapters: List<MangaChapter>): List<Pair<String, Int>> =
+    chapters.groupingBy(::chapterTranslator).eachCount().entries
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
+        .map { it.key to it.value }
+
+internal fun chapterSequence(chapters: List<MangaChapter>, chapter: MangaChapter): List<MangaChapter> {
+    val branch = chapters.filter { chapterBranch(it) == chapterBranch(chapter) }
+    return if (translatorCounts(branch).size > 1) branch.filter { chapterTranslator(it) == chapterTranslator(chapter) } else branch
+}
+
+internal class MangaTitlePreferences(context: Context) {
+    private val prefs = context.getSharedPreferences("fuyu_title_preferences", Context.MODE_PRIVATE)
+
+    fun get(source: String, id: Long): TitlePreferences {
+        val raw = prefs.getString(mangaKey(source, id), null) ?: return TitlePreferences()
+        return runCatching {
+            val obj = JSONObject(raw)
+            TitlePreferences(
+                obj.optBoolean("reverse", true), obj.optInt("read").coerceIn(0, 2),
+                obj.optInt("downloaded").coerceIn(0, 2), obj.optInt("bookmarked").coerceIn(0, 2),
+                if (obj.has("branch")) obj.getString("branch") else null,
+                if (obj.has("translator")) obj.getString("translator") else null,
+                obj.optString("readerMode").takeIf { value -> MangaReaderMode.entries.any { it.name == value } },
+                if (obj.has("crop")) obj.getBoolean("crop") else null,
+            )
+        }.getOrDefault(TitlePreferences())
+    }
+
+    fun save(source: String, id: Long, value: TitlePreferences) {
+        val obj = JSONObject().put("reverse", value.reverse).put("read", value.read.coerceIn(0, 2))
+            .put("downloaded", value.downloaded.coerceIn(0, 2)).put("bookmarked", value.bookmarked.coerceIn(0, 2))
+        value.branch?.let { obj.put("branch", it) }
+        value.translator?.let { obj.put("translator", it) }
+        value.readerMode?.let { obj.put("readerMode", it) }
+        value.crop?.let { obj.put("crop", it) }
+        prefs.edit().putString(mangaKey(source, id), obj.toString()).apply()
+    }
+}

@@ -130,6 +130,29 @@ internal class LibraryCategories(context: Context) {
         s.copy(pins = if (next.isEmpty()) s.pins - category else s.pins + (category to next))
     }
 
+    fun restoreMembership(keys: Set<String>, previous: CategoryState) = change { current ->
+        val valid = current.categories.mapTo(hashSetOf()) { it.id }
+        val assignments = current.assignments.toMutableMap()
+        keys.forEach { key ->
+            val ids = previous.assignments[key].orEmpty().filterTo(hashSetOf()) { it in valid }
+            if (ids.isEmpty()) assignments.remove(key) else assignments[key] = ids
+        }
+        val pins = current.pins.toMutableMap()
+        previous.pins.forEach { (category, old) ->
+            if (category in valid) {
+                val list = pins[category].orEmpty().filterNot { it in keys }.toMutableList()
+                old.forEachIndexed { index, key ->
+                    if (key in keys && (category in assignments[key].orEmpty() ||
+                        category == UNCATEGORIZED && assignments[key].isNullOrEmpty())) {
+                        list.add(index.coerceAtMost(list.size), key)
+                    }
+                }
+                pins[category] = list.distinct()
+            }
+        }
+        current.copy(assignments = assignments, pins = pins)
+    }
+
     fun forget(key: String) = change { s ->
         s.copy(assignments = s.assignments - key,
             pins = s.pins.mapValues { (_, keys) -> keys - key }.filterValues { it.isNotEmpty() })

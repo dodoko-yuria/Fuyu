@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -222,10 +223,25 @@ internal fun FuyuLibrary(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
         vm.downloadEntries(selected, mode, count); downloadDialog = false; selected = emptySet()
     })
     if (assigning) BulkCategoryDialog(selected, vm) { assigning = false; selected = emptySet() }
-    if (deleting) FuyuAlertDialog(onDismissRequest = { deleting = false }, title = { Text(uiText(R.string.library_remove)) },
-        text = { Text(uiText(R.string.fuyu_remove_selected, selected.size)) },
-        confirmButton = { TextButton(onClick = { selected.forEach(vm::removeFavorite); selected = emptySet(); deleting = false }) { Text(uiText(R.string.action_delete)) } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text(uiText(R.string.action_cancel)) } })
+    if (deleting) {
+        var deleteDownloads by remember { mutableStateOf(false) }
+        val removedMessage = uiText(R.string.entries_removed)
+        val undoLabel = uiText(R.string.action_undo)
+        FuyuAlertDialog(onDismissRequest = { deleting = false }, title = { Text(uiText(R.string.library_remove)) },
+            text = { Column {
+                Text(uiText(R.string.fuyu_remove_selected, selected.size))
+                FuyuCheckRow(uiText(R.string.title_remove_downloads), deleteDownloads) { deleteDownloads = it }
+            } },
+            confirmButton = { TextButton(onClick = {
+                val snapshot = vm.removeEntries(selected, history = false, deleteDownloads = deleteDownloads)
+                selected = emptySet(); deleting = false
+                scope.launch {
+                    if (snackbar.showSnackbar(removedMessage, actionLabel = undoLabel, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed)
+                        vm.undoRemoval(snapshot)
+                }
+            }) { Text(uiText(R.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text(uiText(R.string.action_cancel)) } })
+    }
 }
 
 @Composable
@@ -237,10 +253,21 @@ internal fun BulkCategoryDialog(keys: Set<String>, vm: MangaViewModel, onClose: 
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 Text(uiText(R.string.fuyu_category_selected, keys.size), style = MaterialTheme.typography.bodySmall)
                 cats.categories.filterNot { it.system }.forEach { cat ->
-                    val all = keys.all { cat.id in cats.membership(it) }
-                    val checked = changes[cat.id] ?: all
-                    FuyuCheckRow(cat.name, checked) { changes = changes + (cat.id to it) }
+                    val count = keys.count { cat.id in cats.membership(it) }
+                    val state = changes[cat.id]?.let { if (it) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off }
+                        ?: when (count) {
+                            0 -> androidx.compose.ui.state.ToggleableState.Off
+                            keys.size -> androidx.compose.ui.state.ToggleableState.On
+                            else -> androidx.compose.ui.state.ToggleableState.Indeterminate
+                        }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable { changes = changes + (cat.id to (state != androidx.compose.ui.state.ToggleableState.On)) },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TriStateCheckbox(state = state, onClick = null)
+                        Text(cat.name, Modifier.padding(start = 12.dp))
+                    }
                 }
+                if (changes.isNotEmpty()) TextButton(onClick = { changes = emptyMap() }) { Text(uiText(R.string.settings_reset)) }
             }
         },
         confirmButton = { TextButton(onClick = {

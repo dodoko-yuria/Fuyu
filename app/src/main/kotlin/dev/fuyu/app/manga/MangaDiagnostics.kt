@@ -7,6 +7,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Remove credentials and query strings before a log is shared. */
+internal fun sanitizeDiagnostic(text: String): String = text
+    .replace(Regex("(?i)(authorization|cookie|set-cookie|password|token|api[_-]?key)\\s*[:=]\\s*[^\\r\\n]+"), "$1=[redacted]")
+    .replace(Regex("(https?://[^\\s?#]+)\\?[^\\s#]*", RegexOption.IGNORE_CASE), "$1?[redacted]")
+
 internal data class DiagnosticEntry(val time: Long, val network: Boolean, val message: String)
 
 internal class MangaDiagnostics(context: Context) {
@@ -30,7 +35,7 @@ internal class MangaDiagnostics(context: Context) {
 
     @Synchronized fun record(message: String, network: Boolean = false, debug: Boolean = false) {
         if (!_enabled.value || debug && !_verbose.value) return
-        val entries = (listOf(DiagnosticEntry(System.currentTimeMillis(), network, message.take(500))) + _entries.value).take(200)
+        val entries = (listOf(DiagnosticEntry(System.currentTimeMillis(), network, sanitizeDiagnostic(message).take(500))) + _entries.value).take(200)
         val json = JSONArray().apply {
             entries.forEach { put(JSONObject().put("time", it.time).put("network", it.network).put("message", it.message)) }
         }

@@ -21,6 +21,8 @@ class FuyuApp : Application() {
             }
             previousHandler?.uncaughtException(thread, error)
         }
+        dev.fuyu.app.manga.MangaUpdateScheduler.schedule(this,
+            dev.fuyu.app.manga.MangaReaderPreferences(this).get(), startup = true)
         startKoin {
             androidContext(this@FuyuApp)
             modules(module {

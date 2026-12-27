@@ -117,6 +117,22 @@ internal class MangaShelf(context: Context) {
             previous?.addedAt ?: 0, completed)
     }
 
+    @Synchronized fun restoreFavorites(entries: List<ShelfEntry>) {
+        val byKey = entries.associateBy { it.key }
+        val next = _entries.value.map { current ->
+            byKey[current.key]?.let { current.copy(favorite = true, addedAt = it.addedAt) } ?: current
+        } + entries.filter { old -> _entries.value.none { it.key == old.key } }
+        persistMigration(next)
+    }
+
+    @Synchronized fun restoreHistory(entries: List<ShelfEntry>) {
+        val byKey = entries.associateBy { it.key }
+        val next = _entries.value.map { current ->
+            byKey[current.key]?.let { current.copy(lastRead = maxOf(current.lastRead, it.lastRead)) } ?: current
+        } + entries.filter { old -> _entries.value.none { it.key == old.key } }
+        persistMigration(next)
+    }
+
     /** Remove history while retaining library metadata and chapter progress. */
     @Synchronized
     fun removeHistory(keys: Set<String>) {
@@ -145,6 +161,11 @@ internal class MangaShelf(context: Context) {
             completedChapters = previous?.completedChapters.orEmpty() + read,
         )
         persistMigration(_entries.value.filterNot { it.key == key } + entry)
+    }
+
+    @Synchronized fun updateCount(key: String, count: Int) {
+        val next = _entries.value.map { if (it.key == key) it.copy(chapterCount = count.coerceAtLeast(0)) else it }
+        persistMigration(next)
     }
 
     @Synchronized fun removeMigrated(key: String) = persistMigration(_entries.value.filterNot { it.key == key })

@@ -75,6 +75,56 @@ internal class MangaOverrides(context: Context) {
         }
     }
 
+    fun exportCovers(): JSONObject = JSONObject().apply {
+        var total = 0L
+        _entries.value.forEach { (key, value) ->
+            val file = value.coverFile?.let { File(directory, it) } ?: return@forEach
+            if (file.isFile) {
+                val size = file.length()
+                require(size in 1..(20L * 1024 * 1024))
+                total += size
+                require(total <= 40L * 1024 * 1024) { "Cover backup is too large" }
+                put(key, android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP))
+            }
+        }
+    }
+
+    /** Stage new files without altering existing covers. */
+    fun stageCovers(raw: String): Map<String, String> {
+        val json = JSONObject(raw)
+        val staged = mutableMapOf<String, String>()
+        try {
+            check(directory.exists() || directory.mkdirs())
+            var total = 0L
+            for (key in json.keys()) {
+                require(key.matches(Regex("[0-9a-f]{64}")))
+                val encoded = json.getString(key)
+                require(encoded.length <= 28_000_000)
+                val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                total += bytes.size
+                require(bytes.size in 1..(20 * 1024 * 1024) && total <= 40L * 1024 * 1024)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0)
+                val name = UUID.randomUUID().toString() + ".img"
+                File(directory, name).writeBytes(bytes)
+                staged[key] = name
+            }
+            return staged
+        } catch (e: Exception) {
+            staged.values.forEach { File(directory, it).delete() }
+            throw e
+        }
+    }
+
+    fun metadataWithCovers(files: Map<String, String>): String = JSONObject().apply {
+        val current = load().toMutableMap()
+        files.forEach { (key, file) -> current[key] = (current[key] ?: MangaOverride()).copy(coverFile = file) }
+        current.forEach { (key, value) -> if (!value.empty) put(key, value.json()) }
+    }.toString()
+
+    fun discardStagedCovers(files: Collection<String>) { files.forEach { File(directory, it).delete() } }
+
     fun prepareRestore(json: JSONObject): String = JSONObject().apply {
         json.keys().forEach { key ->
             require(key.matches(Regex("[0-9a-f]{64}")))

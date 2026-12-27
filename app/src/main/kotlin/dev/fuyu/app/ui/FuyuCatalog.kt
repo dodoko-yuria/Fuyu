@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +37,7 @@ import org.koitharu.kotatsu.parsers.model.Manga
 internal fun FuyuCatalog(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
     var text by rememberSaveable(s.source?.name) { mutableStateOf(s.query) }
     var showSort by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
     val grid = rememberLazyGridState()
     val nearEnd by remember {
         derivedStateOf {
@@ -51,6 +53,7 @@ internal fun FuyuCatalog(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, 
         TopAppBar(title = { Text(s.source?.title.orEmpty(), maxLines = 1) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
         }, actions = {
+            IconButton(onClick = { showFilters = true }) { Icon(Icons.Default.FilterList, uiText(R.string.library_sort_filter)) }
             if (s.catalogOrders.size > 1) IconButton(onClick = { showSort = true }) {
                 Icon(Icons.AutoMirrored.Filled.Sort, uiText(R.string.library_sort))
             }
@@ -84,6 +87,11 @@ internal fun FuyuCatalog(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, 
                     }
                 }
             }
+        }
+    }
+    if (showFilters && s.source != null) {
+        CatalogFiltersDialog(s.source, vm, s.catalogPreferences, { showFilters = false }) {
+            vm.setCatalogFilters(it); showFilters = false
         }
     }
     if (showSort) {

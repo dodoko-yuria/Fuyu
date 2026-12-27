@@ -13,6 +13,7 @@ internal class MangaReaderSession(
     val chapter: MangaChapter,
     val pages: List<MangaPage>,
     private val cache: MangaPageCache,
+    private val allowPreload: () -> Boolean = { true },
 ) {
     private val slots = DownloadSlots()
     private var visible = emptySet<Long>()
@@ -30,6 +31,7 @@ internal class MangaReaderSession(
 
     /** Fetch the nearest following pages and one preceding page; viewport downloads take priority. */
     suspend fun preload(index: Int) = supervisorScope {
+        if (!allowPreload()) return@supervisorScope
         readAheadIndices(index, pages.size).forEach { pageIndex ->
             launch {
                 try { load(pageIndex) }

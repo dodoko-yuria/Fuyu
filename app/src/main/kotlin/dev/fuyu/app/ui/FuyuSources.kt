@@ -153,6 +153,9 @@ internal fun FuyuSources(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
 @Composable
 private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, pinned: Boolean, onOpen: () -> Unit, onPin: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
+    val hasSettings = remember(source) { runCatching { vm.sourceConfigKeys(source).isNotEmpty() }.getOrDefault(false) }
+    if (settings) SourceSettingsDialog(source, vm) { settings = false }
     ListItem(
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -166,6 +169,11 @@ private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, pinned: Boo
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
                 DropdownMenu(menu, { menu = false }) {
+                    if (hasSettings) DropdownMenuItem(
+                        text = { Text(uiText(R.string.home_settings)) },
+                        leadingIcon = { Icon(Icons.Default.Settings, null) },
+                        onClick = { menu = false; settings = true },
+                    )
                     DropdownMenuItem(text = { Text(uiText(if (pinned) R.string.category_unpin else R.string.category_pin)) },
                         leadingIcon = { Icon(Icons.Default.PushPin, null) }, onClick = { menu = false; onPin() })
                 }

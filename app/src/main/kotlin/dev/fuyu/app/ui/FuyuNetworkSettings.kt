@@ -74,6 +74,17 @@ internal fun FuyuNetworkSettings() {
         }
     }
 
+    ListItem(headlineContent = { Text(uiText(R.string.network_clear_cookies)) },
+        modifier = Modifier.clickable { dialog = "cookies" })
+    if (dialog == "cookies") AlertDialog(onDismissRequest = { dialog = "" },
+        title = { Text(uiText(R.string.network_clear_cookies)) },
+        text = { Text(uiText(R.string.network_cookies_hint)) },
+        confirmButton = { TextButton(onClick = {
+            runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
+            dialog = ""
+        }) { Text(uiText(R.string.action_delete)) } },
+        dismissButton = { TextButton(onClick = { dialog = "" }) { Text(uiText(R.string.action_cancel)) } })
+
     ListItem(
         headlineContent = { Text(uiText(R.string.network_dns)) },
         supportingContent = { Text(dnsLabel(dns)) },

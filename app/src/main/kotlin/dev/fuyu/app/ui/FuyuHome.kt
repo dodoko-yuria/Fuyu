@@ -25,7 +25,8 @@ import org.koin.androidx.compose.koinViewModel
 private val routes = setOf("history", "library", "feed", "plugins", "settings")
 
 @Composable
-internal fun FuyuHome(theme: AppThemePrefs, vm: MangaViewModel = koinViewModel()) {
+internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingAction? = null,
+    onHandled: (Long) -> Unit = {}, vm: MangaViewModel = koinViewModel()) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("fuyu_theme", 0) }
     var tab by rememberSaveable {
@@ -34,19 +35,50 @@ internal fun FuyuHome(theme: AppThemePrefs, vm: MangaViewModel = koinViewModel()
         mutableStateOf(start?.takeIf { it in routes } ?: "history")
     }
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
+    var initialSearch by rememberSaveable { mutableStateOf<String?>(null) }
     var webUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var linkError by remember { mutableStateOf(false) }
+    var updateRequest by rememberSaveable { mutableIntStateOf(0) }
     val holder = rememberSaveableStateHolder()
     val discovery = remember { DiscoveryCache() }
     fun closeOverlay() {
         overlay?.let { holder.removeState("overlay:$it") }
-        if (overlay == "search") discovery.clearSearch()
+        if (overlay == "search") { discovery.clearSearch(); initialSearch = null }
         overlay = null
     }
     val state by vm.state.collectAsStateWithLifecycle()
+    val pendingDownloads by vm.pendingDownloads.collectAsStateWithLifecycle()
+    if (pendingDownloads.isNotEmpty()) {
+        FuyuAlertDialog(onDismissRequest = vm::dismissPendingDownloads,
+            title = { Text(uiText(R.string.download_network_policy)) },
+            text = { Text(uiText(R.string.download_mobile_prompt)) },
+            confirmButton = { TextButton(onClick = vm::confirmPendingDownloads) { Text(uiText(R.string.network_save)) } },
+            dismissButton = { TextButton(onClick = vm::dismissPendingDownloads) { Text(uiText(R.string.action_cancel)) } })
+    }
     fun select(route: String) {
         tab = route
         prefs.edit().putString("lastTab", route).apply()
     }
+    LaunchedEffect(incoming?.id) {
+        val action = incoming ?: return@LaunchedEffect
+        if (action.updates) {
+            while (vm.back()) Unit
+            closeOverlay(); webUrl = null; select("feed"); updateRequest++
+        } else if (action.url != null) {
+            try {
+                val manga = vm.resolveLink(action.url)
+                if (manga != null) {
+                    while (vm.back()) Unit
+                    closeOverlay(); webUrl = null; vm.openExternal(manga)
+                } else linkError = true
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { linkError = true }
+        }
+        onHandled(action.id)
+    }
+    if (linkError) FuyuAlertDialog(onDismissRequest = { linkError = false },
+        title = { Text(uiText(R.string.link_unresolved)) },
+        confirmButton = { TextButton(onClick = { linkError = false }) { Text(uiText(R.string.action_close)) } })
     webUrl?.let { SourceBrowser(it) { webUrl = null }; return }
     if (state.stage != MangaStage.SOURCES) {
         MangaScreen(onBack = {}, onOpenWeb = { webUrl = it }, vm = vm)
@@ -57,7 +89,7 @@ internal fun FuyuHome(theme: AppThemePrefs, vm: MangaViewModel = koinViewModel()
         holder.SaveableStateProvider("overlay:${overlay}") {
             when (overlay) {
                 "bookmarks" -> FuyuBookmarks(vm, ::closeOverlay)
-                "search" -> FuyuGlobalSearch(vm, discovery, ::closeOverlay)
+                "search" -> FuyuGlobalSearch(vm, discovery, initialSearch, ::closeOverlay)
             }
         }
         return
@@ -67,7 +99,8 @@ internal fun FuyuHome(theme: AppThemePrefs, vm: MangaViewModel = koinViewModel()
         when (tab) {
             "history" -> FuyuHistory(vm, navigation, onSources = { select("plugins") }, onGlobalSearch = { overlay = "search" })
             "library" -> FuyuLibrary(vm, navigation, onSources = { select("plugins") }, onBookmarks = { overlay = "bookmarks" })
-            "feed" -> FuyuFeed(vm, discovery, navigation, onSearch = { overlay = "search" })
+            "feed" -> FuyuFeed(vm, discovery, navigation, updateRequest = updateRequest, onSearch = { overlay = "search" },
+                onSearchTitle = { initialSearch = it; overlay = "search" })
             "plugins" -> FuyuSources(vm, navigation, onGlobalSearch = { overlay = "search" })
             else -> FuyuSettings(theme, vm, navigation)
         }

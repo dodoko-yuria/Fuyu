@@ -57,30 +57,36 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     val read = entry?.completedChapters.orEmpty()
     val marked = bookmarks.filter { it.entry.source == manga.source.name && it.entry.id == manga.id }.mapTo(hashSetOf()) { it.chapterId }
     val all = manga.chapters.orEmpty().distinctBy { it.id }
-    val branches = all.map { it.branch }.distinct()
-    var branch by rememberSaveable(manga.id) { mutableStateOf<String?>(null) }
-    val activeBranch = if (branch in branches) branch else branches.firstOrNull()
+    val initial = remember(manga.source.name, manga.id) { vm.titlePreferences(manga) }
+    var options by remember(manga.source.name, manga.id) { mutableStateOf(initial) }
+    fun updateOptions(value: TitlePreferences) {
+        options = value
+        vm.saveTitlePreferences(raw, value)
+    }
+    val branches = all.map(::chapterBranch).distinct()
+    val activeBranch = options.branch?.takeIf { it in branches } ?: branches.firstOrNull().orEmpty()
+    val inBranch = all.filter { chapterBranch(it) == activeBranch }
+    val translators = translatorCounts(inBranch)
+    val activeTranslator = options.translator?.takeIf { value -> translators.any { it.first == value } }
+        ?: translators.firstOrNull()?.first.orEmpty()
+    val downloadedIds = downloads.filter { it.entry.key == mangaKey(manga.source.name, manga.id) }.mapTo(hashSetOf()) { it.chapterId }
     var expanded by rememberSaveable(manga.id) { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var reverse by rememberSaveable { mutableStateOf(true) }
-    var readFilter by rememberSaveable { mutableIntStateOf(0) }
-    var bookmarkFilter by rememberSaveable { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(false) }
     var assign by remember { mutableStateOf(false) }
     var cover by remember { mutableStateOf(false) }
-    var removeDownload by remember { mutableStateOf<String?>(null) }
+    var removeDownload by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember(manga.id) { mutableStateOf(emptySet<Long>()) }
     var anchor by remember { mutableStateOf<Long?>(null) }
     val selecting = selected.isNotEmpty()
-    val chapters = remember(all, activeBranch, query, reverse, read, marked, readFilter, bookmarkFilter) {
-        all.filter { c ->
-            (branches.size < 2 || c.branch == activeBranch) && chapterLabel(c).contains(query.trim(), true) &&
-                (readFilter == 0 || (c.id in read) == (readFilter == 1)) &&
-                (bookmarkFilter == 0 || (c.id in marked) == (bookmarkFilter == 1))
-        }.let { if (reverse) it.asReversed() else it }
-    }
+    fun matches(id: Long, values: Set<Long>, mode: Int) = mode == 0 || (id in values) == (mode == 1)
+    val chapters = inBranch.filter { c ->
+        (translators.size < 2 || chapterTranslator(c) == activeTranslator) &&
+            chapterLabel(c).contains(query.trim(), true) && matches(c.id, read, options.read) &&
+            matches(c.id, marked, options.bookmarked) && matches(c.id, downloadedIds, options.downloaded)
+    }.let { if (options.reverse) it.asReversed() else it }
     BackHandler(enabled = selecting || searchOpen) {
         if (selecting) { selected = emptySet(); anchor = null } else { searchOpen = false; query = "" }
     }
@@ -92,6 +98,9 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                 title = { Text(selected.size.toString()) },
                 navigationIcon = { IconButton(onClick = { selected = emptySet(); anchor = null }) { Icon(Icons.Default.Close, uiText(R.string.ui_107)) } },
                 actions = {
+                    IconButton(onClick = { selected = chapters.mapTo(hashSetOf()) { it.id } - selected }) {
+                        Icon(Icons.Default.SwapHoriz, uiText(R.string.title_invert))
+                    }
                     IconButton(onClick = { selected = chapters.mapTo(hashSetOf()) { it.id } }) { Icon(Icons.Default.SelectAll, uiText(R.string.ui_204)) }
                 }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             ) else TopAppBar(
@@ -140,6 +149,9 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                         all.filter { it.id in selected && ((it.id in marked) == allMarked) }.forEach { vm.toggleBookmark(raw, it) }
                         selected = emptySet(); anchor = null
                     }) { Icon(if (allMarked) Icons.Default.BookmarkRemove else Icons.Default.BookmarkAdd, uiText(R.string.fuyu_bookmarks)) }
+                    if (selected.any { it in downloadedIds }) IconButton(onClick = {
+                        removeDownload = selected.filter { it in downloadedIds }.mapTo(hashSetOf()) { mangaKey(manga.source.name, manga.id, it) }
+                    }) { Icon(Icons.Default.Delete, uiText(R.string.title_remove_downloads)) }
                     IconButton(onClick = { vm.downloadChapters(raw, all.filter { it.id in selected }); selected = emptySet(); anchor = null }) {
                         Icon(Icons.Default.Download, uiText(R.string.library_download_title))
                     }
@@ -156,11 +168,24 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             item { MangaHeader(manga, vm, expanded, { expanded = !expanded }, { cover = true }) }
             if (branches.size > 1) item {
                 Column(Modifier.padding(top = 8.dp)) {
-                    Text(uiText(R.string.fuyu_branches), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    Text(uiText(R.string.title_branch), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         branches.forEach { b ->
-                            FilterChip(selected = b == activeBranch, onClick = { branch = b; selected = emptySet() },
-                                label = { Text(b ?: uiText(R.string.fuyu_default_branch)) })
+                            FilterChip(selected = b == activeBranch, onClick = {
+                                updateOptions(options.copy(branch = b, translator = null)); selected = emptySet(); anchor = null
+                            }, label = { Text(b.ifBlank { uiText(R.string.title_default_branch) }) })
+                        }
+                    }
+                }
+            }
+            if (translators.size > 1) item {
+                Column(Modifier.padding(top = 8.dp)) {
+                    Text(uiText(R.string.title_translator), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        translators.forEach { (name, count) ->
+                            FilterChip(selected = name == activeTranslator, onClick = {
+                                updateOptions(options.copy(branch = activeBranch, translator = name)); selected = emptySet(); anchor = null
+                            }, label = { Text("${name.ifBlank { uiText(R.string.title_unknown_translator) }} · $count") })
                         }
                     }
                 }
@@ -178,8 +203,8 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                     downloaded = isDownloaded, downloading = task != null,
                     onDownload = {
                         when {
-                            task != null -> vm.cancelDownload(downloadKey)
-                            isDownloaded -> removeDownload = downloadKey
+                            task != null -> Unit
+                            isDownloaded -> removeDownload = setOf(downloadKey)
                             else -> vm.downloadChapters(raw, listOf(chapter))
                         }
                     },
@@ -197,16 +222,25 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             }
         }
     }
-    removeDownload?.let { key ->
-        FuyuAlertDialog(onDismissRequest = { removeDownload = null }, title = { Text(uiText(R.string.fuyu_remove_download)) },
-            confirmButton = { TextButton(onClick = { vm.removeDownload(key); removeDownload = null }) { Text(uiText(R.string.action_delete)) } },
-            dismissButton = { TextButton(onClick = { removeDownload = null }) { Text(uiText(R.string.action_cancel)) } })
+    if (removeDownload.isNotEmpty()) {
+        FuyuAlertDialog(onDismissRequest = { removeDownload = emptySet() }, title = { Text(uiText(R.string.title_remove_downloads)) },
+            text = { Text(removeDownload.size.toString()) },
+            confirmButton = { TextButton(onClick = {
+                removeDownload.forEach(vm::removeDownload); removeDownload = emptySet(); selected = emptySet(); anchor = null
+            }) { Text(uiText(R.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { removeDownload = emptySet() }) { Text(uiText(R.string.action_cancel)) } })
     }
     if (assign) CategoryAssignDialog(mangaKey(manga.source.name, manga.id), vm) { assign = false }
-    if (filters) SortFilterDialog(onDismiss = { filters = false }, onConfirm = { filters = false }) {
-        SortFilterRows(listOf(R.string.history_newest, R.string.history_oldest), if (reverse) 0 else 1) { reverse = it == 0 }
-        TriStateFilter(R.string.filter_finished, R.string.filter_unread, readFilter) { readFilter = it }
-        TriStateFilter(R.string.fuyu_bookmarks, R.string.fuyu_not_bookmarked, bookmarkFilter) { bookmarkFilter = it }
+    if (filters) {
+        var draft by remember { mutableStateOf(options) }
+        SortFilterDialog(onDismiss = { filters = false }, onConfirm = {
+            updateOptions(draft); filters = false; selected = emptySet(); anchor = null
+        }) {
+            SortFilterRows(listOf(R.string.history_newest, R.string.history_oldest), if (draft.reverse) 0 else 1) { draft = draft.copy(reverse = it == 0) }
+            TriStateFilter(R.string.title_read_filter, R.string.title_unread_filter, draft.read) { draft = draft.copy(read = it) }
+            TriStateFilter(R.string.title_downloaded_filter, R.string.title_not_downloaded_filter, draft.downloaded) { draft = draft.copy(downloaded = it) }
+            TriStateFilter(R.string.fuyu_bookmarks, R.string.fuyu_not_bookmarked, draft.bookmarked) { draft = draft.copy(bookmarked = it) }
+        }
     }
     if (cover) FuyuDialog(onDismissRequest = { cover = false },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), systemBarBackground = Color.Black) {
@@ -270,9 +304,10 @@ private fun ChapterRow(c: MangaChapter, read: Boolean, bookmarked: Boolean, sele
             }).joinToString(" · ")
             if (sub.isNotBlank()) Text(sub, color = color, style = MaterialTheme.typography.bodySmall)
         }
-        IconButton(onClick = onDownload) {
-            Icon(if (downloading) Icons.Default.Close else if (downloaded) Icons.Default.DownloadDone else Icons.Default.Download,
-                uiText(R.string.library_download_title), tint = if (downloaded) accent else idle)
+        IconButton(onClick = onDownload, enabled = !downloading) {
+            if (downloading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Icon(Icons.Default.Download, uiText(if (downloaded) R.string.title_downloaded_filter else R.string.library_download_title),
+                tint = if (downloaded) accent else idle)
         }
         IconButton(onClick = onBookmark) {
             Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, uiText(R.string.fuyu_bookmarks),

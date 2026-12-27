@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0
+
+- Persist chapter order, filters, branches and translators separately for each title.
+- Adapt reader gestures, webtoon zoom, tap zones, volume keys, brightness, auto-scroll and per-title reader settings.
+- Add source configuration, supported catalog filters and persistent catalog sorting.
+- Improve global search with history, pagination and shared links.
+- Add scheduled library updates, notifications, exclusions and reading statistics.
+- Add download history, retries, network policies and verified transfers to selected storage folders.
+- Add configurable recommendations with optional public catalogs and hidden titles.
+- Add selective backups including custom covers, library removal undo and category selection improvements.
+- Add diagnostic log export and cookie clearing.
+
 ## 0.1.3
 
 - Remove the separate Read button from manga details to match Sakura's layout. Chapters remain directly selectable.

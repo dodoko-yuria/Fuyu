@@ -4,6 +4,7 @@ package dev.fuyu.app.manga
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
@@ -18,17 +19,17 @@ internal data class MangaDownloadTask(val key: String, val title: String, val ch
 
 internal data class MangaDownload(
     val entry: ShelfEntry, val chapterId: Long, val chapterUrl: String,
-    val chapterTitle: String, val pages: Int, val bytes: Long, val time: Long,
+    val chapterTitle: String, val pages: Int, val bytes: Long, val time: Long, val externalFolder: String? = null,
 ) {
     val key: String get() = mangaKey(entry.source, entry.id, chapterId)
     fun json() = JSONObject().put("entry", entry.json()).put("chapterId", chapterId)
         .put("chapterUrl", chapterUrl).put("chapterTitle", chapterTitle)
-        .put("pages", pages).put("bytes", bytes).put("time", time)
+        .put("pages", pages).put("bytes", bytes).put("time", time).put("externalFolder", externalFolder)
     companion object {
         fun from(json: JSONObject) = MangaDownload(
             ShelfEntry.from(json.getJSONObject("entry")), json.getLong("chapterId"),
             json.getString("chapterUrl"), json.getString("chapterTitle"), json.getInt("pages"),
-            json.getLong("bytes"), json.getLong("time"),
+            json.getLong("bytes"), json.getLong("time"), if (json.isNull("externalFolder")) null else json.getString("externalFolder"),
         )
     }
 }
@@ -36,12 +37,13 @@ internal data class MangaDownload(
 /** Completed chapters live in filesDir and survive cache clearing. Incomplete downloads are temporary. */
 internal class MangaDownloads(context: Context) {
     private val directory = File(context.filesDir, "fuyu_downloads")
+    val external = MangaExternalStorage(context)
     private val prefs = context.getSharedPreferences("fuyu_downloads", Context.MODE_PRIVATE)
     private fun load(): List<MangaDownload> = runCatching {
         val array = JSONArray(prefs.getString("entries", "[]"))
         (0 until array.length()).mapNotNull { i ->
             runCatching { MangaDownload.from(array.getJSONObject(i)) }.getOrNull()
-        }.filter { File(directory, "${it.key}/manifest.json").isFile }.distinctBy { it.key }
+        }.filter { it.externalFolder != null || File(directory, "${it.key}/manifest.json").isFile }.distinctBy { it.key }
     }.getOrDefault(emptyList())
     private val _entries = MutableStateFlow(load())
     val entries = _entries.asStateFlow()
@@ -51,31 +53,37 @@ internal class MangaDownloads(context: Context) {
     }
 
     private fun save(list: List<MangaDownload>) {
-        prefs.edit().putString("entries", JSONArray().apply { list.forEach { put(it.json()) } }.toString()).apply()
+        check(prefs.edit().putString("entries", JSONArray().apply { list.forEach { put(it.json()) } }.toString()).commit()) {
+            "Could not save download index"
+        }
         chapterIndex = index(list)
         _entries.value = list
     }
 
     private fun find(chapter: MangaChapter) = chapterIndex[Triple(chapter.source.name, chapter.id, chapter.url)]
 
+    private fun file(item: MangaDownload, name: String): File? =
+        if (item.externalFolder != null) external.materialize(item.externalFolder, name)
+        else File(directory, "${item.key}/$name").takeIf { it.isFile }
+
     fun pageFile(chapter: MangaChapter, page: MangaPage): File? =
-        find(chapter)?.let { File(directory, "${it.key}/${page.id}.img") }?.takeIf { it.isFile }
+        find(chapter)?.let { file(it, "${page.id}.img") }
 
     fun pages(chapter: MangaChapter): List<MangaPage>? {
         val item = find(chapter) ?: return null
         return runCatching {
-            val pages = JSONObject(File(directory, "${item.key}/manifest.json").readText()).getJSONArray("pages")
+            val pages = JSONObject(requireNotNull(file(item, "manifest.json")).readText()).getJSONArray("pages")
             (0 until pages.length()).map { i ->
                 val p = pages.getJSONObject(i)
                 MangaPage(p.getLong("id"), p.getString("url"), p.optString("preview").takeUnless { p.isNull("preview") }, chapter.source)
-            }.takeIf { it.isNotEmpty() && it.all { p -> pageFile(chapter, p)?.length()?.let { n -> n > 0 } == true } }
+            }.takeIf { it.isNotEmpty() }
         }.getOrNull()
     }
 
     fun details(manga: Manga): Manga? {
         val item = _entries.value.find { it.entry.source == manga.source.name && it.entry.id == manga.id } ?: return null
         return runCatching {
-            val manifest = JSONObject(File(directory, "${item.key}/manifest.json").readText())
+            val manifest = JSONObject(requireNotNull(file(item, "manifest.json")).readText())
             val chapters = manifest.getJSONArray("chapters")
             val list = (0 until chapters.length()).map { i ->
                 val c = chapters.getJSONObject(i)
@@ -119,19 +127,68 @@ internal class MangaDownloads(context: Context) {
                     chapter.title?.takeIf { it.isNotBlank() } ?: chapter.numberString().orEmpty(), pages.size, bytes, System.currentTimeMillis())
                 val manifest = JSONObject().put("chapters", chapters).put("pages", pageData).put("description", manga.description.orEmpty())
                 File(staging, "manifest.json").writeText(manifest.toString())
+                val tree = external.tree
+                val folder = if (tree != null) external.copyFrom(staging, tree, key) else null
                 val dest = File(directory, key)
                 synchronized(this@MangaDownloads) {
-                    check(!dest.exists() && staging.renameTo(dest)) { "Could not save chapter" }
-                    save(listOf(entry) + _entries.value.filterNot { it.key == key })
+                    if (folder == null) check(!dest.exists() && staging.renameTo(dest)) { "Could not save chapter" }
+                    save(listOf(entry.copy(externalFolder = folder)) + _entries.value.filterNot { it.key == key })
                 }
             } finally { staging.deleteRecursively() }
         }
 
+    /** Copy and verify before changing the index. The old copy is removed only after the index is durable. */
+    suspend fun moveStorage(tree: String?, progress: (Int, Int) -> Unit): Int = withContext(Dispatchers.IO) {
+        val items = _entries.value.toList()
+        var failed = 0
+        items.forEachIndexed { index, item ->
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            var staging: File? = null
+            try {
+                val alreadyThere = if (tree == null) item.externalFolder == null else
+                    item.externalFolder?.let { android.provider.DocumentsContract.getTreeDocumentId(android.net.Uri.parse(it)) ==
+                        android.provider.DocumentsContract.getTreeDocumentId(android.net.Uri.parse(tree)) &&
+                        android.net.Uri.parse(it).authority == android.net.Uri.parse(tree).authority } == true
+                if (!alreadyThere) {
+                    check(directory.exists() || directory.mkdirs())
+                    val work = File(directory, ".move-${UUID.randomUUID()}")
+                    staging = work
+                    check(work.mkdir())
+                    val manifest = requireNotNull(file(item, "manifest.json"))
+                    manifest.copyTo(File(work, "manifest.json"))
+                    val pages = JSONObject(manifest.readText()).getJSONArray("pages")
+                    for (i in 0 until pages.length()) {
+                        val name = "${pages.getJSONObject(i).getLong("id")}.img"
+                        requireNotNull(file(item, name)).copyTo(File(work, name), overwrite = false)
+                    }
+                    val targetFolder = if (tree != null) external.copyFrom(work, tree, item.key) else null
+                    synchronized(this@MangaDownloads) {
+                        if (targetFolder == null) {
+                            val dest = File(directory, item.key)
+                            check(!dest.exists() && work.renameTo(dest)) { "Cannot move chapter" }
+                        }
+                        save(_entries.value.map { if (it.key == item.key) it.copy(externalFolder = targetFolder) else it })
+                    }
+                    // Failure to remove the old copy is harmless and preserves the verified data.
+                    if (item.externalFolder != null) runCatching { external.delete(item.externalFolder) }
+                    else runCatching { File(directory, item.key).deleteRecursively() }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { failed++ }
+            finally { staging?.deleteRecursively(); progress(index + 1, items.size) }
+        }
+        failed
+    }
+
+
     suspend fun remove(key: String) = withContext(Dispatchers.IO) {
         synchronized(this@MangaDownloads) {
             val item = _entries.value.find { it.key == key } ?: return@synchronized
-            val folder = File(directory, item.key)
-            check(!folder.exists() || folder.deleteRecursively()) { "Could not remove chapter" }
+            if (item.externalFolder != null) external.delete(item.externalFolder)
+            else {
+                val folder = File(directory, item.key)
+                check(!folder.exists() || folder.deleteRecursively()) { "Could not remove chapter" }
+            }
             save(_entries.value.filterNot { it.key == key })
         }
     }

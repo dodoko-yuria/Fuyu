@@ -38,6 +38,13 @@ internal class MangaSourceIcons(context: Context, private val host: MangaParserC
     private val slots = Semaphore(3)
     private val client get() = host.httpClient.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
 
+    fun invalidate(source: ParserMangaSource) {
+        val key = mangaKey(source.name)
+        memory.remove(key)
+        File(directory, "$key.png").delete()
+        File(directory, "$key.miss").delete()
+    }
+
     suspend fun load(source: ParserMangaSource): Bitmap? = withContext(Dispatchers.IO) {
         val key = mangaKey(source.name)
         memory.get(key)?.let { return@withContext it }

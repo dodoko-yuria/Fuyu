@@ -5,7 +5,9 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Only reading data is included. Network credentials and application preferences are excluded. */
+internal enum class BackupGroup { LIBRARY, READING, EDITS, COVERS, SETTINGS }
+
+/** Reading data and preferences only. Network credentials and downloaded pages are never included. */
 internal class MangaBackup(
     context: Context,
     private val shelf: MangaShelf,
@@ -13,69 +15,123 @@ internal class MangaBackup(
     private val bookmarks: MangaBookmarks,
     private val updates: MangaUpdates,
     private val overrides: MangaOverrides,
+    private val stats: MangaReadingStats,
 ) {
     private val app = context.applicationContext
-    private val names = listOf("fuyu_shelf", "fuyu_library_categories", "fuyu_manga_positions", "fuyu_bookmarks", "fuyu_updates", "fuyu_overrides")
+    private val sections = mapOf(
+        "fuyu_shelf" to BackupGroup.LIBRARY, "fuyu_library_categories" to BackupGroup.LIBRARY,
+        "fuyu_manga_positions" to BackupGroup.READING, "fuyu_bookmarks" to BackupGroup.READING,
+        "fuyu_cover_backup" to BackupGroup.COVERS, "fuyu_updates" to BackupGroup.READING, "fuyu_reading_stats" to BackupGroup.READING, "fuyu_overrides" to BackupGroup.EDITS,
+        "fuyu_title_preferences" to BackupGroup.SETTINGS, "fuyu_catalog_preferences" to BackupGroup.SETTINGS,
+        "fuyu_reader_preferences" to BackupGroup.SETTINGS, "fuyu_recommendation_preferences" to BackupGroup.SETTINGS,
+    )
     private fun prefs(name: String) = app.getSharedPreferences(name, Context.MODE_PRIVATE)
 
-    fun export(): String = JSONObject().put("format", 1).put("sections", JSONObject().apply {
-        names.forEach { name -> put(name, JSONObject().apply {
-            when (name) {
-                names[0], names[3] -> put("entries", "[]")
-                names[1] -> put("state", "{}")
-                names[4] -> put("events", "[]")
+    fun groups(data: Map<String, Map<String, Any>>) = data.keys.mapNotNullTo(mutableSetOf()) { sections[it] }
+
+    fun export(groups: Set<BackupGroup> = BackupGroup.entries.toSet()): String =
+        JSONObject().put("format", 2).put("sections", JSONObject().apply {
+            sections.filterValues { it in groups }.keys.forEach { name ->
+                put(name, JSONObject().apply {
+                    if (name == "fuyu_cover_backup") put("entries", overrides.exportCovers().toString())
+                    else if (name == "fuyu_overrides") put("entries", overrides.exportMetadata().toString())
+                    else {
+                        when (name) {
+                            "fuyu_shelf", "fuyu_bookmarks" -> put("entries", "[]")
+                            "fuyu_library_categories" -> put("state", "{}")
+                            "fuyu_updates" -> put("events", "[]")
+                            "fuyu_reader_preferences", "fuyu_recommendation_preferences" -> put("settings", "{}")
+                            "fuyu_reading_stats" -> put("entries", "{}")
+                        }
+                        prefs(name).all.forEach { (key, value) -> if (value != null) put(key, value) }
+                    }
+                })
             }
-            if (name == names[5]) put("entries", overrides.exportMetadata().toString())
-            else prefs(name).all.forEach { (key, value) -> put(key, value) }
-        }) }
-    }).toString()
+        }).toString()
 
     fun validate(raw: String): Map<String, Map<String, Any>> {
         val root = JSONObject(raw)
-        require(root.getInt("format") == 1)
-        val sections = root.getJSONObject("sections")
-        fun jsonString(section: String, key: String, array: Boolean): String {
-            val value = sections.getJSONObject(section).getString(key)
-            if (array) JSONArray(value) else JSONObject(value)
-            return value
-        }
-        val shelfJson = jsonString(names[0], "entries", true)
-        val entries = JSONArray(shelfJson)
-        for (i in 0 until entries.length()) ShelfEntry.from(entries.getJSONObject(i))
-        val cats = jsonString(names[1], "state", false)
-        val marks = jsonString(names[3], "entries", true)
-        val markArray = JSONArray(marks)
-        for (i in 0 until markArray.length()) {
-            val item = markArray.getJSONObject(i)
-            ShelfEntry.from(item.getJSONObject("entry")); item.getLong("chapterId"); item.getString("chapterTitle")
-        }
-        val events = jsonString(names[4], "events", true)
-        val eventArray = JSONArray(events)
-        for (i in 0 until eventArray.length()) {
-            val item = eventArray.getJSONObject(i)
-            item.getString("key"); item.getInt("count"); item.getLong("time")
-        }
-        val positions = sections.getJSONObject(names[2])
-        val positionValues = mutableMapOf<String, Any>()
-        val pattern = Regex("(last|page):[0-9a-f]{64}")
-        for (key in positions.keys()) {
-            when {
-                key == "mode" -> {
-                    val mode = positions.getString(key)
-                    require(MangaReaderMode.entries.any { it.name == mode })
-                    positionValues[key] = mode
+        require(root.getInt("format") in 1..2)
+        val input = root.getJSONObject("sections")
+        val result = mutableMapOf<String, Map<String, Any>>()
+        for (name in input.keys()) {
+            require(name in sections)
+            val section = input.getJSONObject(name)
+            fun string(key: String) = section.getString(key)
+            fun array(key: String) = string(key).also { JSONArray(it) }
+            result[name] = when (name) {
+                "fuyu_shelf" -> {
+                    val rawEntries = array("entries")
+                    val entries = JSONArray(rawEntries)
+                    for (i in 0 until entries.length()) ShelfEntry.from(entries.getJSONObject(i))
+                    mapOf("entries" to rawEntries)
                 }
-                key == "crop" -> positionValues[key] = positions.getBoolean(key)
-                pattern.matches(key) && key.startsWith("last:") -> positionValues[key] = positions.getLong(key)
-                pattern.matches(key) -> positionValues[key] = positions.getInt(key).coerceAtLeast(0)
-                else -> error("Unknown position key")
+                "fuyu_library_categories" -> mapOf("state" to string("state").also { JSONObject(it) })
+                "fuyu_bookmarks" -> {
+                    val rawEntries = array("entries")
+                    val entries = JSONArray(rawEntries)
+                    for (i in 0 until entries.length()) {
+                        val item = entries.getJSONObject(i)
+                        ShelfEntry.from(item.getJSONObject("entry")); item.getLong("chapterId"); item.getString("chapterTitle")
+                    }
+                    mapOf("entries" to rawEntries)
+                }
+                "fuyu_updates" -> {
+                    val rawEvents = array("events")
+                    val events = JSONArray(rawEvents)
+                    for (i in 0 until events.length()) {
+                        val item = events.getJSONObject(i)
+                        item.getString("key"); item.getInt("count"); item.getLong("time")
+                    }
+                    mapOf("events" to rawEvents)
+                }
+                "fuyu_cover_backup" -> mapOf("entries" to string("entries").also { rawCovers ->
+                    val covers = JSONObject(rawCovers)
+                    for (key in covers.keys()) {
+                        require(key.matches(Regex("[0-9a-f]{64}")) && covers.getString(key).length <= 28_000_000)
+                    }
+                })
+                "fuyu_overrides" -> mapOf("entries" to overrides.prepareRestore(JSONObject(string("entries"))))
+                "fuyu_manga_positions" -> buildMap<String, Any> {
+                    val pattern = Regex("(last|page):[0-9a-f]{64}")
+                    for (key in section.keys()) when {
+                        key == "mode" -> {
+                            val mode = section.getString(key)
+                            require(MangaReaderMode.entries.any { it.name == mode })
+                            put(key, mode)
+                        }
+                        key == "crop" -> put(key, section.getBoolean(key))
+                        pattern.matches(key) && key.startsWith("last:") -> put(key, section.getLong(key))
+                        pattern.matches(key) -> put(key, section.getInt(key).coerceAtLeast(0))
+                        else -> error("Unknown position key")
+                    }
+                }
+                "fuyu_reading_stats" -> mapOf("entries" to string("entries").also { raw ->
+                    val stats = JSONObject(raw)
+                    for (key in stats.keys()) {
+                        val item = stats.getJSONObject(key)
+                        java.time.LocalDate.parse(item.getString("day"))
+                        require(item.getString("key").matches(Regex("[0-9a-f]{64}")))
+                        require(item.getLong("millis") >= 0 && item.getInt("chapters") >= 0)
+                    }
+                })
+                "fuyu_recommendation_preferences" -> mapOf("settings" to string("settings").also { JSONObject(it) })
+                "fuyu_reader_preferences" -> mapOf("settings" to string("settings").also { JSONObject(it) })
+                "fuyu_title_preferences", "fuyu_catalog_preferences" -> buildMap<String, Any> {
+                    for (key in section.keys()) {
+                        require(if (name == "fuyu_title_preferences") key.matches(Regex("[0-9a-f]{64}"))
+                            else key.matches(Regex("[A-Za-z0-9_]{1,120}")))
+                        val value = section.getString(key)
+                        require(value.length <= 65536)
+                        JSONObject(value)
+                        put(key, value)
+                    }
+                }
+                else -> error("Unknown section")
             }
         }
-        val metadata = sections.optJSONObject(names[5])?.let {
-            overrides.prepareRestore(JSONObject(it.getString("entries")))
-        } ?: prefs(names[5]).getString("entries", "{}") ?: "{}"
-        return mapOf(names[5] to mapOf("entries" to metadata), names[0] to mapOf("entries" to shelfJson), names[1] to mapOf("state" to cats),
-            names[2] to positionValues, names[3] to mapOf("entries" to marks), names[4] to mapOf("events" to events))
+        require(result.isNotEmpty())
+        return result
     }
 
     private fun write(name: String, values: Map<String, Any?>): Boolean {
@@ -94,15 +150,27 @@ internal class MangaBackup(
 
     @Synchronized
     fun restore(data: Map<String, Map<String, Any>>) {
-        require(data.keys == names.toSet())
+        require(data.isNotEmpty() && data.keys.all { it in sections })
+        val names = data.keys.filterNot { it == "fuyu_cover_backup" }.toSet() +
+            if ("fuyu_cover_backup" in data) setOf("fuyu_overrides") else emptySet()
         val previous = names.associateWith { prefs(it).all }
+        val oldCovers = overrides.entries.value.values.mapNotNull { it.coverFile }.toSet()
+        var staged: Map<String, String> = emptyMap()
+        var committed = false
         try {
-            names.forEach { check(write(it, data.getValue(it))) { "Could not save backup" } }
+            data["fuyu_cover_backup"]?.let { staged = overrides.stageCovers(it.getValue("entries") as String) }
+            data.filterKeys { it != "fuyu_cover_backup" }.forEach { (name, values) ->
+                check(write(name, values)) { "Could not save backup" }
+            }
+            if (staged.isNotEmpty()) check(write("fuyu_overrides", mapOf("entries" to overrides.metadataWithCovers(staged))))
+            committed = true
         } catch (e: Exception) {
-            names.forEach { runCatching { write(it, previous.getValue(it)) } }
+            previous.forEach { (name, values) -> runCatching { write(name, values) } }
             throw e
         } finally {
-            shelf.reload(); categories.reload(); bookmarks.reload(); updates.reload(); overrides.reload()
+            shelf.reload(); categories.reload(); bookmarks.reload(); updates.reload(); overrides.reload(); stats.reload()
+            if (committed) oldCovers.forEach(overrides::deleteUnused)
+            else overrides.discardStagedCovers(staged.values)
         }
     }
 }

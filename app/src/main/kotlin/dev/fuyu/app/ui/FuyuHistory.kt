@@ -163,10 +163,25 @@ internal fun FuyuHistory(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
         vm.downloadEntries(selected, mode, count); downloadDialog = false; selected = emptySet()
     })
     if (assignOpen) BulkCategoryDialog(selected, vm) { assignOpen = false; selected = emptySet() }
-    if (deleteOpen) FuyuAlertDialog(onDismissRequest = { deleteOpen = false }, title = { Text(uiText(R.string.ui_108)) },
-        text = { Text(uiText(R.string.fuyu_remove_selected, selected.size)) },
-        confirmButton = { TextButton(onClick = { vm.removeHistory(selected); selected = emptySet(); deleteOpen = false }) { Text(uiText(R.string.action_delete)) } },
-        dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text(uiText(R.string.action_cancel)) } })
+    if (deleteOpen) {
+        var deleteDownloads by remember { mutableStateOf(false) }
+        val removedMessage = uiText(R.string.entries_removed)
+        val undoLabel = uiText(R.string.action_undo)
+        FuyuAlertDialog(onDismissRequest = { deleteOpen = false }, title = { Text(uiText(R.string.ui_108)) },
+            text = { Column {
+                Text(uiText(R.string.fuyu_remove_selected, selected.size))
+                FuyuCheckRow(uiText(R.string.title_remove_downloads), deleteDownloads) { deleteDownloads = it }
+            } },
+            confirmButton = { TextButton(onClick = {
+                val snapshot = vm.removeEntries(selected, history = true, deleteDownloads = deleteDownloads)
+                selected = emptySet(); deleteOpen = false
+                scope.launch {
+                    if (snackbar.showSnackbar(removedMessage, actionLabel = undoLabel, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed)
+                        vm.undoRemoval(snapshot)
+                }
+            }) { Text(uiText(R.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text(uiText(R.string.action_cancel)) } })
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

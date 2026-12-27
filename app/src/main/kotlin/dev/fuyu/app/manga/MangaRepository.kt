@@ -16,11 +16,13 @@ import org.koitharu.kotatsu.parsers.model.SortOrder
 
 /** Source catalog, chapter loading, page cache and manga library. */
 internal class MangaRepository(context: Context) {
+    val context = context.applicationContext
     private val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
     val diagnostics = MangaDiagnostics(context)
     private val host = MangaParserContext(context, diagnostics)
     val sourceIcons = MangaSourceIcons(context, host)
     val downloads = MangaDownloads(context)
+    val downloadHistory = MangaDownloadHistory(context)
     val pageCache = MangaPageCache(context, host, downloads)
     val coverLoader: ImageLoader by lazy {
         ImageLoader.Builder(context.applicationContext).components {
@@ -31,10 +33,17 @@ internal class MangaRepository(context: Context) {
     val bookmarks = MangaBookmarks(context)
     val updates = MangaUpdates(context)
     val positions = MangaPositions(context)
+    val readingStats = MangaReadingStats(context)
+    val recommendationPreferences = MangaRecommendationPreferences(context)
+    val recommendations = MangaRecommendations(host.httpClient)
+    val readerPreferences = MangaReaderPreferences(context)
+    val titlePreferences = MangaTitlePreferences(context)
+    val catalogPreferences = MangaCatalogPreferences(context)
+    val sourcePreferences get() = host.sourcePreferences
     val shelf = MangaShelf(context)
     val categories = LibraryCategories(context)
     val migration = MangaMigration(this)
-    val backup = MangaBackup(context, shelf, categories, bookmarks, updates, overrides)
+    val backup = MangaBackup(context, shelf, categories, bookmarks, updates, overrides, readingStats)
 
     val sources: List<ParserMangaSource> by lazy {
         host.parsers.sources.filter {
@@ -44,6 +53,18 @@ internal class MangaRepository(context: Context) {
 
     val revision: String get() = host.parsers.revision
 
+    fun sourceConfigKeys(source: ParserMangaSource) = host.configKeys(source)
+    fun saveSourceConfig(source: ParserMangaSource, keys: List<org.koitharu.kotatsu.parsers.config.ConfigKey<*>>, values: Map<String, Any>) {
+        sourcePreferences.save(source, keys, values)
+        host.invalidateParser(source)
+        sourceIcons.invalidate(source)
+    }
+    fun resetSourceConfig(source: ParserMangaSource, keys: List<org.koitharu.kotatsu.parsers.config.ConfigKey<*>>) {
+        sourcePreferences.reset(source, keys)
+        host.invalidateParser(source)
+        sourceIcons.invalidate(source)
+    }
+
     fun restore(entry: ShelfEntry): Manga? {
         val source = host.parsers.findSource(entry.source) ?: return null
         return entry.toManga(source)
@@ -51,7 +72,8 @@ internal class MangaRepository(context: Context) {
 
     data class CatalogPage(val manga: List<Manga>, val orders: List<SortOrder>, val order: SortOrder)
 
-    suspend fun catalog(source: ParserMangaSource, offset: Int, query: String, requested: SortOrder?): CatalogPage =
+    suspend fun catalog(source: ParserMangaSource, offset: Int, query: String, requested: SortOrder?,
+        filters: CatalogPreferences = CatalogPreferences()): CatalogPage =
         withContext(Dispatchers.IO) {
             val parser = host.parser(source)
             val orders = parser.availableSortOrders.toList()
@@ -62,8 +84,19 @@ internal class MangaRepository(context: Context) {
                 SortOrder.UPDATED in orders -> SortOrder.UPDATED
                 else -> orders.firstOrNull() ?: SortOrder.POPULARITY
             }
-            CatalogPage(parser.getList(offset, order, MangaListFilter(query = query.trim().ifEmpty { null })), orders, order)
+            val useFilters = query.isBlank() || parser.filterCapabilities.isSearchWithFiltersSupported
+            CatalogPage(parser.getList(offset, order, filters.filter(source, query, useFilters)), orders, order)
         }
+
+    suspend fun catalogFilterOptions(source: ParserMangaSource) = withContext(Dispatchers.IO) {
+        val parser = host.parser(source)
+        parser.getFilterOptions() to parser.filterCapabilities
+    }
+
+    suspend fun recommendationSeedTags(entry: ShelfEntry): Set<String> = withContext(Dispatchers.IO) {
+        val manga = restore(entry) ?: return@withContext emptySet()
+        details(manga).tags.mapTo(hashSetOf()) { normalizedGenre(it.title) }
+    }
 
     suspend fun details(manga: Manga): Manga = withContext(Dispatchers.IO) {
         if (connectivity?.activeNetwork == null) downloads.details(manga)?.let { return@withContext it }
@@ -76,13 +109,22 @@ internal class MangaRepository(context: Context) {
         downloads.pages(chapter) ?: host.parser(chapter.source).getPages(chapter).also { require(it.isNotEmpty()) { "No pages" } }
     }
 
+    fun hasNetwork(): Boolean = connectivity?.activeNetwork != null
+    fun metered(): Boolean = connectivity?.isActiveNetworkMetered ?: true
+    fun preloadAllowed(policy: NetworkPolicy): Boolean = when (policy) {
+        NetworkPolicy.ALWAYS -> true
+        NetworkPolicy.UNMETERED, NetworkPolicy.ASK -> !metered()
+        NetworkPolicy.NEVER -> false
+    }
+
     suspend fun download(manga: Manga, chapter: MangaChapter, progress: (Int, Int) -> Unit) {
         downloads.download(manga, chapter, pages(chapter), pageCache, progress)
     }
 
-    suspend fun cacheSize(): Long = pageCache.size() + sourceIcons.size() + (coverLoader.diskCache?.size ?: 0L)
-    suspend fun clearCache() {
+    suspend fun cacheSize(): Long = pageCache.size() + downloads.external.cacheSize() + sourceIcons.size() + (coverLoader.diskCache?.size ?: 0L)
+    suspend fun clearCache() = withContext(Dispatchers.IO) {
         pageCache.clear()
+        downloads.external.clearCache()
         sourceIcons.clear()
         coverLoader.diskCache?.clear()
         coverLoader.memoryCache?.clear()

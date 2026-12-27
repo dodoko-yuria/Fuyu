@@ -53,6 +53,7 @@ internal class MangaBrowserActionRequired(val url: String) : IOException("Browse
 
 /** One parser context for catalog, cover and page requests. No downloaded dex/plugin execution. */
 internal class MangaParserContext(context: Context, private val diagnostics: MangaDiagnostics) : MangaLoaderContext() {
+    val sourcePreferences = MangaSourcePreferences(context)
     private val app = context.applicationContext
     private val parsersByName = mutableMapOf<String, MangaParser>()
     private val webMutex = Mutex()
@@ -133,9 +134,17 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
 
     override fun getDefaultUserAgent(): String = userAgent
 
-    override fun getConfig(source: MangaSource): MangaSourceConfig = object : MangaSourceConfig {
-        // Source settings can be exposed in a later stage. Every parser gets its declared defaults meanwhile.
-        override fun <T> get(key: ConfigKey<T>): T = key.defaultValue
+    override fun getConfig(source: MangaSource): MangaSourceConfig = sourcePreferences.config(source)
+
+    fun configKeys(source: MangaSource): List<ConfigKey<*>> = synchronized(parsersByName) {
+        val keys = mutableListOf<ConfigKey<*>>()
+        parser(source).onCreateConfig(keys)
+        keys.distinctBy { it.key }.filter { it.defaultValue is Boolean || it.defaultValue is String }
+    }
+
+    fun invalidateParser(source: MangaSource) = synchronized(parsersByName) {
+        parsersByName.remove(source.name)
+        Unit
     }
 
     override fun requestBrowserAction(parser: MangaParser, url: String): Nothing =
