@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
@@ -28,7 +23,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Slider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
@@ -105,7 +99,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 private data class ReaderSeek(val index: Int, val revision: Int)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun MangaReaderScreen(
     state: MangaState,
@@ -219,15 +213,49 @@ internal fun MangaReaderScreen(
         host?.readerKeyHandler = handler
         onDispose { if (host?.readerKeyHandler === handler) host.readerKeyHandler = null }
     }
-    DisposableEffect(activity, view, controls) {
-        val controller = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, view) }
-        val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
-        if (controls) controller?.show(bars) else {
-            controller?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller?.hide(bars)
+    // Window state belongs to the reader lifetime. Changing controls must never
+    // run the cleanup between a hide and a show.
+    DisposableEffect(activity, view) {
+        val window = activity?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        val insets = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+        val oldStatusVisible = insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars()) ?: true
+        val oldNavigationVisible = insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.navigationBars()) ?: true
+        val oldStatusAppearance = controller?.isAppearanceLightStatusBars ?: false
+        val oldBehavior = controller?.systemBarsBehavior
+        // The app theme can update the window on recomposition. Enforce the
+        // reader's light status icons just before drawing the black status area.
+        val observer = view.viewTreeObserver
+        val preDraw = android.view.ViewTreeObserver.OnPreDrawListener {
+            if (controller?.isAppearanceLightStatusBars == true) controller.isAppearanceLightStatusBars = false
+            true
         }
-        onDispose { controller?.show(bars) }
+        observer.addOnPreDrawListener(preDraw)
+        controller?.isAppearanceLightStatusBars = false
+        onDispose {
+            if (observer.isAlive) observer.removeOnPreDrawListener(preDraw)
+            else if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnPreDrawListener(preDraw)
+            if (controller != null) {
+                controller.isAppearanceLightStatusBars = oldStatusAppearance
+                if (oldBehavior != null) controller.systemBarsBehavior = oldBehavior
+                val status = androidx.core.view.WindowInsetsCompat.Type.statusBars()
+                val navigation = androidx.core.view.WindowInsetsCompat.Type.navigationBars()
+                if (oldStatusVisible) controller.show(status) else controller.hide(status)
+                if (oldNavigationVisible) controller.show(navigation) else controller.hide(navigation)
+            }
+        }
     }
+    LaunchedEffect(activity, view, controls) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
+        if (controls) controller.show(bars) else {
+            controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(bars)
+        }
+    }
+    val chapterList = state.manga?.chapters.orEmpty()
+    val neighbors = remember(chapterList, session.chapter) { chapterNeighbors(chapterList, session.chapter) }
     DisposableEffect(session) { onDispose { session.setVisible(emptyList()) } }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color.Black)) {
         key(session.chapter.id, state.mode) {
@@ -239,30 +267,28 @@ internal fun MangaReaderScreen(
                 PagedReader(session, initial, state.mode, state.crop, vm::selectPage, ::tap, onOpenWeb, seek)
             }
         }
-        AnimatedVisibility(
-            visible = controls, enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it }, modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            androidx.compose.material3.TopAppBar(
-                title = {
-                    Column {
-                        Text(displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(chapterLabel(session.chapter), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.manga_back)) } },
-                actions = { IconButton(onClick = { sheet = "settings" }) {
-                    Icon(Icons.Default.MoreVert, uiText(R.string.manga_reader_settings))
-                } },
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            )
-        }
-        AnimatedVisibility(
-            visible = controls, enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it }, modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            val previous = vm.adjacentChapter(-1)
-            val next = vm.adjacentChapter(1)
+        if (controls) {
+            Box(Modifier.align(Alignment.TopCenter)) {
+                androidx.compose.material3.TopAppBar(
+                    title = {
+                        Column {
+                            Text(displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(chapterLabel(session.chapter), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.manga_back)) } },
+                    actions = { IconButton(onClick = { sheet = "settings" }) {
+                        Icon(Icons.Default.MoreVert, uiText(R.string.manga_reader_settings))
+                    } },
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                )
+                // Android draws its own status icons on this background.
+                Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility)
+                    .background(Color.Black))
+            }
+            val previous = neighbors.previous
+            val next = neighbors.next
+            Box(Modifier.align(Alignment.BottomCenter)) {
             ReaderBottomBar(
                 previousEnabled = previous != null, nextEnabled = next != null,
                 chaptersEnabled = session.manga.chapters.orEmpty().isNotEmpty(),
@@ -276,6 +302,7 @@ internal fun MangaReaderScreen(
                     drag = null
                 },
             )
+            }
         }
         if (!controls) {
             dev.fuyu.app.ui.reader.ReaderInfoBar(
@@ -285,8 +312,8 @@ internal fun MangaReaderScreen(
         }
     }
     if (sheet == "chapters") {
-        val chapters = chapterSequence(session.manga.chapters.orEmpty(), session.chapter).asReversed()
-        val current = chapters.indexOfFirst { it.id == session.chapter.id }
+        val chapters = remember(chapterList, session.chapter) { chapterSequence(chapterList, session.chapter).asReversed() }
+        val current = remember(chapters, session.chapter) { chapters.indexOfFirst { it.id == session.chapter.id } }
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { sheet = "" },
             sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),

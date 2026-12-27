@@ -39,10 +39,19 @@ run_pass() {
   adb shell screenrecord --time-limit 180 --size 720x1280 --bit-rate 4000000 \
     "/sdcard/reader-$label.mp4" > "evidence/$label-screenrecord.log" 2>&1 &
   local recorder=$!
-  set +e
-  adb shell am instrument -w -e class dev.fuyu.app.ui.ReaderPerformanceUiTest \
+  local test_class=dev.fuyu.app.ui.ReaderPerformanceUiTest
+  adb shell am instrument -w -e class "$test_class#measureRealTouchToVisiblePanels" \
     -e label "$label" dev.fuyu.app.test/androidx.test.runner.AndroidJUnitRunner \
-    | tee "evidence/$label-instrumentation.txt"
+    | tee "evidence/$label-timing.txt"
+  grep -Fq 'OK (1 test)' "evidence/$label-timing.txt"
+  adb shell am instrument -w -e class "$test_class#measureChapterLookupCost" \
+    -e label "$label" dev.fuyu.app.test/androidx.test.runner.AndroidJUnitRunner \
+    | tee "evidence/$label-lookup.txt"
+  grep -Fq 'OK (1 test)' "evidence/$label-lookup.txt"
+  set +e
+  adb shell am instrument -w -e class "$test_class#gesturesModesAndContrastScreens" \
+    -e label "$label" dev.fuyu.app.test/androidx.test.runner.AndroidJUnitRunner \
+    | tee "evidence/$label-gestures.txt"
   local result=${PIPESTATUS[0]}
   set -e
   adb shell pkill -INT screenrecord || true
@@ -50,9 +59,13 @@ run_pass() {
   adb pull "/sdcard/reader-$label.mp4" "evidence/$label.mp4"
   adb pull "/sdcard/Android/data/dev.fuyu.app/files/reader-evidence" "evidence/$label-screens" || true
   adb logcat -d -s ReaderPerf:I | tee "evidence/$label-metrics.txt"
-  test "$result" = 0
-  grep -Fq 'OK (2 tests)' "evidence/$label-instrumentation.txt"
-  ! grep -q 'FAILURES!!!' "evidence/$label-instrumentation.txt"
+  if [ "$label" = candidate ]; then
+    test "$result" = 0
+    grep -Fq 'OK (1 test)' "evidence/$label-gestures.txt"
+    ! grep -q 'FAILURES!!!' "evidence/$label-gestures.txt"
+  elif ! grep -Fq 'OK (1 test)' "evidence/$label-gestures.txt"; then
+    echo "::warning::Baseline gesture scenario failed; see evidence."
+  fi
 }
 run_pass "$base" baseline
 if [ "$candidate_changed" = true ]; then

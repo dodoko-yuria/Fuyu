@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4
+
+- Switch reader panels together without slide or fade transitions.
+- Reduce the reader's double-tap window to 200 ms and cancel taps on movement or multi-touch.
+- Improve reader status information with white text and black outlines, and keep Android status icons legible when controls are open.
+- Calculate neighbouring chapters in one pass and preserve reader window state on exit.
+- Add Android touch-to-frame measurements and reader gesture checks.
+
 ## 0.3.3
 
 - Keep the previous screen visible until a title session and cached details are verified.

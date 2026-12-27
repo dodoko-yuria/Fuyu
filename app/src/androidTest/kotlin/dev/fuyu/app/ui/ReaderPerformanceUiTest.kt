@@ -422,6 +422,52 @@ class ReaderPerformanceUiTest {
         }
     }
 
+    @Test fun measureChapterLookupCost() {
+        val source = object : org.koitharu.kotatsu.parsers.model.MangaSource { override val name = "reader-benchmark" }
+        val chapters = (0 until 10_000).map { i ->
+            MangaChapter(i.toLong(), "Chapter $i", i.toFloat(), 0, "/$i",
+                if (i % 3 == 0) "A" else "B", 0, if (i % 5 == 0) "extra" else "main", source)
+        }
+        val current = chapters[5001]
+        fun original(delta: Int): MangaChapter? {
+            val sequence = chapterSequence(chapters, current)
+            val index = sequence.indexOfFirst { it.id == current.id }
+            return if (index >= 0) sequence.getOrNull(index + delta) else null
+        }
+        val optimized = runCatching {
+            Class.forName("dev.fuyu.app.manga.MangaTitlePreferencesKt")
+                .getDeclaredMethod("chapterNeighbors", List::class.java, MangaChapter::class.java)
+        }.getOrNull()
+        val originalExpected = original(-1) to original(1)
+        fun lookup() {
+            if (optimized == null) {
+                original(-1); original(1)
+            } else {
+                val result = optimized.invoke(null, chapters, current)!!
+                assertEquals(originalExpected.first, result.javaClass.getMethod("getPrevious").invoke(result))
+                assertEquals(originalExpected.second, result.javaClass.getMethod("getNext").invoke(result))
+            }
+        }
+        repeat(8) { lookup() }
+        val times = (0 until 30).map {
+            val start = System.nanoTime()
+            lookup()
+            (System.nanoTime() - start) / 1000
+        }.sorted()
+        android.util.Log.i("ReaderPerf", "$label chapter-lookup-10000 us median=${(times[14]+times[15])/2.0} p95=${times[28]}")
+    }
+
+    private fun centerPixels(area: Rect): List<Int> {
+        val bitmap = automation.takeScreenshot() ?: error("Screenshot unavailable")
+        return try {
+            (0 until 24).flatMap { row -> (0 until 24).map { col ->
+                val x = area.left + (area.width() * (0.32f + col * 0.015f)).toInt()
+                val y = area.top + (area.height() * (0.32f + row * 0.015f)).toInt()
+                bitmap.getPixel(x.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1))
+            } }
+        } finally { bitmap.recycle() }
+    }
+
     private fun saveScreen(name: String) {
         val dir = File(instrumentation.targetContext.getExternalFilesDir(null), "reader-evidence")
         dir.mkdirs()
@@ -451,10 +497,9 @@ class ReaderPerformanceUiTest {
                         SystemClock.sleep(400)
                     }
                 }
-                if (themeName == "light") {
-                    instrumentation.runOnMainSync { f.vm.selectPage(0); f.vm.setMode(MangaReaderMode.RTL) }
-                    SystemClock.sleep(500)
-                    instrumentation.runOnMainSync { f.vm.setMode(MangaReaderMode.LTR) }
+                for (page in 1 downTo 0) {
+                    tap(f.x(.15f), f.y())
+                    waitFor("return to page $page") { f.vm.state.value.pageIndex == page }
                     SystemClock.sleep(500)
                 }
             }
@@ -475,6 +520,15 @@ class ReaderPerformanceUiTest {
                     assertEquals("$mode double tap became a single tap", taps, probeInt("tapCount"))
                     assertTrue("$mode double tap did not zoom", probeInt("transformCount") > transforms)
                 }
+                val zoomed = centerPixels(f.area)
+                tap(f.x(), f.y())
+                waitFor("zoomed menu toggled") { controlsVisible() != visible }
+                SystemClock.sleep(400)
+                assertEquals("$mode toggling controls changed the zoomed image", zoomed, centerPixels(f.area))
+                tap(f.x(), f.y())
+                waitFor("zoomed menu restored") { controlsVisible() == visible }
+                SystemClock.sleep(400)
+                assertEquals("$mode restoring controls changed the zoomed image", zoomed, centerPixels(f.area))
                 // Toggle zoom back before testing scroll and pinch.
                 tap(f.x(), f.y()); SystemClock.sleep(70); tap(f.x(), f.y()); SystemClock.sleep(600)
                 val beforePinch = probeInt("tapCount")
@@ -501,8 +555,14 @@ class ReaderPerformanceUiTest {
                 waitFor("menu restored in $mode") { controlsVisible() == visible }
             }
             if (!controlsVisible()) { tap(f.x(), f.y()); waitFor("menu") { controlsVisible() } }
-            val desc = uiText(R.string.reading_stats_chapters_list)
+            val settings = node(description = uiText(R.string.manga_reader_settings))!!
             val bounds = Rect()
+            settings.getBoundsInScreen(bounds)
+            tap(bounds.exactCenterX(), bounds.exactCenterY())
+            waitFor("reader settings sheet") { node(text = uiText(R.string.fuyu_reader_mode)) != null }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            waitFor("return from settings sheet") { controlsVisible() }
+            val desc = uiText(R.string.reading_stats_chapters_list)
             node(description = desc)!!.getBoundsInScreen(bounds)
             tap(bounds.exactCenterX(), bounds.exactCenterY())
             waitFor("chapter sheet") { node(text = f.next.title!!) != null }
@@ -512,6 +572,21 @@ class ReaderPerformanceUiTest {
             next.getBoundsInScreen(bounds)
             tap(bounds.exactCenterX(), bounds.exactCenterY())
             waitFor("next chapter") { f.vm.state.value.session?.chapter?.id == f.next.id }
+            instrumentation.runOnMainSync { f.theme.setMode(THEME_LIGHT) }
+            SystemClock.sleep(400)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            waitFor("return to details") { f.vm.state.value.stage == MangaStage.DETAILS }
+            waitFor("system status bar restored") {
+                var restored = false
+                instrumentation.runOnMainSync {
+                    val window = f.activity.window
+                    val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                    val insets = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
+                    restored = controller.isAppearanceLightStatusBars &&
+                        insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars()) == true
+                }
+                restored
+            }
         }
     }
 }

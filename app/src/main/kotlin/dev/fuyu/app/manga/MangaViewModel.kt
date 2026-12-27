@@ -651,10 +651,12 @@ internal class MangaViewModel(
     fun adjacentChapter(delta: Int): MangaChapter? {
         val s = _state.value
         val chapter = s.chapter ?: return null
-        // Keep navigation within the same branch and translation.
-        val chapters = chapterSequence(s.manga?.chapters.orEmpty(), chapter)
-        val index = chapters.indexOfFirst { it.id == chapter.id }
-        return if (index >= 0) chapters.getOrNull(index + delta) else null
+        val neighbors = chapterNeighbors(s.manga?.chapters.orEmpty(), chapter)
+        return when (delta) {
+            -1 -> neighbors.previous
+            1 -> neighbors.next
+            else -> null
+        }
     }
 
     fun setMode(mode: MangaReaderMode) {

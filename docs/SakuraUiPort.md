@@ -30,7 +30,7 @@
 
 ## Общие компоненты
 
-`tools/audit_sakura_ui.py /путь/к/Sakura` сравнивает десять общих компонентов после замены имён пакетов и бренда. Для ревизии выше совпали `ReaderInfoBar`, `SortFilterDialog`, `ToolbarSearch`, `WindowSystemBars`, `SakuraCheckRow`, `SakuraTonalButton`, `SakuraSnackbar`, `SettingsScaffold`, `SettingsOptionDialog` и `MainTabOrderDialog`. Скрипт выводит только результат сравнения и пути.
+`tools/audit_sakura_ui.py /путь/к/Sakura` сравнивает десять общих компонентов после замены имён пакетов и бренда. Для ревизии выше совпали `SortFilterDialog`, `ToolbarSearch`, `WindowSystemBars`, `SakuraCheckRow`, `SakuraTonalButton`, `SakuraSnackbar`, `SettingsScaffold`, `SettingsOptionDialog` и `MainTabOrderDialog`. Скрипт выводит только результат сравнения и пути.
 
 ## Статистика
 
@@ -48,8 +48,14 @@
 |---|---|---|
 | `reader/ReaderScreen.kt / ReaderScreen` | `manga/MangaReaderScreen.kt / MangaReaderScreen` → `ReaderBottomBar.kt / ReaderBottomBar` | Нижняя панель использует `LocalContentColor` из темы, фон `surfaceContainer`, системные отступы и порядок действий Sakura. Предыдущая и следующая главы отключаются независимо. Ползунок, список глав и сайт связаны с действиями Fuyu. Ссылка на сайт видна при наличии HTTP(S) URL. |
 | Верхняя панель и шторки `ReaderScreen`, `SheetHandle`, `MenuRow` | `MangaReaderScreen`, `ReaderSheetHandle`, `ReaderMenuRow` | Панель и обе шторки используют данные главы, ветки и переводчика Fuyu. Список прокручивается к текущей главе. Текстовая озвучка и перевод не переносятся. Режимы LTR, RTL, VERTICAL и WEBTOON сохранены. |
-| `reader/ReaderInfoBar.kt / ReaderInfoBar` | `ui/reader/ReaderInfoBar.kt` | Совпадение после нормализации имён пакетов подтверждено скриптом. |
+| `reader/ReaderInfoBar.kt / ReaderInfoBar` | `ui/reader/ReaderInfoBar.kt` | Сохранена разметка и обход выреза. Белый текст с чёрным контуром и обводка батареи добавлены для читаемости поверх страниц. |
 | Просмотр страниц манги | `manga/MangaImageTiles.kt`, `MangaTrimTransformation.kt`, `MangaReaderScreen.kt` | Ограничение запроса 2048 × 4096 могло уменьшать ширину длинных страниц при масштабировании FIT. Для длинных страниц добавлено декодирование участками с ограничением размера текстуры и числа одновременных декодирований. В WEBTOON декодируются видимые участки. Обрезка определяется по ограниченному превью. При неподдерживаемом формате или ориентации используется Coil. Качество исходного ответа конкретного источника без файла страницы проверить не удалось. |
+
+### v0.3.4 · жесты и контраст читалки
+
+Панели переключаются вместе без переходов. Окно распознавания двойного тапа ограничено 200 мс в читалке. Обычная строка состояния рисуется Android. При открытых панелях Fuyu задаёт ей чёрный фон и светлые системные значки. При закрытых панелях текст и батарея ReaderInfoBar рисуются белыми с чёрным контуром.
+
+Скрипт сравнения закрепляет контрольные суммы исходного и изменённого ReaderInfoBar и сообщает intentional для этого различия. Остальные девять компонентов проверяются на совпадение.
 
 ## Навигация и тайтл
 

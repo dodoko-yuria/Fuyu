@@ -7,8 +7,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.view.View
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,8 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,7 +34,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -65,7 +72,6 @@ fun ReaderInfoBar(left: String, modifier: Modifier = Modifier) {
     val cutout = remember(view, config.orientation, config.screenWidthDp) { topCutout(view) }
     val (battery, _) = rememberBattery()
     val clock = rememberClock()
-    val color = LocalContentColor.current.copy(alpha = 0.65f)
     val style = MaterialTheme.typography.labelMedium
 
     val screenW = config.screenWidthDp.dp
@@ -84,44 +90,62 @@ fun ReaderInfoBar(left: String, modifier: Modifier = Modifier) {
     }
 
     Box(modifier.fillMaxWidth().height(statusTop.coerceAtLeast(28.dp))) {
-        Text(
-            left,
-            style = style,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.CenterStart).padding(start = leftStart).widthIn(max = leftMax),
-        )
+        ReaderInfoText(left, style,
+            Modifier.align(Alignment.CenterStart).padding(start = leftStart).widthIn(max = leftMax))
         Row(
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).widthIn(max = rightMax),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (battery >= 0) {
-                BatteryGlyph(battery, color)
+                BatteryGlyph(battery)
                 Spacer(Modifier.width(4.dp))
-                Text("$battery%", style = style, color = color, maxLines = 1)
+                ReaderInfoText("$battery%", style)
                 Spacer(Modifier.width(10.dp))
             }
-            Text(clock, style = style, color = color, maxLines = 1)
+            ReaderInfoText(clock, style)
         }
     }
 }
 
-/** Маленькая батарейка: рамка и заливка по уровню заряда. */
+/** Paint the outline and fill using the same measured text layout. */
 @Composable
-private fun BatteryGlyph(level: Int, color: Color) {
-    Box(
-        Modifier
-            .size(width = 14.dp, height = 8.dp)
-            .border(1.dp, color, RoundedCornerShape(2.dp))
-            .padding(PaddingValues(1.5.dp)),
-    ) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(fraction = level.coerceIn(0, 100) / 100f)
-                .background(color, RoundedCornerShape(1.dp)),
-        )
+private fun ReaderInfoText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    var layout by remember(text, style) { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text = text,
+        style = style,
+        color = Color.White,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { layout = it },
+        modifier = modifier.drawBehind {
+            layout?.let {
+                drawText(it, color = Color.Black, drawStyle = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round))
+            }
+        },
+    )
+}
+
+/** The case and charge indicator have separate black outlines. */
+@Composable
+private fun BatteryGlyph(level: Int) {
+    Canvas(Modifier.size(width = 16.dp, height = 10.dp).clearAndSetSemantics { }) {
+        val edge = 1.dp.toPx()
+        val radius = 2.dp.toPx()
+        val bodySize = Size(size.width - 2*edge, size.height - 2*edge)
+        val corner = CornerRadius(radius, radius)
+        drawRoundRect(Color.Black, Offset(edge, edge), bodySize, corner,
+            style = Stroke(width = 2*edge))
+        drawRoundRect(Color.White, Offset(edge, edge), bodySize, corner,
+            style = Stroke(width = edge))
+        val fillWidth = (size.width - 6*edge) * level.coerceIn(0, 100) / 100f
+        if (fillWidth > 0f) {
+            val indicator = Size(fillWidth, (size.height - 5*edge).coerceAtLeast(edge))
+            val position = Offset(3*edge, (size.height - indicator.height)/2)
+            val rounding = CornerRadius(edge/2, edge/2)
+            drawRoundRect(Color.Black, position, indicator, rounding, style = Stroke(width = 2*edge))
+            drawRoundRect(Color.White, position, indicator, rounding)
+        }
     }
 }
 

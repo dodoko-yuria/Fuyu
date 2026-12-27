@@ -40,6 +40,22 @@ internal fun chapterSequence(chapters: List<MangaChapter>, chapter: MangaChapter
     return if (translatorCounts(branch).size > 1) branch.filter { chapterTranslator(it) == chapterTranslator(chapter) } else branch
 }
 
+internal data class ChapterNeighbors(val previous: MangaChapter?, val next: MangaChapter?)
+
+/** Find both neighbours in the same branch and translation in one pass. */
+internal fun chapterNeighbors(chapters: List<MangaChapter>, chapter: MangaChapter): ChapterNeighbors {
+    val branch = chapterBranch(chapter)
+    val translator = chapterTranslator(chapter)
+    var previous: MangaChapter? = null
+    var found = false
+    for (candidate in chapters) {
+        if (chapterBranch(candidate) != branch || chapterTranslator(candidate) != translator) continue
+        if (found) return ChapterNeighbors(previous, candidate)
+        if (candidate.id == chapter.id) found = true else previous = candidate
+    }
+    return if (found) ChapterNeighbors(previous, null) else ChapterNeighbors(null, null)
+}
+
 internal class MangaTitlePreferences(context: Context) {
     private val prefs = context.getSharedPreferences("fuyu_title_preferences", Context.MODE_PRIVATE)
 
