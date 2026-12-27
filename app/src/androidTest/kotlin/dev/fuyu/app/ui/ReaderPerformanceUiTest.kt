@@ -20,6 +20,7 @@ import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -29,7 +30,7 @@ import dev.fuyu.app.data.AppThemePrefs
 import dev.fuyu.app.data.THEME_AMOLED
 import dev.fuyu.app.data.THEME_LIGHT
 import dev.fuyu.app.manga.*
-import dev.fuyu.app.ui.FuyuHome
+import dev.fuyu.app.ui.FuyuTheme
 import dev.fuyu.app.uiText
 import org.json.JSONArray
 import org.json.JSONObject
@@ -228,7 +229,8 @@ class ReaderPerformanceUiTest {
                 lateinit var activity: ComponentActivity
                 scenario.onActivity {
                     activity = it
-                    it.setContent { FuyuHome(theme, vm = vm) }
+                    it.enableEdgeToEdge()
+                    it.setContent { FuyuTheme(theme) { FuyuHome(theme, vm = vm) } }
                 }
                 instrumentation.runOnMainSync { vm.openManga(manga) }
                 waitFor("details") { vm.state.value.stage == MangaStage.DETAILS }
@@ -475,13 +477,16 @@ class ReaderPerformanceUiTest {
                 // Toggle zoom back before testing scroll and pinch.
                 tap(f.x(), f.y()); SystemClock.sleep(70); tap(f.x(), f.y()); SystemClock.sleep(600)
                 val beforePinch = probeInt("tapCount")
+                val beforeZoom = probeInt("zoomCount")
                 pinch(f.x(), f.y())
                 SystemClock.sleep(600)
                 assertEquals("$mode pinch changed menu", visible, controlsVisible())
                 if (probe != null) {
                     assertEquals("$mode pinch became a tap", beforePinch, probeInt("tapCount"))
-                    assertTrue("$mode pinch did not transform", probeFloat("lastFactor") != 1f || probeInt("transformCount") > transforms)
+                    assertTrue("$mode pinch did not transform", probeInt("zoomCount") > beforeZoom)
                 }
+                // Reset the pinch zoom before testing a page scroll.
+                tap(f.x(), f.y()); SystemClock.sleep(70); tap(f.x(), f.y()); SystemClock.sleep(600)
                 val beforeScroll = probeInt("tapCount")
                 if (mode == MangaReaderMode.LTR || mode == MangaReaderMode.RTL)
                     swipe(f.x(.8f), f.y(), f.x(.2f), f.y())

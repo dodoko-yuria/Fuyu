@@ -26,7 +26,12 @@ object ReaderPerfProbe {
     @JvmField @Volatile var tapCount = 0
     @JvmField @Volatile var transformCount = 0
     @JvmField @Volatile var lastFactor = 1f
+    @JvmField @Volatile var zoomCount = 0
     fun onTap() { recognizedAt = SystemClock.uptimeMillis(); tapCount++ }
-    fun onTransform(factor: Float) { lastFactor = factor; transformCount++ }
+    fun onTransform(factor: Float) {
+        lastFactor = factor
+        transformCount++
+        if (factor != 1f) zoomCount++
+    }
 }
 """)
