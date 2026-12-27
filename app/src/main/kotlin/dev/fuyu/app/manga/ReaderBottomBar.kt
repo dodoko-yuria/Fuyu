@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import dev.fuyu.app.R
 import dev.fuyu.app.uiText
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReaderBottomBar(
     previousEnabled: Boolean, nextEnabled: Boolean, chaptersEnabled: Boolean, siteEnabled: Boolean,
@@ -28,7 +29,9 @@ internal fun ReaderBottomBar(
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         Row(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
-                .navigationBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
+                // Keep the controls fixed while Android animates its navigation bar.
+                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onPrevious, enabled = previousEnabled, modifier = Modifier.testTag("reader-previous")) {

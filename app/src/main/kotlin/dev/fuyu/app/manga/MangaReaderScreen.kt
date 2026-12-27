@@ -280,6 +280,11 @@ internal fun MangaReaderScreen(
                     actions = { IconButton(onClick = { sheet = "settings" }) {
                         Icon(Icons.Default.MoreVert, uiText(R.string.manga_reader_settings))
                     } },
+                    // System bars animate their insets. Keep the panel's position
+                    // fixed while Android independently shows the status icons.
+                    windowInsets = WindowInsets.statusBarsIgnoringVisibility
+                        .union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 )
                 // Android draws its own status icons on this background.

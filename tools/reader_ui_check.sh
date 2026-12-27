@@ -9,6 +9,8 @@ test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = x86_64
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$scale" 1
 done
+# Dismiss the emulator's one-time immersive-mode tutorial before measuring.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings get global animator_duration_scale | tee -a evidence/device.txt
 git fetch --depth=1 origin refs/tags/v0.3.3:refs/tags/v0.3.3
 if git diff --quiet v0.3.3 -- app/src/main; then
