@@ -25,6 +25,10 @@ for scale in window_animation_scale transition_animation_scale animator_duration
 done
 adb shell settings get global animator_duration_scale | tee -a evidence/device.txt
 
+if [[ "${GITHUB_REF_NAME:-}" == android-ui/full-ui-* ]]; then
+  exec bash tools/full_ui_check.sh
+fi
+
 bash ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin \
   :app:assembleDebugAndroidTest --stacktrace | tee evidence/candidate-build.log
 
