@@ -1,0 +1,37 @@
+name: Inspect Fuyu UI evidence
+on:
+  push:
+    branches: ['inspection/v0.3.3']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read anonymized evidence from the successful run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run download 52144521214 -n android-ui-evidence -D evidence
+          mkdir -p review
+          for name in legacy-checking fixed-checking details-amoled details-light pending-library; do
+            input="$(find evidence -type f -name "$name.png" -print -quit)"
+            test -n "$input"
+            ffmpeg -hide_banner -loglevel error -i "$input" -vf 'scale=480:-2' -q:v 5 -y "review/$name.jpg"
+          done
+          video="$(find evidence -type f -name navigation.mp4 -print -quit)"
+          test -n "$video"
+          ffprobe -v error -show_entries format=duration -of default=nw=1 "$video"
+          ffmpeg -hide_banner -loglevel error -i "$video" -vf 'fps=4,scale=120:-2,tile=5x4' -q:v 6 -y 'review/frames-%03d.jpg'
+          ffmpeg -hide_banner -loglevel error -i "$video" -t 45 -vf 'fps=10,scale=240:-2' -c:v libx264 -preset fast -crf 38 -an -y review/navigation.mp4
+          python3 - <<'PYTHON'
+          import base64
+          from pathlib import Path
+          for path in sorted(Path("review").iterdir()):
+              data = base64.b64encode(path.read_bytes()).decode()
+              for i in range(0, len(data), 1024):
+                  print(f"FUYU_EVIDENCE|{path.name}|{i//1024:06d}|{data[i:i+1024]}")
+          PYTHON
