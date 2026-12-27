@@ -65,6 +65,7 @@ run_test 'dev.fuyu.app.ui.ReaderPerformanceUiTest#gesturesModesAndContrastScreen
 adb pull /sdcard/Android/data/dev.fuyu.app/files/reader-evidence evidence/reader-screens
 
 bash tools/kotatsu_ui_check.sh
+bash tools/upgrade_ui_check.sh
 
 # The timing probe lives in a disposable worktree and never enters the release.
 probe=/tmp/fuyu-full-ui-reader-probe
