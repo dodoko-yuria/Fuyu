@@ -67,6 +67,14 @@ class SettingsRoutesUiTest {
         compose.setContent { FuyuTheme(theme) { FuyuSettings(theme, vm) { content -> content() } } }
     }
     private fun click(id: Int) { compose.onNodeWithText(uiText(id)).performScrollTo().performClick() }
+    private fun dialogClick(id: Int) {
+        compose.onNode(hasText(uiText(id)) and hasAnyAncestor(isDialog())).performClick()
+    }
+    private fun openGroup(status: String, entry: ShelfEntry) {
+        val tag = "download-group:$status:${entry.key}"
+        compose.onNodeWithTag("download-queue").performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).performClick()
+    }
     private fun back() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
@@ -76,17 +84,17 @@ class SettingsRoutesUiTest {
         startSettings()
         click(R.string.port_updates)
         click(R.string.port_constraints)
-        compose.onNodeWithText(uiText(R.string.update_wifi)).performClick()
-        compose.onNodeWithText(uiText(R.string.update_unmetered)).performClick()
-        compose.onNodeWithText(uiText(R.string.action_cancel)).performClick()
+        dialogClick(R.string.update_wifi)
+        dialogClick(R.string.update_unmetered)
+        dialogClick(R.string.action_cancel)
         compose.runOnIdle {
             assertTrue(vm.readerPreferences.value.updateWifi)
             assertFalse(vm.readerPreferences.value.updateUnmetered)
         }
         click(R.string.port_constraints)
-        compose.onNodeWithText(uiText(R.string.update_unmetered)).performClick()
-        compose.onNodeWithText(uiText(R.string.update_charging)).performClick()
-        compose.onNodeWithText(uiText(R.string.network_save)).performClick()
+        dialogClick(R.string.update_unmetered)
+        dialogClick(R.string.update_charging)
+        dialogClick(R.string.network_save)
         click(R.string.port_skip_completed)
         compose.runOnIdle {
             val saved = MangaReaderPreferences(context).get()
@@ -96,7 +104,7 @@ class SettingsRoutesUiTest {
         back()
         click(R.string.network_title)
         click(R.string.download_network_policy)
-        compose.onNodeWithText(uiText(R.string.network_policy_unmetered)).performClick()
+        dialogClick(R.string.network_policy_unmetered)
         back()
         click(R.string.network_title)
         compose.onNodeWithText(uiText(R.string.download_network_policy)).assertExists()
@@ -167,12 +175,11 @@ class SettingsRoutesUiTest {
         startSettings()
         click(R.string.fuyu_downloads)
         compose.onNodeWithText("Waiting chapter").assertDoesNotExist()
-        compose.onAllNodesWithText(uiText(R.string.port_chapter_count, 1), substring = true).onFirst().performClick()
-        compose.onAllNodesWithText(uiText(R.string.port_chapter_count, 1), substring = true).onFirst().performClick()
+        openGroup("active", second)
         compose.onNodeWithText(uiText(R.string.port_waiting)).assertExists()
-        compose.onAllNodesWithText(uiText(R.string.port_chapter_count, 1), substring = true).onFirst().performClick()
+        openGroup("active", second)
         compose.onNodeWithText("First chapter 1").assertDoesNotExist()
-        compose.onNodeWithText(uiText(R.string.port_chapter_count, 4), substring = true).performClick()
+        openGroup("completed", first)
         (1..4).forEach { compose.onNodeWithText("First chapter $it").assertExists() }
         compose.onNodeWithText("Second chapter").assertDoesNotExist()
         compose.onNodeWithContentDescription(uiText(R.string.port_more)).performClick()

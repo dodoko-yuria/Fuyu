@@ -3,6 +3,9 @@ package dev.fuyu.app.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -25,6 +28,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 /** Captures the real settings routes on an isolated Android emulator. */
@@ -68,6 +73,9 @@ class FullUiAuditTest {
     private val variant get() = InstrumentationRegistry.getArguments().getString("auditVariant") ?: "baseline"
     private fun capture(name: String) {
         compose.waitForIdle()
+        // Allow platform dialogs and their window transitions to finish drawing.
+        SystemClock.sleep(900)
+        automation.waitForIdle(500, 5000)
         val dir = File(context.getExternalFilesDir(null), "full-ui-evidence/" + variant).apply { mkdirs() }
         val bmp = checkNotNull(automation.takeScreenshot())
         File(dir, "$name.png").outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) }
@@ -93,6 +101,31 @@ class FullUiAuditTest {
         context.getSharedPreferences("fuyu_onboarding", Context.MODE_PRIVATE).edit().putBoolean("finished", true).commit()
         UiLanguage.init(context)
         val theme = AppThemePrefs(context).apply { setSchedule(false); setMaterialYou(false); setMode(if (variant == "en-amoled") THEME_AMOLED else THEME_LIGHT) }
+        val candidate = context.resources.getIdentifier("port_updates", "string", context.packageName) != 0
+        val sources = MangaRepository(context).sources
+        if (candidate) {
+            val cover = File(context.cacheDir, "audit-cover.png")
+            val bitmap = Bitmap.createBitmap(160, 240, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.rgb(38, 53, 89))
+            canvas.drawCircle(80f, 85f, 48f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(150, 178, 215) })
+            cover.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val entry = ShelfEntry(sources.first().name, 9182736000L, "/fixture", "https://example.invalid/fixture",
+                "A very long shared manga title for two different sources", cover.toURI().toString(), null,
+                emptySet(), false, 0)
+            val downloads = (1..4).map { number ->
+                val item = MangaDownload(entry, number.toLong(), "/chapter/$number", "First chapter $number", 1,
+                    cover.length(), 1700000000000L + number)
+                val folder = File(context.filesDir, "fuyu_downloads/${item.key}").apply { mkdirs() }
+                cover.copyTo(File(folder, "123.img"), overwrite = true)
+                File(folder, "manifest.json").writeText(JSONObject().put("download", item.json())
+                    .put("pages", JSONArray().put(JSONObject().put("id", 123).put("url", "/page"))).toString())
+                item
+            }
+            bitmap.recycle()
+            context.getSharedPreferences("fuyu_downloads", Context.MODE_PRIVATE).edit()
+                .putString("entries", JSONArray(downloads.map { it.json() }).toString()).commit()
+        }
         val repository = MangaRepository(context)
         val vm = MangaViewModel(repository)
         compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
@@ -103,11 +136,10 @@ class FullUiAuditTest {
         ends("01-hub")
         val interval = context.resources.getIdentifier("port_interval", "string", context.packageName)
         val updates = context.resources.getIdentifier("port_updates", "string", context.packageName)
-        val candidate = updates != 0
         if (candidate) {
-            val sources = repository.sources.take(2)
             fun entry(index: Int) = ShelfEntry(sources[index].name, 9182736000L + index, "/fixture",
-                "https://example.invalid/fixture", "A very long shared manga title for two different sources", null, null,
+                "https://example.invalid/fixture", "A very long shared manga title for two different sources",
+                File(context.cacheDir, "audit-cover.png").toURI().toString(), null,
                 emptySet(), false, 0)
             val first = entry(0); val second = entry(1)
             (1..4).forEach { repository.downloadHistory.finish(DownloadResult(first, it.toLong(), "First chapter $it", "completed", it.toLong())) }
@@ -135,7 +167,10 @@ class FullUiAuditTest {
             if (candidate && id == R.string.network_title) capture("05-network-mobile")
             if (candidate && id == R.string.fuyu_storage) {
                 val delete = context.resources.getIdentifier("port_delete_data", "string", context.packageName)
-                click(delete); ends("06-storage-delete"); back()
+                click(delete); ends("06-storage-delete")
+                compose.onNodeWithText("A very long shared manga title for two different sources").performScrollTo().performClick()
+                capture("06-storage-delete-expanded")
+                back()
             }
             if (candidate && id == R.string.fuyu_recommendations) {
                 val genres = context.resources.getIdentifier("port_excluded_genres", "string", context.packageName)

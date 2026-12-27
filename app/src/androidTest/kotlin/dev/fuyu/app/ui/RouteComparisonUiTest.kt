@@ -38,6 +38,7 @@ class RouteComparisonUiTest {
 
     private fun capture(name: String) {
         compose.waitForIdle()
+        SystemClock.sleep(900)
         instrumentation.uiAutomation.waitForIdle(500, 5000)
         val label = InstrumentationRegistry.getArguments().getString("comparison") ?: "after"
         val dir = File(context.getExternalFilesDir(null), "route-comparison/$label").apply { mkdirs() }

@@ -146,7 +146,7 @@ internal object CrashJournal {
             (0 until a.length()).map { sanitizeDiagnostic(a.getString(it)).take(16000) }
         }.getOrDefault(emptyList())
         val legacy = p.getString("last", null)?.let { sanitizeDiagnostic(it).take(16000) }
-        return (list + listOfNotNull(legacy)).distinct().take(5)
+        return (list + listOfNotNull(legacy?.takeUnless { it in list })).take(5)
     }
     @Synchronized fun append(context: Context, error: Throwable) {
         val report = java.text.DateFormat.getDateTimeInstance().format(java.util.Date()) + "\n" + diagnosticCause(error)

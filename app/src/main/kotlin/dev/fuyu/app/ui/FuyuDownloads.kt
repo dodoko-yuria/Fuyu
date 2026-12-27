@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,7 +91,7 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
             }
         })
     }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize().testTag("download-queue")) {
             if (rows.isEmpty()) item { Text(uiText(R.string.download_queue_empty), Modifier.padding(16.dp)) }
             sections.forEach { status ->
                 val section = rows.filter { it.status == status }
@@ -122,7 +123,8 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
                                 leadingContent = { ShelfCover(chapters.first().entry, vm,
                                     Modifier.width(58.dp).aspectRatio(2f / 3f).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))) },
                                 trailingContent = { Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null) },
-                                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                                modifier = Modifier.fillMaxWidth().testTag("download-group:$status:$entryKey")
+                                    .clickable { expanded = !expanded },
                             )
                             if (expanded) chapters.forEach { row ->
                                 ListItem(headlineContent = { Text(row.chapter.ifBlank { uiText(R.string.port_downloading) }) },
