@@ -65,10 +65,16 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
     val targetBranches = remember(target) { target?.chapters.orEmpty().map { it.branch }.distinct() }
     var sourceBranch by remember(original) { mutableStateOf(sourceBranches.firstOrNull()) }
     var targetBranch by remember(target) { mutableStateOf(targetBranches.firstOrNull()) }
-    val matches = remember(original, target, numbers, sourceBranch, targetBranch) {
+    val sourceChapters = remember(original, sourceBranch) { original.chapters.orEmpty().filter { it.branch == sourceBranch } }
+    val targetChapters = remember(target, targetBranch) { target?.chapters.orEmpty().filter { it.branch == targetBranch } }
+    val sourceTranslators = remember(sourceChapters) { translatorCounts(sourceChapters) }
+    val targetTranslators = remember(targetChapters) { translatorCounts(targetChapters) }
+    var sourceTranslator by remember(original, sourceBranch) { mutableStateOf(sourceTranslators.firstOrNull()?.first.orEmpty()) }
+    var targetTranslator by remember(target, targetBranch) { mutableStateOf(targetTranslators.firstOrNull()?.first.orEmpty()) }
+    val matches = remember(target, numbers, sourceChapters, targetChapters, sourceTranslator, targetTranslator) {
         target?.let {
-            matchChapters(original.chapters.orEmpty().filter { c -> c.branch == sourceBranch },
-                it.chapters.orEmpty().filter { c -> c.branch == targetBranch }, numbers)
+            matchChapters(sourceChapters.filter { c -> sourceTranslators.size < 2 || chapterTranslator(c) == sourceTranslator },
+                targetChapters.filter { c -> targetTranslators.size < 2 || chapterTranslator(c) == targetTranslator }, numbers)
         }.orEmpty()
     }
     val status = target?.let { vm.migrationStatus(original, it, matches) }
@@ -167,6 +173,12 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
                     if (targetBranches.size > 1) MigrationBranches(
                         uiText(R.string.migration_destination), targetBranches, targetBranch, !committing
                     ) { targetBranch = it }
+                    if (sourceTranslators.size > 1) MigrationTranslators(
+                        uiText(R.string.migration_original), sourceTranslators, sourceTranslator, !committing
+                    ) { sourceTranslator = it }
+                    if (targetTranslators.size > 1) MigrationTranslators(
+                        uiText(R.string.migration_destination), targetTranslators, targetTranslator, !committing
+                    ) { targetTranslator = it }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(uiText(R.string.migration_numbers), Modifier.weight(1f))
                         Switch(numbers, { numbers = it }, enabled = !committing)
@@ -261,6 +273,17 @@ private fun MigrationBranches(label: String, branches: List<String?>, selected: 
         branches.forEach { branch ->
             FilterChip(selected = branch == selected, onClick = { onSelect(branch) }, enabled = enabled,
                 label = { Text(branch ?: uiText(R.string.fuyu_default_branch)) })
+        }
+    }
+}
+
+@Composable
+private fun MigrationTranslators(label: String, translators: List<Pair<String, Int>>, selected: String, enabled: Boolean, onSelect: (String) -> Unit) {
+    Text(label + " · " + uiText(R.string.title_translator), style = MaterialTheme.typography.labelLarge)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        translators.forEach { (name, count) ->
+            FilterChip(selected = name == selected, onClick = { onSelect(name) }, enabled = enabled,
+                label = { Text("${name.ifBlank { uiText(R.string.title_unknown_translator) }} – $count") })
         }
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -42,7 +43,8 @@ import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, onOpenWeb: (String) -> Unit, listState: LazyListState) {
+    if (s.checkingDetails) return
     val raw = s.manga ?: return
     val overrides by vm.overrides.collectAsStateWithLifecycle()
     val manga = remember(raw, overrides) { vm.displayManga(raw, overrides) }
@@ -94,6 +96,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     BackHandler(enabled = selecting || searchOpen) {
         if (selecting) { selected = emptySet(); anchor = null } else { searchOpen = false; query = "" }
     }
+    LaunchedEffect(query, options, activeBranch, activeTranslator) { selected = emptySet(); anchor = null }
     LaunchedEffect(chapters) { selected = selected.intersect(chapters.mapTo(hashSetOf()) { it.id }) }
     Scaffold(
         snackbarHost = { FuyuSnackbarHost(snackbar) },
@@ -123,9 +126,9 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem(text = { Text(uiText(R.string.ui_171)) }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                                    enabled = !s.loading, onClick = { menu = false; vm.refreshDetails() })
-                                if (favorite) DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
-                                    onClick = { menu = false; assign = true })
+                                    enabled = !s.loading && !s.checkingDetails, onClick = { menu = false; vm.refreshDetails() })
+                                DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
+                                    enabled = favorite, onClick = { menu = false; assign = true })
                                 DropdownMenuItem(text = { Text(uiText(R.string.edit_manga)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
                                     enabled = !s.loading && s.error == null, onClick = { menu = false; vm.openEditor() })
                                 if (favorite) DropdownMenuItem(text = { Text(uiText(R.string.migration_title)) },
@@ -167,7 +170,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             }
         },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState) {
             if (s.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             s.error?.let { error -> item { MangaError(error, vm::retry, onOpenWeb) } }
             item { MangaHeader(manga, vm, expanded, { expanded = !expanded }, { cover = true }) }

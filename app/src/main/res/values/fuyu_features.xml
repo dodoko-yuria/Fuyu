@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="fuyu_network_connection">Подключение</string>
+    <string name="fuyu_network_troubleshoot">Устранение неполадок</string>
     <string name="source_settings_empty">У источника нет доступных настроек</string>
     <string name="source_setting_domain">Домен</string>
     <string name="source_setting_agent">User-Agent</string>

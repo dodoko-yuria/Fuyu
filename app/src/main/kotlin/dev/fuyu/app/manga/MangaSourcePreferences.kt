@@ -11,6 +11,11 @@ internal class MangaSourcePreferences(context: Context) {
     private val prefs = context.getSharedPreferences("fuyu_parser_preferences", Context.MODE_PRIVATE)
     private fun name(source: MangaSource, key: ConfigKey<*>) = source.name + ":" + key.key
 
+    // Used only as input to a session hash. Values are never written to the details cache.
+    fun signature(source: MangaSource): String = prefs.all.entries
+        .filter { it.key.startsWith(source.name + ":") }.sortedBy { it.key }
+        .joinToString("\u0000") { "${it.key.length}:${it.key}:${it.value}" }
+
     fun config(source: MangaSource): MangaSourceConfig = object : MangaSourceConfig {
         @Suppress("UNCHECKED_CAST")
         override fun <T> get(key: ConfigKey<T>): T {

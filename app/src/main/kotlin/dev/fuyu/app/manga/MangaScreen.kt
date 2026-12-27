@@ -3,8 +3,10 @@ package dev.fuyu.app.manga
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -24,12 +26,15 @@ import org.koitharu.kotatsu.parsers.model.MangaChapter
 @Composable
 internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: MangaViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val detailsListState = rememberSaveable(state.manga?.source?.name, state.manga?.id, saver = LazyListState.Saver) {
+        LazyListState()
+    }
     fun back() { if (!vm.back()) onBack() }
     BackHandler(enabled = state.stage != MangaStage.SOURCES) { back() }
     when (state.stage) {
         MangaStage.SOURCES -> Unit
         MangaStage.CATALOG -> dev.fuyu.app.ui.FuyuCatalog(state, vm, ::back, onOpenWeb)
-        MangaStage.DETAILS -> dev.fuyu.app.ui.FuyuMangaDetails(state, vm, ::back, onOpenWeb)
+        MangaStage.DETAILS -> dev.fuyu.app.ui.FuyuMangaDetails(state, vm, ::back, onOpenWeb, detailsListState)
         MangaStage.EDIT -> state.manga?.let { dev.fuyu.app.ui.FuyuEditManga(it, vm, ::back) }
         MangaStage.MIGRATE -> state.manga?.let { dev.fuyu.app.ui.FuyuMigrationScreen(it, vm, ::back) }
         MangaStage.READER -> {

@@ -14,7 +14,11 @@
     <string name="settings_accent">Акцентный цвет</string>
     <string name="settings_custom_color">Свой цвет (HEX)</string>
     <string name="library_categories">Категории</string>
-    <string name="category_uncategorized">Без категории</string>
+    <string name="category_uncategorized">Нет категории</string>
+    <string name="category_manage_title">Управление категориями</string>
+    <string name="category_empty">Пусто</string>
+    <string name="category_hide">Скрыть категорию</string>
+    <string name="category_show">Показать категорию</string>
     <string name="category_add">Добавить категорию</string>
     <string name="category_edit">Редактировать категорию</string>
     <string name="category_name">Название</string>
@@ -23,7 +27,7 @@
     <string name="category_delete">Удалить категорию?</string>
     <string name="category_delete_hint">Манга останется в библиотеке.</string>
     <string name="category_assign">Назначить категории</string>
-    <string name="category_count">Манга в категории: %1$d</string>
+    <string name="category_count">Манга: %1$d</string>
     <string name="category_move_up">Переместить вверх</string>
     <string name="category_move_down">Переместить вниз</string>
     <string name="category_drag_hint">Перетащите для изменения порядка</string>

@@ -46,7 +46,8 @@ internal suspend fun MangaRepository.checkLibraryUpdates(p: ReaderPreferences): 
                 val disabled = sourceConfigKeys(source).filterIsInstance<ConfigKey.DisableUpdateChecking>()
                     .any { sourcePreferences.value(source, it) == true }
                 if (disabled) return@withPermit 0
-                val details = details(manga)
+                // Scheduled checks must always ask the source for new chapters.
+                val details = details(manga, force = true)
                 val count = details.chapters.orEmpty().distinctBy { it.id }.size
                 val added = if (entry.chapterCount > 0) (count - entry.chapterCount).coerceAtLeast(0) else 0
                 if (added > 0) updates.add(entry.key, added)

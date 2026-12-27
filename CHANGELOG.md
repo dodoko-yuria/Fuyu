@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+- Correct category management, assignment dialogs and network settings to match Sakura's components.
+- Slightly reduce the launcher artwork in adaptive, legacy and themed icons.
+- Remove Quick setup from Settings while retaining first-run setup.
+- Cache complete title details for 30 minutes across restarts, refresh stale entries in the background and bypass the cache for explicit and scheduled updates.
+- Scope title snapshots to source configuration and browser session, and include them in cache clearing.
+- Zoom individual Webtoon pages and select translation groups when migrating titles.
+
 ## 0.3.0
 
 - Adapt Sakura’s root navigation, welcome screen, title actions and full-screen cover viewer.

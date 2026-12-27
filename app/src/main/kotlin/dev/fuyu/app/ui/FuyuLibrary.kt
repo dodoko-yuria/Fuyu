@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
+import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -11,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -52,6 +54,18 @@ internal fun ShelfCover(entry: ShelfEntry, vm: MangaViewModel, modifier: Modifie
 internal val ShelfEntry.unread: Int get() = (chapterCount - completedChapters.size).coerceAtLeast(0)
 internal val ShelfEntry.finished: Boolean get() = chapterCount > 0 && unread == 0
 
+@Composable
+internal fun ObserveLibraryAppearance(prefs: SharedPreferences, onChange: () -> Unit) {
+    val callback by rememberUpdatedState(onChange)
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == "columns" || key == "list") callback()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit, onSources: () -> Unit, onBookmarks: () -> Unit) {
@@ -76,6 +90,10 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var columns by remember { mutableIntStateOf(prefs.getInt("columns", 0).coerceIn(0, 6)) }
     var listMode by remember { mutableStateOf(prefs.getBoolean("list", false)) }
+    ObserveLibraryAppearance(prefs) {
+        columns = prefs.getInt("columns", 0).coerceIn(0, 6)
+        listMode = prefs.getBoolean("list", false)
+    }
     var filter by remember { mutableStateOf(LibraryFilter.entries.find { it.name == prefs.getString("filter", null) } ?: LibraryFilter.ALL) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -249,33 +267,46 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
 @Composable
 internal fun BulkCategoryDialog(keys: Set<String>, vm: MangaViewModel, onClose: () -> Unit) {
     val cats by vm.categories.collectAsStateWithLifecycle()
-    var changes by remember { mutableStateOf(emptyMap<String, Boolean>()) }
-    FuyuAlertDialog(onDismissRequest = onClose, title = { Text(uiText(R.string.category_assign)) },
+    var included by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var excluded by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var managing by rememberSaveable { mutableStateOf(false) }
+    if (managing) {
+        FuyuDialog(onDismissRequest = { managing = false }, properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            CategoryManageScreen(vm) { managing = false }
+        }
+        return
+    }
+    FuyuAlertDialog(onDismissRequest = onClose, title = { Text(uiText(R.string.fuyu_category_selected, keys.size)) },
         text = {
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                Text(uiText(R.string.fuyu_category_selected, keys.size), style = MaterialTheme.typography.bodySmall)
-                cats.categories.filterNot { it.system }.forEach { cat ->
+            LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                items(cats.categories.filterNot { it.system }, key = { it.id }) { cat ->
                     val count = keys.count { cat.id in cats.membership(it) }
-                    val state = changes[cat.id]?.let { if (it) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off }
-                        ?: when (count) {
-                            0 -> androidx.compose.ui.state.ToggleableState.Off
-                            keys.size -> androidx.compose.ui.state.ToggleableState.On
-                            else -> androidx.compose.ui.state.ToggleableState.Indeterminate
-                        }
+                    val state = when {
+                        cat.id in included -> androidx.compose.ui.state.ToggleableState.On
+                        cat.id in excluded -> androidx.compose.ui.state.ToggleableState.Off
+                        count == 0 -> androidx.compose.ui.state.ToggleableState.Off
+                        count == keys.size -> androidx.compose.ui.state.ToggleableState.On
+                        else -> androidx.compose.ui.state.ToggleableState.Indeterminate
+                    }
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable { changes = changes + (cat.id to (state != androidx.compose.ui.state.ToggleableState.On)) },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        TriStateCheckbox(state = state, onClick = null)
-                        Text(cat.name, Modifier.padding(start = 12.dp))
+                        .clickable {
+                            val enable = state != androidx.compose.ui.state.ToggleableState.On
+                            included = ArrayList(if (enable) included + cat.id else included - cat.id)
+                            excluded = ArrayList(if (enable) excluded - cat.id else excluded + cat.id)
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                        TriStateCheckbox(state = state, onClick = null, modifier = Modifier.padding(horizontal = 12.dp))
+                        Text(cat.name, Modifier.weight(1f))
                     }
                 }
-                if (changes.isNotEmpty()) TextButton(onClick = { changes = emptyMap() }) { Text(uiText(R.string.settings_reset)) }
+                item { TextButton(onClick = { managing = true }) { Text(uiText(R.string.category_manage_title)) } }
             }
         },
         confirmButton = { TextButton(onClick = {
             keys.forEach { key ->
                 var ids = cats.assignments[key].orEmpty()
-                changes.forEach { (id, checked) -> ids = if (checked) ids + id else ids - id }
+                included.forEach { ids = ids + it }
+                excluded.forEach { ids = ids - it }
                 vm.assignCategories(key, ids)
             }
             onClose()

@@ -44,8 +44,12 @@ internal fun FuyuHistory(vm: MangaViewModel, root: @Composable (content: @Compos
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("fuyu_library_view", 0) }
     val all by vm.entries.collectAsStateWithLifecycle()
-    var columns by remember { mutableIntStateOf(prefs.getInt("columns", 0)) }
+    var columns by remember { mutableIntStateOf(prefs.getInt("columns", 0).coerceIn(0, 6)) }
     var listMode by remember { mutableStateOf(prefs.getBoolean("list", false)) }
+    ObserveLibraryAppearance(prefs) {
+        columns = prefs.getInt("columns", 0).coerceIn(0, 6)
+        listMode = prefs.getBoolean("list", false)
+    }
     var menu by remember { mutableStateOf(false) }
     var appearance by remember { mutableStateOf(false) }
     var sortDialog by remember { mutableStateOf(false) }

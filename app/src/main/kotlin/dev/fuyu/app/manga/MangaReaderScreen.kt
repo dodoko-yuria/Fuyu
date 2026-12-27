@@ -427,6 +427,8 @@ private fun WebtoonReader(
     val list = rememberLazyListState(initialFirstVisibleItemIndex = initial)
     var zoom by remember(session) { mutableFloatStateOf(1f) }
     var left by remember(session) { mutableFloatStateOf(0f) }
+    var zoomedPage by remember(session) { mutableStateOf<Int?>(null) }
+    var gesturePage by remember(session) { mutableStateOf<Int?>(null) }
     LaunchedEffect(seek) { seek?.let { list.scrollToItem(it.index) } }
     LaunchedEffect(session, list) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.index } }.distinctUntilChanged().collect { indices ->
@@ -454,30 +456,43 @@ private fun WebtoonReader(
         val viewportWidth = maxWidth
         val width = with(density) { viewportWidth.toPx() }
         val height = with(density) { maxHeight.toPx() }
+        fun pageAt(center: Offset) = list.layoutInfo.visibleItemsInfo.firstOrNull {
+            center.y >= it.offset && center.y < it.offset + it.size
+        }
         fun transform(center: Offset, pan: Offset, factor: Float) {
-            val next = (zoom * factor).coerceIn(1f, 4f)
-            val actual = next / zoom
-            val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { center.y >= it.offset && center.y < it.offset + it.size }
-                ?: list.layoutInfo.visibleItemsInfo.firstOrNull()
-            if (anchor != null && anchor.size > 0) {
+            val anchor = pageAt(center) ?: return
+            val index = gesturePage ?: anchor.index.also { gesturePage = it }
+            if (anchor.index != index) return
+            if (factor == 1f && index != zoomedPage) return
+            val previous = if (index == zoomedPage) zoom else 1f
+            val previousLeft = if (index == zoomedPage) left else 0f
+            val next = (previous * factor).coerceIn(1f, 4f)
+            val actual = next / previous
+            if (anchor.size > 0 && (actual != 1f || pan.y != 0f)) {
                 val fraction = ((center.y - anchor.offset) / anchor.size).coerceIn(0f, 1f)
                 val target = (anchor.size * actual * fraction - center.y - pan.y).roundToInt()
                 list.requestScrollToItem(anchor.index, if (anchor.index == 0) target.coerceAtLeast(0) else target)
             }
-            left = (center.x - (center.x - left) * actual + pan.x).coerceIn(-width * (next - 1f), 0f)
+            left = (center.x - (center.x - previousLeft) * actual + pan.x).coerceIn(-width * (next - 1f), 0f)
             zoom = next
+            zoomedPage = index.takeIf { next > 1f }
         }
         val gesture = Modifier.fillMaxSize().readerGestures(
-            canPan = { zoom > 1f }, horizontalOnly = true, onTouch = onStop,
+            canPan = { zoom > 1f }, horizontalOnly = true, onTouch = { gesturePage = null; onStop() },
             onTransform = ::transform,
             onTap = { p -> if (width > 0 && height > 0) onTap(p.x / width, p.y / height) },
-            onDoubleTap = { p -> transform(p, Offset.Zero, if (zoom > 1f) 1f / zoom else 2f) },
+            onDoubleTap = { p ->
+                gesturePage = null
+                val index = pageAt(p)?.index
+                transform(p, Offset.Zero, if (index == zoomedPage && zoom > 1f) 1f / zoom else 2f)
+            },
         )
         Box(gesture) {
-            LazyColumn(state = list, modifier = Modifier.fillMaxHeight().wrapContentWidth(Alignment.Start, unbounded = true)
-                .width(viewportWidth * zoom).offset { IntOffset(left.roundToInt(), 0) }) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                 items(session.pages.size, key = { it }) { index ->
-                    MangaPageView(session, index, crop, continuous = true, onTap, onOpenWeb)
+                    MangaPageView(session, index, crop, continuous = true, onTap, onOpenWeb,
+                        continuousZoom = if (index == zoomedPage) zoom else 1f,
+                        continuousLeft = if (index == zoomedPage) left else 0f)
                 }
             }
         }
@@ -493,6 +508,8 @@ private fun MangaPageView(
     continuous: Boolean,
     onTap: (Float, Float) -> Unit,
     onOpenWeb: (String) -> Unit,
+    continuousZoom: Float = 1f,
+    continuousLeft: Float = 0f,
 ) {
     var cached by remember(session, index) { mutableStateOf<CachedMangaPage?>(null) }
     var error by remember(session, index) { mutableStateOf<Throwable?>(null) }
@@ -511,7 +528,7 @@ private fun MangaPageView(
         }
     }
     // A conservative placeholder keeps nearby Webtoon pages from stacking at height zero.
-    val frame = if (continuous) Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.035f, 8f))
+    val frame = if (continuous) Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.035f, 8f) / continuousZoom)
         else Modifier.fillMaxSize()
     Box(frame.background(Color.Black), contentAlignment = Alignment.Center) {
         val page = cached
@@ -560,11 +577,14 @@ private fun MangaPageView(
                             } else if (continuous) ratio = page.aspectRatio
                         },
                         onError = { failure -> error = failure.result.throwable },
-                        modifier = Modifier.fillMaxSize().then(gestures)
-                            .graphicsLayer {
-                                scaleX = zoom; scaleY = zoom
-                                translationX = offset.x; translationY = offset.y
-                            },
+                        modifier = if (continuous) {
+                            Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
+                                .width(maxWidth * continuousZoom).fillMaxHeight()
+                                .offset { IntOffset(continuousLeft.roundToInt(), 0) }
+                        } else Modifier.fillMaxSize().then(gestures).graphicsLayer {
+                            scaleX = zoom; scaleY = zoom
+                            translationX = offset.x; translationY = offset.y
+                        },
                     )
                 }
             }

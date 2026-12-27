@@ -28,6 +28,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.Buffer
 import org.koitharu.kotatsu.parsers.DirectParsersAccess
 import org.koitharu.kotatsu.parsers.MangaLoaderContext
@@ -145,6 +146,19 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
     fun invalidateParser(source: MangaSource) = synchronized(parsersByName) {
         parsersByName.remove(source.name)
         Unit
+    }
+
+    /** Bind cached details to the effective domain, configuration and current WebView session. */
+    fun sessionFingerprint(manga: org.koitharu.kotatsu.parsers.model.Manga): String {
+        val domain = parser(manga.source).domain
+        val urls = listOf("https://$domain/", manga.publicUrl, manga.url)
+            .mapNotNull { it.toHttpUrlOrNull() }.distinct()
+        val cookies = urls.map { url ->
+            cookieJar.loadForRequest(url).sortedWith(compareBy({ it.name }, { it.path }))
+                .joinToString("\u0000") { "${it.name}=${it.value}" }
+        }
+        return digest((listOf(manga.source.name, domain, sourcePreferences.signature(manga.source)) + cookies)
+            .joinToString("\u0001"))
     }
 
     override fun requestBrowserAction(parser: MangaParser, url: String): Nothing =

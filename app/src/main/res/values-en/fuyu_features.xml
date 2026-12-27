@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="fuyu_network_connection">Connection</string>
+    <string name="fuyu_network_troubleshoot">Troubleshooting</string>
     <string name="source_settings_empty">This source has no configurable options</string>
     <string name="source_setting_domain">Domain</string>
     <string name="source_setting_agent">User-Agent</string>

@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,6 +17,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
 import dev.fuyu.app.manga.*
 import dev.fuyu.app.ui.settings.SettingsRadioRow
+import dev.fuyu.app.ui.settings.SettingsIcon
+import dev.fuyu.app.ui.settings.SettingsLabel
+import dev.fuyu.app.ui.settings.SettingsOptionDialog
+import androidx.compose.ui.graphics.vector.ImageVector
 import dev.fuyu.app.uiText
 
 internal fun tapLabel(action: ReaderTap): Int = when (action) {
@@ -28,7 +34,20 @@ internal fun tapLabel(action: ReaderTap): Int = when (action) {
 
 @Composable
 internal fun ReaderSwitch(label: Int, checked: Boolean, change: (Boolean) -> Unit) {
+    val icon: ImageVector = when (label) {
+        R.string.reader_volume_keys -> Icons.Default.VolumeUp
+        R.string.reader_keep_awake -> Icons.Default.Visibility
+        R.string.reader_lock_orientation -> Icons.Default.ScreenRotation
+        R.string.reader_custom_brightness -> Icons.Default.Brightness6
+        R.string.reader_custom_zones -> Icons.Default.TouchApp
+        R.string.update_wifi, R.string.update_unmetered -> Icons.Default.Wifi
+        R.string.update_charging -> Icons.Default.BatteryChargingFull
+        R.string.update_notifications -> Icons.Default.Notifications
+        R.string.update_skip_read, R.string.update_metadata -> Icons.Default.Sync
+        else -> Icons.Default.MenuBook
+    }
     ListItem(headlineContent = { Text(uiText(label)) },
+        leadingContent = { SettingsIcon(icon) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
         modifier = Modifier.clickable { change(!checked) })
 }
@@ -37,7 +56,7 @@ internal fun ReaderSwitch(label: Int, checked: Boolean, change: (Boolean) -> Uni
 internal fun ReaderOptionsSection(vm: MangaViewModel) {
     val prefs by vm.readerPreferences.collectAsStateWithLifecycle()
     var zone by remember { mutableStateOf<Int?>(null) }
-    var brightness by remember { mutableStateOf(false) }
+    var network by remember { mutableStateOf(false) }
     ReaderSwitch(R.string.reader_volume_keys, prefs.volume) { vm.setReaderPreferences(prefs.copy(volume = it)) }
     ReaderSwitch(R.string.reader_keep_awake, prefs.awake) { vm.setReaderPreferences(prefs.copy(awake = it)) }
     ReaderSwitch(R.string.reader_lock_orientation, prefs.lockOrientation) { vm.setReaderPreferences(prefs.copy(lockOrientation = it)) }
@@ -51,11 +70,15 @@ internal fun ReaderOptionsSection(vm: MangaViewModel) {
     }
     ReaderSwitch(R.string.reader_custom_zones, prefs.customZones) { vm.setReaderPreferences(prefs.copy(customZones = it)) }
     if (prefs.customZones) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (row in 0..2) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (row in 0..2) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (col in 0..2) {
                     val i = row * 3 + col
-                    Box(Modifier.weight(1f).height(64.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                    Box(Modifier.weight(1f).aspectRatio(.92f).background(
+                        if (prefs.zones[i] == ReaderTap.MENU) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        RoundedCornerShape(10.dp))
                         .clickable { zone = i }.padding(4.dp), contentAlignment = Alignment.Center) {
                         Text(uiText(tapLabel(prefs.zones[i])), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
                     }
@@ -63,22 +86,26 @@ internal fun ReaderOptionsSection(vm: MangaViewModel) {
             }
             TextButton(onClick = { vm.setReaderPreferences(prefs.copy(zones = defaultTapZones())) }) { Text(uiText(R.string.settings_reset)) }
         }
+        }
     }
     if (zone != null) {
         val i = zone!!
-        FuyuAlertDialog(onDismissRequest = { zone = null }, title = { Text(uiText(R.string.reader_custom_zones)) }, text = {
+        SettingsOptionDialog(title = uiText(R.string.reader_custom_zones), onDismiss = { zone = null }) {
             Column {
-                ReaderTap.entries.forEach { action -> SettingsRadioRow(uiText(tapLabel(action)), prefs.zones[i] == action) {
+                ReaderTap.entries.forEach { action ->
+                    val allowed = action == ReaderTap.MENU || prefs.zones[i] != ReaderTap.MENU || prefs.zones.count { it == ReaderTap.MENU } > 1
+                    SettingsRadioRow(uiText(tapLabel(action)), prefs.zones[i] == action, enabled = allowed) {
                     val zones = prefs.zones.toMutableList().apply { set(i, action) }
                     vm.setReaderPreferences(prefs.copy(zones = zones)); zone = null
-                } }
+                    }
+                }
             }
-        }, confirmButton = { TextButton(onClick = { zone = null }) { Text(uiText(R.string.action_close)) } })
+        }
     }
-    TextButton(onClick = { brightness = !brightness }, modifier = Modifier.padding(horizontal = 16.dp)) {
-        Text(uiText(if (brightness) R.string.reader_hide_network else R.string.reader_network))
+    TextButton(onClick = { network = !network }, modifier = Modifier.padding(horizontal = 16.dp)) {
+        Text(uiText(if (network) R.string.reader_hide_network else R.string.reader_network))
     }
-    if (brightness) NetworkPolicySettings(vm)
+    if (network) NetworkPolicySettings(vm)
 }
 
 @Composable

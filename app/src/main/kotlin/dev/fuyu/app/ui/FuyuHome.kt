@@ -92,7 +92,7 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
         }
         return
     }
-    webUrl?.let { SourceBrowser(it) { webUrl = null }; return }
+    webUrl?.let { SourceBrowser(it) { vm.browserClosed { webUrl = null } }; return }
     if (state.stage != MangaStage.SOURCES) {
         MangaScreen(onBack = {}, onOpenWeb = { webUrl = it }, vm = vm)
         return
@@ -115,7 +115,7 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
             "feed" -> FuyuFeed(vm, discovery, root, updateRequest = updateRequest, onSearch = { overlay = "search" },
                 onSearchTitle = { initialSearch = it; overlay = "search" })
             "plugins" -> FuyuSources(vm, root, onGlobalSearch = { overlay = "search" })
-            else -> FuyuSettings(theme, vm, root, onShowOnboarding = { onboarding = true })
+        else -> FuyuSettings(theme, vm, root)
         }
     }
 }

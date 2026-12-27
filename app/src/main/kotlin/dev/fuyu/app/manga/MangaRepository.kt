@@ -20,6 +20,9 @@ internal class MangaRepository(context: Context) {
     private val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
     val diagnostics = MangaDiagnostics(context)
     private val host = MangaParserContext(context, diagnostics)
+    private val detailsCache = MangaDetailsCache(
+        java.io.File(context.cacheDir, "fuyu_title_details"), host.parsers::findSource,
+    )
     val sourceIcons = MangaSourceIcons(context, host)
     val downloads = MangaDownloads(context)
     val downloadHistory = MangaDownloadHistory(context)
@@ -57,11 +60,13 @@ internal class MangaRepository(context: Context) {
     fun saveSourceConfig(source: ParserMangaSource, keys: List<org.koitharu.kotatsu.parsers.config.ConfigKey<*>>, values: Map<String, Any>) {
         sourcePreferences.save(source, keys, values)
         host.invalidateParser(source)
+        detailsCache.invalidate(source.name)
         sourceIcons.invalidate(source)
     }
     fun resetSourceConfig(source: ParserMangaSource, keys: List<org.koitharu.kotatsu.parsers.config.ConfigKey<*>>) {
         sourcePreferences.reset(source, keys)
         host.invalidateParser(source)
+        detailsCache.invalidate(source.name)
         sourceIcons.invalidate(source)
     }
 
@@ -98,12 +103,39 @@ internal class MangaRepository(context: Context) {
         details(manga).tags.mapTo(hashSetOf()) { normalizedGenre(it.title) }
     }
 
-    suspend fun details(manga: Manga): Manga = withContext(Dispatchers.IO) {
-        if (connectivity?.activeNetwork == null) downloads.details(manga)?.let { return@withContext it }
-        try { host.parser(manga.source).getDetails(manga) }
-        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { downloads.details(manga) ?: throw e }
+    suspend fun detailsSnapshot(manga: Manga): DetailsSnapshot? = withContext(Dispatchers.IO) {
+        val session = host.sessionFingerprint(manga)
+        detailsCache.snapshot(manga, session)?.takeIf { host.sessionFingerprint(manga) == session }
     }
+
+    suspend fun detailsSession(manga: Manga): String = withContext(Dispatchers.IO) {
+        host.sessionFingerprint(manga)
+    }
+
+    suspend fun details(manga: Manga, force: Boolean = false): Manga = withContext(Dispatchers.IO) {
+        val session = host.sessionFingerprint(manga)
+        if (!force) {
+            detailsCache.snapshot(manga, session)?.takeIf { it.fresh(System.currentTimeMillis(), DETAILS_FRESH_MS) }?.let {
+                if (host.sessionFingerprint(manga) == session) return@withContext it.manga
+            }
+            if (connectivity?.activeNetwork == null) {
+                detailsCache.snapshot(manga, session)?.let {
+                    if (host.sessionFingerprint(manga) == session) return@withContext it.manga
+                }
+                downloads.details(manga)?.let { return@withContext it }
+            }
+        }
+        try {
+            detailsCache.fetch(manga, session, force, { host.sessionFingerprint(manga) }) {
+                host.parser(manga.source).getDetails(manga)
+            }
+        }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: SourceSessionChanged) { throw e }
+        catch (e: Exception) { if (force) throw e else downloads.details(manga) ?: throw e }
+    }
+
+    fun invalidateDetails() = detailsCache.invalidate()
 
     suspend fun pages(chapter: MangaChapter): List<MangaPage> = withContext(Dispatchers.IO) {
         downloads.pages(chapter) ?: host.parser(chapter.source).getPages(chapter).also { require(it.isNotEmpty()) { "No pages" } }
@@ -121,8 +153,10 @@ internal class MangaRepository(context: Context) {
         downloads.download(manga, chapter, pages(chapter), pageCache, progress)
     }
 
-    suspend fun cacheSize(): Long = pageCache.size() + downloads.external.cacheSize() + sourceIcons.size() + (coverLoader.diskCache?.size ?: 0L)
+    suspend fun cacheSize(): Long = pageCache.size() + downloads.external.cacheSize() + sourceIcons.size() +
+        detailsCache.size() + (coverLoader.diskCache?.size ?: 0L)
     suspend fun clearCache() = withContext(Dispatchers.IO) {
+        detailsCache.clear()
         pageCache.clear()
         downloads.external.clearCache()
         sourceIcons.clear()

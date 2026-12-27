@@ -50,8 +50,7 @@ import java.util.Date
 private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, UPDATES, RECOMMENDATIONS, NETWORK, STORAGE, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
 
 @Composable
-internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit,
-    onShowOnboarding: () -> Unit) {
+internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.HUB) }
     fun back() {
         page = when (page) {
@@ -61,13 +60,13 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Compo
     }
     BackHandler(enabled = page != SettingsPage.HUB) { back() }
     when (page) {
-        SettingsPage.HUB -> SettingsHub(root, vm, onShowOnboarding) { page = it }
+        SettingsPage.HUB -> SettingsHub(root, vm) { page = it }
         SettingsPage.LIBRARY -> CategoryManageScreen(vm) { back() }
         SettingsPage.APPEARANCE -> SettingsScaffold(uiText(R.string.settings_appearance), ::back) { AppearanceSection(theme) }
         SettingsPage.READER -> SettingsScaffold(uiText(R.string.reader_defaults), ::back) { ReaderSettings(vm) }
         SettingsPage.UPDATES -> UpdateSettingsPage(vm, ::back)
         SettingsPage.RECOMMENDATIONS -> RecommendationSettings(vm, ::back)
-        SettingsPage.NETWORK -> SettingsScaffold(uiText(R.string.network_title), ::back) { FuyuNetworkSettings() }
+        SettingsPage.NETWORK -> SettingsScaffold(uiText(R.string.network_title), ::back) { FuyuNetworkSettings(vm::invalidateDetails) }
         SettingsPage.DOWNLOADS -> FuyuDownloads(vm, ::back)
         SettingsPage.STORAGE -> SettingsScaffold(uiText(R.string.fuyu_storage), ::back) { StorageSettings(vm) }
         SettingsPage.STATS -> SettingsScaffold(uiText(R.string.fuyu_statistics), ::back) { StatisticsSettings(vm) }
@@ -82,7 +81,7 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Compo
 
 /** Adapted from Sakura's settings hub. */
 @Composable
-private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> Unit, vm: MangaViewModel, onShowOnboarding: () -> Unit, open: (SettingsPage) -> Unit) {
+private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> Unit, vm: MangaViewModel, open: (SettingsPage) -> Unit) {
     val context = LocalContext.current
     val categories by vm.categories.collectAsStateWithLifecycle()
     val categoryCount = categories.categories.count { !it.system }
@@ -91,7 +90,6 @@ private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> U
     root {
     Scaffold(topBar = { TopAppBar(title = { Text(uiText(R.string.home_settings)) }) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
-            HubItem(Icons.Default.Tune, uiText(R.string.onboarding_title), uiText(R.string.onboarding_summary), onShowOnboarding)
             SectionTitle(uiText(R.string.ui_395))
             HubItem(Icons.Default.Palette, uiText(R.string.settings_appearance), uiText(R.string.settings_appearance_summary)) { open(SettingsPage.APPEARANCE) }
             HubItem(Icons.AutoMirrored.Filled.Label, uiText(R.string.library_categories), uiText(R.string.settings_category_count, categoryCount)) { open(SettingsPage.LIBRARY) }
