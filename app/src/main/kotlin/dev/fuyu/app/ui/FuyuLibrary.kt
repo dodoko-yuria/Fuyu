@@ -74,6 +74,8 @@ internal fun ObserveLibraryAppearance(prefs: SharedPreferences, onChange: () -> 
 @Composable
 internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit, onSources: () -> Unit, onBookmarks: () -> Unit) {
     val context = LocalContext.current
+    val importArchive = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importLocalArchive) }
     val prefs = remember(context) { context.getSharedPreferences("fuyu_library_view", 0) }
     val cats by vm.categories.collectAsStateWithLifecycle()
     val allEntries by vm.entries.collectAsStateWithLifecycle()
@@ -146,6 +148,8 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
                         if (!searchOpen) Box {
                             IconButton(modifier = Modifier.testTag("library-menu"), onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.library_view)) }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(text = { Text(uiText(R.string.kt_import_archive)) }, leadingIcon = { Icon(Icons.Default.FileOpen, null) },
+                                    onClick = { menuOpen = false; importArchive.launch(arrayOf("*/*")) })
                                 DropdownMenuItem(modifier = Modifier.testTag("library-action_search"), text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) }, onClick = { menuOpen = false; searchOpen = true })
                                 DropdownMenuItem(modifier = Modifier.testTag("library-library_sort_filter"), text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) }, onClick = { menuOpen = false; viewDialog = true })
                                 DropdownMenuItem(modifier = Modifier.testTag("library-library_view"), text = { Text(uiText(R.string.library_view)) }, leadingIcon = { Icon(Icons.Default.GridView, null) }, onClick = { menuOpen = false; appearanceDialog = true })
@@ -181,6 +185,7 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
                 Text(uiText(R.string.library_empty), textAlign = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = onSources) { Text(uiText(R.string.open_sources)) }
+                TextButton(onClick = { importArchive.launch(arrayOf("*/*")) }) { Text(uiText(R.string.kt_import_archive)) }
             }
         } else Column(Modifier.padding(pad).fillMaxSize()) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

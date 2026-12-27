@@ -86,7 +86,7 @@ private fun tileBounds(page: CachedMangaPage, crop: Boolean): Rect? {
 /** Decode visible regions only in Webtoon mode. Unsupported formats fall back to Coil. */
 @Composable
 internal fun MangaTiledImage(page: CachedMangaPage, continuous: Boolean, crop: Boolean, modifier: Modifier, description: String,
-    onRatio: (Float) -> Unit, onFailure: () -> Unit) {
+    onRatio: (Float) -> Unit, onFailure: () -> Unit, colorFilter: androidx.compose.ui.graphics.ColorFilter? = null) {
     val fail by rememberUpdatedState(onFailure)
     val ratioChanged by rememberUpdatedState(onRatio)
     val bounds by produceState<Rect?>(null, page.file, crop) {
@@ -127,7 +127,7 @@ internal fun MangaTiledImage(page: CachedMangaPage, continuous: Boolean, crop: B
                         } else if (!visible) bitmap = null
                     }
                     Box(tileModifier) {
-                        bitmap?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                        bitmap?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, colorFilter = colorFilter) }
                     }
                 }
             }

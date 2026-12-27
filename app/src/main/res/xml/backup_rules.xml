@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="fuyu_shiki_vault.xml" />
+    <exclude domain="sharedpref" path="fuyu_shiki_links.xml" />
+    <exclude domain="sharedpref" path="fuyu_cookie_paths.xml" />
+    <exclude domain="sharedpref" path="fuyu_source_sessions.xml" />
+    <exclude domain="sharedpref" path="fuyu_parser_preferences.xml" />
+</full-backup-content>

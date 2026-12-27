@@ -65,6 +65,12 @@ internal class MangaPositions(context: Context) {
         check(edit.commit()) { "Could not remove reading positions" }
     }
 
+    val hasMode: Boolean get() = prefs.contains("mode")
+    var autoMode: Boolean
+        get() = prefs.getBoolean("autoMode", true)
+        set(value) { prefs.edit().putBoolean("autoMode", value).apply() }
+    fun resetMode() { prefs.edit().remove("mode").putBoolean("autoMode", true).apply() }
+
     var mode: MangaReaderMode
         get() = prefs.getString("mode", null)?.let { value -> MangaReaderMode.entries.find { it.name == value } }
             ?: MangaReaderMode.LTR

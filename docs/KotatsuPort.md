@@ -1,0 +1,67 @@
+# Перенос Kotatsu-Redo в Fuyu
+
+Исходники Kotatsu-Redo проверены на ревизии
+`7f8b37758c2c16ab7f763c10b08bb7c890e36e64`. Пути в таблице указаны
+относительно `app/src/main/kotlin/org/koitharu/kotatsu/`. Интерфейс использует
+компоненты Fuyu с компоновкой читалки Sakura, ревизия
+`871b0e463bd732b09bd932af365cfe49a1e0237a`.
+
+## Исправления интерфейса
+
+| Пункт | Было в Fuyu | Изменение | Проверка |
+| --- | --- | --- | --- |
+| A1 | Масштаб отдельного элемента Webtoon | Общий масштаб и сдвиг с привязкой к точке жеста | `KotatsuPortTest`, запись и снимки `KotatsuPortEvidenceTest` |
+| A2 | Рисунок занимал 74% адаптивного слоя | 68%, пропорциональное уменьшение legacy, обновлены все mipmap | `tools/render_icons.sh`, снимок лаунчера |
+| A3 | Постоянное поле поиска | Поиск в верхней панели, локальный фильтр и отдельное состояние прокрутки | `KotatsuPortEvidenceTest` |
+| A4 | Диалог настроек источника | Полноэкранный `SettingsScaffold` с доменом, входом и сбросом | `KotatsuPortIntegrationTest`, снимки |
+| A5 | Закрепление и отдельный выбор для поиска | Включённость, миграция старого выбора с подтверждением неоднозначностей | `selectionDomainsAndLegacyMigration` |
+| A6 | Верхняя строка читалки | Номер главы в выбранном переводе, процент, батарея и часы | `continuousZoomAndProgress`, снимки |
+| Меню ⋮ | Меню читалки | Шторка с закладкой, загрузкой, сохранением страницы, режимом и вложенными настройками | `KotatsuPortEvidenceTest` |
+
+## Функции
+
+В колонке проверки указаны соответствующие автоматические сценарии и материалы
+GitHub Actions. Проверки внешних сайтов и учётной записи требуют живых данных.
+
+| № | Существующая функция Fuyu | Исходник Kotatsu-Redo | Изменение | Проверка |
+| --- | --- | --- | --- | --- |
+| 1 | Запросы к одному домену | `core/parser/MirrorSwitcher.kt` | Новая ограниченная проверка до трёх объявленных зеркал, блокировка повторов, защита выбранного домена | `mirrorFailuresAndHealth` |
+| 2 | Домены из списка | `core/prefs/SourceSettings.kt`, `settings/sources/SourceSettingsExt.kt` | Расширение с проверкой HTTPS-хоста и историей доменов | `canonicalDomains`, `selectionDomainsAndLegacyMigration` |
+| 3 | WebView и cookies сайта | `settings/sources/SourceSettingsFragment.kt` | Изолированное по источнику хранение cookies с привязкой к домену, шифрование, выход | `sourceSessionsArePartitioned`; вход на живом сайте не проверен |
+| 4 | Настройки парсера | `settings/sources/SourceSettingsViewModel.kt` | Экран реальных ConfigKey, переключатель и сброс | `selectionDomainsAndLegacyMigration`, снимки |
+| 5 | Диагностика запросов | `sourcescore/domain/SourceProbeRecorder.kt` | Локальные результаты операций и ручная проверка источника | `mirrorFailuresAndHealth`, `selectionDomainsAndLegacyMigration` |
+| 6 | Фильтры каталога | `alternatives/domain/AlternativesSearchOptions.kt` | Расширены поиск по автору и жанрам с учётом возможностей источника | JVM-тесты фильтров, Android UI |
+| 7 | Миграция с сопоставлением | `alternatives/domain/AlternativesUseCase.kt`, `MigrateUseCase.kt` | Поиск альтернатив среди включённых источников и переход к подтверждаемой миграции | JVM-тесты миграции, Android UI |
+| 8 | Алфавитный список | `sourcescore/domain/SourceRanker.kt`, `ProbeFailureFilter.kt` | Добровольная локальная сортировка, нейтральная оценка без истории | `mirrorFailuresAndHealth` |
+| 11 | Непрерывная лента | `reader/ui/config/ReaderSettings.kt` | Интервал для страниц, Webtoon по умолчанию без зазора | Android UI, снимки |
+| 12 | Щипок и вписывание | `reader/ui/config/ReaderSettings.kt` | Начальное вписывание, предел масштаба, общий масштаб Webtoon | `continuousZoomAndProgress`, видео |
+| 13 | Ручной режим чтения | `reader/domain/DetectReaderModeUseCase.kt` | Автовыбор при открытии с ограничением времени, приоритет настройки тайтла | `continuousZoomAndProgress` |
+| 14 | Файловый кэш страниц | `reader/ui/PageSaveHelper.kt` | Сохранение исходного файла в галерею через Android API | Android UI, внешняя галерея требует ручной проверки |
+| 15 | Статистика чтения | `reader/ui/ReadingPaceTracker.kt`, `reader/domain/pace/PaceEstimator.kt` | Оценка по нескольким переходам, пауза при фоне и открытом меню | `readingPaceExcludesPausesAndBacktracking` |
+| 16 | История и позиции | Отдельный прямой аналог в проверенных файлах не найден | Новая изоляция приватного сеанса от прогресса, статистики и трекера | `privateReadingAndBackupRestore` |
+| 18 | Настройка зон и кнопок громкости | `reader/data/TapGridSettings.kt`, `reader/ui/tapgrid/TapAction.kt` | Дополнительные действия перехода по главам в существующей сетке | `ReaderBehaviorTest`, `ReaderPerformanceUiTest` |
+| 19 | Фоновые проверки обновлений и очередь | `download/ui/worker/DownloadWorker.kt`, `DownloadTask.kt` | Автозагрузка только новых глав с ограничениями сети, источников, категорий и места | Android UI; реальная фоновая сеть требует отдельной проверки |
+| 20 | Локальные тайтлы отсутствовали | `local/data/input/LocalMangaParser.kt`, `core/image/CbzFetcher.kt` | Импорт ZIP/CBZ через SAF с лимитами и естественной сортировкой | `localArchivesDownloadsAndOfflineDisabledSource`, `naturalOrderAndTrackerNumbers` |
+| 21 | Папки загрузок | `local/data/output/LocalMangaZipOutput.kt`, `DownloadIntegrity.kt` | Новый формат CBZ для новых загрузок с проверкой архива | `localArchivesDownloadsAndOfflineDisabledSource` |
+| 22 | Папки и внешнее хранилище | `local/data/output/LocalMangaDirOutput.kt`, `LocalStorageManager.kt` | Упорядоченные имена и расширения, совместимость со старым индексом, перенос через staging | `localArchivesDownloadsAndOfflineDisabledSource`, Android UI |
+| 23 | Ручной экспорт и импорт | `backups/ui/periodical/PeriodicalBackupService.kt`, `PeriodicalBackupSettingsViewModel.kt` | Периодическое резервирование в выбранную папку, проверка и ротация только собственных копий | `privateReadingAndBackupRestore` проверяет формат и восстановление; SAF и JobScheduler требуют проверки на устройстве |
+| 27 | Рекомендации без личного трекера | `scrobbling/shikimori/domain/ShikimoriScrobbler.kt`, `data/ShikimoriRepository.kt` | Добровольная привязка, статус, очередь прогресса и отзыв; собственный публичный OAuth-клиент PKCE | `naturalOrderAndTrackerNumbers`; живой вход требует регистрации Fuyu и тестового аккаунта |
+
+Для №27 зарегистрируйте публичное приложение Fuyu в Shikimori с адресом
+`fuyu://shikimori/oauth` и правом `user_rates`, затем введите его Client ID
+в настройках Fuyu. Секреты чужих приложений не используются. Возможность
+регистрации и принятие этого URI сервером необходимо подтвердить при живом входе.
+
+№9, 10, 17, 24–26, 28–33 не входят в перенос. Комментарии, общие рейтинги и
+передача оценки источников сообществу отсутствуют.
+
+## Проверка и ограничения
+
+Команда локальных проверок — `./gradlew :app:testDebugUnitTest :app:assembleDebugAndroidTest`.
+Ветка `android-ui/full-ui-*` запускает существующий Android UI workflow с
+KVM, API 36 и x86_64. Скрипт `tools/kotatsu_ui_check.sh` сохраняет снимки
+светлой и AMOLED-тем, лаунчера и запись щипка. Результаты JVM и Android
+публикуются в артефакте `android-ui-evidence`. Системные лаунчеры,
+доступность сайтов, поведение SAF на физических устройствах и OAuth требуют
+отдельной проверки. Локальные архивы копируются в хранилище приложения,
+удаление карточки не удаляет исходный файл пользователя.

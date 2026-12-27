@@ -45,7 +45,7 @@ internal class MangaSourceIcons(context: Context, private val host: MangaParserC
         File(directory, "$key.miss").delete()
     }
 
-    suspend fun load(source: ParserMangaSource): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun load(source: ParserMangaSource, allowNetwork: Boolean = true): Bitmap? = withContext(Dispatchers.IO) {
         val key = mangaKey(source.name)
         memory.get(key)?.let { return@withContext it }
         locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
@@ -63,6 +63,7 @@ internal class MangaSourceIcons(context: Context, private val host: MangaParserC
             if (missing.isFile && System.currentTimeMillis() - missing.lastModified() in 0 until MISS_AGE) {
                 return@withLock null
             }
+            if (!allowNetwork) return@withLock null
             val bitmap = slots.withPermit {
                 try { withTimeoutOrNull(25_000) { fetch(source) } }
                 catch (e: CancellationException) { throw e }

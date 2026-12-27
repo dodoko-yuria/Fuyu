@@ -21,3 +21,13 @@ Revision 5f2e793e97dfb482605c156f1f1c70706df84a2c
 GNU General Public License, version 3. See LICENSE.
 
 Launcher artwork supplied for Fuyu is preserved in branding/fuyu.svg.
+
+Additional Kotatsu-Redo adaptations
+https://github.com/Kotatsu-Redo/Kotatsu-Redo
+Revision 7f8b37758c2c16ab7f763c10b08bb7c890e36e64
+Source settings, mirror selection, local source ranking, alternatives, reader
+mode detection, reading pace, tap actions, image saving, local archives,
+download formats, periodic backups and Shikimori tracking are adapted from
+the corresponding modules listed in docs/KotatsuPort.md.
+The upstream code is distributed under GNU GPL version 3. Copyright remains
+with its respective contributors.

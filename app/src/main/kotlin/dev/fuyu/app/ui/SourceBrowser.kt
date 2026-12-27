@@ -28,21 +28,35 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.fuyu.app.R
+import dev.fuyu.app.manga.SourceBrowserScope
+import dev.fuyu.app.manga.SourceSessionStore
 import dev.fuyu.app.uiText
 
 /** Opens source pages with the WebView cookies shared with Fuyu's parsers. */
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SourceBrowser(url: String, onClose: () -> Unit) {
+internal fun SourceBrowser(url: String, scope: SourceBrowserScope? = null, onClose: () -> Unit) {
     val context = LocalContext.current
+    val cookiePaths = remember(context) { dev.fuyu.app.manga.SourceCookies(context) }
+    val sessions = remember(context) { SourceSessionStore(context) }
+    var ready by remember(url, scope) { mutableStateOf(scope == null) }
+    var preparation by remember(url, scope) { mutableIntStateOf(0) }
     var web by remember(url) { mutableStateOf<WebView?>(null) }
     var progress by remember(url) { mutableIntStateOf(0) }
     var currentUrl by remember(url) { mutableStateOf(url) }
     var canGoBack by remember(url) { mutableStateOf(false) }
     var failed by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url, scope, preparation) {
+        if (scope != null && !ready) {
+            try { cookiePaths.prepare(scope, url); ready = true; failed = false }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { failed = true }
+        }
+    }
     fun retry() {
         failed = false
+        if (!ready) { preparation++; return }
         web?.let { view -> if (view.url.isNullOrBlank()) view.loadUrl(url) else view.reload() }
     }
     fun back() {
@@ -73,7 +87,7 @@ internal fun SourceBrowser(url: String, onClose: () -> Unit) {
                     }
                 }
             }
-            AndroidView(modifier = if (failed) Modifier.size(0.dp) else Modifier.fillMaxSize(), factory = { ctx ->
+            if (ready) AndroidView(modifier = if (failed) Modifier.size(0.dp) else Modifier.fillMaxSize(), factory = { ctx ->
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
@@ -85,8 +99,14 @@ internal fun SourceBrowser(url: String, onClose: () -> Unit) {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                             request.url.scheme !in setOf("https", "http")
                         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                            url?.let(cookiePaths::visited)
                             failed = false
                             progress = 0
+                        }
+                        override fun onPageFinished(view: WebView, url: String?) {
+                            if (scope != null && url != null) {
+                                sessions.capture(scope, url, CookieManager.getInstance().getCookie(url))
+                            }
                         }
                         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                             if (request.isForMainFrame) { failed = true; progress = 100 }
@@ -112,6 +132,9 @@ internal fun SourceBrowser(url: String, onClose: () -> Unit) {
                     if (uri.scheme in setOf("https", "http") && !uri.host.isNullOrBlank()) loadUrl(url)
                 }
             }, onRelease = {
+                if (scope != null) it.url?.let { current ->
+                    sessions.capture(scope, current, CookieManager.getInstance().getCookie(current))
+                }
                 CookieManager.getInstance().flush()
                 it.stopLoading()
                 it.destroy()

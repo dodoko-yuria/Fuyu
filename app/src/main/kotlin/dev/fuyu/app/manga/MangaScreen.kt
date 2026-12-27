@@ -39,7 +39,7 @@ internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: Ma
         MangaStage.CATALOG -> dev.fuyu.app.ui.FuyuCatalog(state, vm, ::back, onOpenWeb, catalogGridState)
         MangaStage.DETAILS -> dev.fuyu.app.ui.FuyuMangaDetails(state, vm, ::back, onOpenWeb, detailsListState)
         MangaStage.EDIT -> state.manga?.let { dev.fuyu.app.ui.FuyuEditManga(it, vm, ::back) }
-        MangaStage.MIGRATE -> state.manga?.let { dev.fuyu.app.ui.FuyuMigrationScreen(it, vm, ::back) }
+        MangaStage.MIGRATE -> state.manga?.let { dev.fuyu.app.ui.FuyuMigrationScreen(it, vm, ::back, state.alternatives) }
         MangaStage.READER -> {
             if (state.session != null) MangaReaderScreen(state, vm, ::back, onOpenWeb)
             else Scaffold(topBar = {
@@ -50,7 +50,7 @@ internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: Ma
             }) { pad ->
                 Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (state.loading) CircularProgressIndicator()
-                    else state.error?.let { MangaError(it, vm::retry, onOpenWeb) }
+                    else state.error?.let { MangaError(it, vm::retry, onOpenWeb, { vm.enableSource(it) }) }
                 }
             }
         }
@@ -91,17 +91,23 @@ internal fun chapterLabel(chapter: MangaChapter): String =
         ?: uiText(R.string.manga_unnamed_chapter)
 
 @Composable
-internal fun MangaError(error: Throwable, retry: () -> Unit, onOpenWeb: (String) -> Unit) {
+internal fun MangaError(error: Throwable, retry: () -> Unit, onOpenWeb: (String) -> Unit,
+    onEnableSource: ((String) -> Unit)? = null) {
+    val disabled = generateSequence(error) { it.cause?.takeUnless { cause -> cause === it } }
+        .take(8).filterIsInstance<SourceDisabled>().firstOrNull()
     val browser = generateSequence(error) { it.cause?.takeUnless { cause -> cause === it } }
         .take(8).filterIsInstance<MangaBrowserActionRequired>().firstOrNull()
     Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            if (browser != null) uiText(R.string.manga_browser_required)
+            if (disabled != null) uiText(R.string.kt_source_disabled)
+            else if (browser != null) uiText(R.string.manga_browser_required)
             else (error.localizedMessage ?: uiText(R.string.manga_error)).take(250),
             color = MaterialTheme.colorScheme.error,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = retry) { Text(uiText(R.string.manga_retry)) }
+            if (disabled != null && onEnableSource != null) {
+                TextButton(onClick = { onEnableSource(disabled.sourceName); retry() }) { Text(uiText(R.string.kt_enable_source)) }
+            } else TextButton(onClick = retry) { Text(uiText(R.string.manga_retry)) }
             browser?.url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { url ->
                 TextButton(onClick = { onOpenWeb(url) }) { Text(uiText(R.string.manga_open_site)) }
             }

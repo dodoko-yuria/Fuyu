@@ -75,11 +75,11 @@ internal fun FuyuCatalog(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, 
                 }
                 if (s.catalog.isEmpty()) {
                     if (s.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    else if (s.error != null) Box(Modifier.align(Alignment.Center)) { MangaError(s.error, vm::retry, onOpenWeb) }
+                    else if (s.error != null) Box(Modifier.align(Alignment.Center)) { MangaError(s.error, vm::retry, onOpenWeb, { vm.enableSource(it) }) }
                     else Text(uiText(R.string.manga_empty), Modifier.align(Alignment.Center))
                 } else s.error?.let { error ->
                     Box(Modifier.align(Alignment.BottomCenter).background(MaterialTheme.colorScheme.surface)) {
-                        MangaError(error, vm::retry, onOpenWeb)
+                        MangaError(error, vm::retry, onOpenWeb, { vm.enableSource(it) })
                     }
                 }
             }

@@ -36,6 +36,9 @@ private fun intervalTitle(hours: Int) = when (hours) {
 internal fun UpdateSettingsPage(vm: MangaViewModel, onBack: () -> Unit) {
     val prefs by vm.readerPreferences.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
+    val enabledSources by vm.sourceSelection.enabled.collectAsStateWithLifecycle()
+    var autoSources by remember { mutableStateOf(false) }
+    var autoCategories by remember { mutableStateOf(false) }
     var schedule by remember { mutableStateOf(false) }
     var custom by remember { mutableStateOf(false) }
     var constraints by remember { mutableStateOf(false) }
@@ -75,6 +78,25 @@ internal fun UpdateSettingsPage(vm: MangaViewModel, onBack: () -> Unit) {
             prefs.updateNotifications) {
             vm.setReaderPreferences(prefs.copy(updateNotifications = it))
             if (it) requestNotifications()
+        }
+        SectionTitle(uiText(R.string.kt_auto_download))
+        SettingsToggle(Icons.Default.Download, uiText(R.string.kt_auto_download), uiText(R.string.kt_auto_download_hint),
+            prefs.autoDownload) { vm.setReaderPreferences(prefs.copy(autoDownload = it)) }
+        if (prefs.autoDownload) {
+            SettingsToggle(Icons.Default.Wifi, uiText(R.string.update_unmetered), null, prefs.autoUnmetered) {
+                vm.setReaderPreferences(prefs.copy(autoUnmetered = it))
+            }
+            Text(uiText(R.string.kt_min_free, prefs.autoMinFreeMb), Modifier.padding(horizontal = 16.dp))
+            Slider(prefs.autoMinFreeMb.toFloat(), { vm.setReaderPreferences(prefs.copy(autoMinFreeMb = it.toInt())) },
+                valueRange = 100f..10240f, modifier = Modifier.padding(horizontal = 16.dp))
+            ListItem(headlineContent = { Text(uiText(R.string.update_sources)) },
+                supportingContent = { Text(prefs.autoSources.mapNotNull { name -> vm.sources.find { it.name == name }?.title }
+                    .joinToString(", ").ifBlank { uiText(R.string.kt_all_enabled) }) },
+                modifier = Modifier.clickable { autoSources = true })
+            ListItem(headlineContent = { Text(uiText(R.string.update_categories)) },
+                supportingContent = { Text(categoryChoices.filter { it.first in prefs.autoCategories }
+                    .joinToString(", ") { it.second }.ifBlank { uiText(R.string.kt_all_enabled) }) },
+                modifier = Modifier.clickable { autoCategories = true })
         }
         SectionTitle(uiText(R.string.port_update_filters))
         SettingsToggle(Icons.Default.CheckCircle, uiText(R.string.port_skip_completed), uiText(R.string.port_skip_completed_hint),
@@ -122,6 +144,18 @@ internal fun UpdateSettingsPage(vm: MangaViewModel, onBack: () -> Unit) {
                 constraints = false
             }) { Text(uiText(R.string.network_save)) } },
             dismissButton = { TextButton(onClick = { constraints = false }) { Text(uiText(R.string.action_cancel)) } })
+    }
+    if (autoSources) {
+        ChoiceSetDialog(uiText(R.string.update_sources), sourceChoices.filter { it.first in enabledSources },
+            prefs.autoSources, { autoSources = false }) { selected ->
+            vm.setReaderPreferences(prefs.copy(autoSources = selected)); autoSources = false
+        }
+    }
+    if (autoCategories) {
+        ChoiceSetDialog(uiText(R.string.update_categories), categoryChoices,
+            prefs.autoCategories, { autoCategories = false }) { selected ->
+            vm.setReaderPreferences(prefs.copy(autoCategories = selected)); autoCategories = false
+        }
     }
     if (excluded.isNotEmpty()) {
         val sources = excluded == "sources"

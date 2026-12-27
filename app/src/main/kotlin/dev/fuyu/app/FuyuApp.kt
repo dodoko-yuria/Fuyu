@@ -30,6 +30,7 @@ class FuyuApp : Application() {
                 viewModel { MangaViewModel(get()) }
             })
         }
+        org.koin.core.context.GlobalContext.get().get<MangaRepository>().periodicBackup.schedule()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

@@ -41,6 +41,9 @@ internal data class MangaState(
     val pageIndex: Int = 0,
     val mode: MangaReaderMode = MangaReaderMode.LTR,
     val crop: Boolean = false,
+    val display: ReaderDisplay = ReaderDisplay(),
+    val incognito: Boolean = false,
+    val alternatives: Boolean = false,
     val loading: Boolean = false,
     val checkingDetails: Boolean = false,
     val pendingDetails: Boolean = false,
@@ -55,7 +58,17 @@ internal class MangaViewModel(
         repository::detailsSession, repository::detailsSnapshot, repository::details, repository::hasNetwork,
     ),
 ) : ViewModel() {
+    val tracker get() = repository.tracker
+    val periodicBackup get() = repository.periodicBackup
     val sources get() = repository.sources
+    val sourceSelection get() = repository.sourceSelection
+    fun enableSource(name: String, enabled: Boolean = true) = sourceSelection.setEnabled(name, enabled)
+    fun sourceDomain(source: ParserMangaSource) = repository.sourceDomain(source)
+    fun supportsAuthor(source: ParserMangaSource, withQuery: Boolean) = repository.supportsAuthor(source, withQuery)
+    fun sourceAuthUrl(source: ParserMangaSource) = repository.sourceAuthUrl(source)
+    suspend fun sourceUsername(source: ParserMangaSource) = repository.sourceUsername(source)
+    fun clearSourceSession(source: ParserMangaSource) = repository.clearSourceSession(source)
+    suspend fun probeSource(source: ParserMangaSource) = repository.probeSource(source)
     val recommendationOptions = repository.recommendationPreferences.state
     fun saveRecommendations(options: RecommendationOptions) = repository.recommendationPreferences.save(options)
     fun hideRecommendation(key: String) = repository.recommendationPreferences.hide(key)
@@ -70,6 +83,7 @@ internal class MangaViewModel(
         val previous = _readerPreferences.value
         repository.readerPreferences.save(value)
         _readerPreferences.value = value
+        if (previous.autoDownload != value.autoDownload) repository.clearAutoDownloadBaseline()
         if (previous.updateHours != value.updateHours || previous.updateWifi != value.updateWifi ||
             previous.updateUnmetered != value.updateUnmetered || previous.updateCharging != value.updateCharging)
             MangaUpdateScheduler.schedule(repository.context, value, startup = false)
@@ -90,7 +104,8 @@ internal class MangaViewModel(
         repository.saveSourceConfig(source, keys, values)
     fun resetSourceConfig(source: ParserMangaSource, keys: List<org.koitharu.kotatsu.parsers.config.ConfigKey<*>>) =
         repository.resetSourceConfig(source, keys)
-    suspend fun sourceIcon(source: ParserMangaSource) = repository.sourceIcons.load(source)
+    suspend fun sourceIcon(source: ParserMangaSource) = repository.sourceIcons.load(source,
+        repository.canLoadSourceIcons && sourceSelection.isEnabled(source))
     val overrides = repository.overrides.entries
     val entries = combine(repository.shelf.entries, overrides) { entries, values ->
         entries.map { repository.overrides.display(it, values) }
@@ -103,7 +118,14 @@ internal class MangaViewModel(
     fun saveOverride(manga: Manga, value: MangaOverride) =
         repository.overrides.save(mangaKey(manga.source.name, manga.id), value)
     fun openEditor() { _state.update { it.copy(stage = MangaStage.EDIT) } }
-    fun openMigration() { _state.update { it.copy(stage = MangaStage.MIGRATE) } }
+    fun openMigration() { _state.update { it.copy(stage = MangaStage.MIGRATE, alternatives = false) } }
+    fun openAlternatives() { _state.update { it.copy(stage = MangaStage.MIGRATE, alternatives = true) } }
+    private var alternativeReturn: Pair<Manga, Boolean>? = null
+    fun openAlternative(manga: Manga) {
+        val original = _state.value.manga ?: return
+        alternativeReturn = original to openedFromShelf
+        loadManga(manga, fromShelf = true)
+    }
     val categories = repository.categories.state
     val backup get() = repository.backup
     val diagnostics get() = repository.diagnostics
@@ -122,6 +144,9 @@ internal class MangaViewModel(
     val downloads = repository.downloads.entries
     suspend fun availableDownloadCount(items: List<MangaDownload>) = repository.downloads.availableCount(items)
     suspend fun verifyDownloads() = repository.downloads.verifyIndex()
+    private val _downloadFormat = MutableStateFlow(repository.downloads.format)
+    val downloadFormat = _downloadFormat.asStateFlow()
+    fun setDownloadFormat(value: DownloadFormat) { repository.downloads.format = value; _downloadFormat.value = value }
     fun downloadStorage() = repository.downloads.external.tree
     fun setDownloadStorage(uri: Uri?) = repository.downloads.external.setTree(uri)
     private val _movingDownloads = MutableStateFlow(false)
@@ -279,8 +304,8 @@ internal class MangaViewModel(
     suspend fun searchSource(source: ParserMangaSource, query: String) =
         repository.catalog(source, 0, query, null).manga
 
-    suspend fun searchPage(source: ParserMangaSource, query: String, offset: Int) =
-        repository.catalog(source, offset, query, null).manga
+    suspend fun searchPage(source: ParserMangaSource, query: String, offset: Int, filters: CatalogPreferences = CatalogPreferences()) =
+        repository.catalog(source, offset, query, null, filters).manga
 
     suspend fun resolveLink(url: String): Manga? = repository.resolveLink(url)
 
@@ -298,6 +323,16 @@ internal class MangaViewModel(
     }
 
     fun openExternal(manga: Manga) = loadManga(manga, fromShelf = true)
+    fun importLocalArchive(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val manga = repository.local.import(uri)
+                if (!repository.shelf.isFavorite(manga)) repository.shelf.toggleFavorite(manga)
+                _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.kt_imported))
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.kt_import_failed)) }
+        }
+    }
 
     fun removeHistory(keys: Set<String>) = repository.shelf.removeHistory(keys)
     fun clearUpdates() = repository.updates.clear()
@@ -588,6 +623,12 @@ internal class MangaViewModel(
         }
     }
 
+    fun openPrivateChapter(chapter: MangaChapter) {
+        tracker.setPrivate(true)
+        _state.update { it.copy(incognito = true) }
+        openChapter(chapter)
+    }
+
     fun openChapter(chapter: MangaChapter) {
         val manga = _state.value.manga ?: return
         if (_state.value.stage != MangaStage.READER) { preloadConsent = null; _preloadPrompt.value = false }
@@ -595,7 +636,7 @@ internal class MangaViewModel(
         val options = titlePreferences(manga)
         val mode = MangaReaderMode.entries.find { it.name == options.readerMode } ?: repository.positions.mode
         _state.update { it.copy(stage = MangaStage.READER, chapter = chapter, session = null, pageIndex = 0,
-            mode = mode, crop = options.crop ?: repository.positions.crop) }
+            mode = mode, crop = options.crop ?: repository.positions.crop, display = options.display) }
         perform {
             val pages = repository.pages(chapter)
             currentCoroutineContext().ensureActive()
@@ -610,12 +651,29 @@ internal class MangaViewModel(
                 if (policy == NetworkPolicy.ASK && repository.metered()) preloadConsent == true
                 else repository.preloadAllowed(policy)
             }
-            _state.update { it.copy(session = session, pageIndex = index) }
+            var detected: MangaReaderMode? = null
+            if (options.readerMode == "AUTO" || (options.readerMode == null && readerAutoMode())) {
+                val sizes = kotlinx.coroutines.withTimeoutOrNull(4_000) {
+                    pages.indices.take(3).mapNotNull { i ->
+                    try { session.load(i).let { it.width to it.height } }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                    }
+                }.orEmpty()
+                if (sizes.isNotEmpty()) {
+                    val ratios = sizes.map { (w, h) -> if (w > 0) (h.toDouble() / w * 1000).toInt() else 0 }
+                    detected = detectReaderMode(1000, ratios)
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            _state.update { it.copy(session = session, pageIndex = index, mode = detected ?: mode) }
         }
     }
 
     val readingStats = repository.readingStats.entries
-    fun recordReadingTime(manga: Manga, millis: Long) = repository.readingStats.record(manga, millis)
+    fun recordReadingTime(manga: Manga, millis: Long) {
+        if (!_state.value.incognito) repository.readingStats.record(manga, millis)
+    }
     suspend fun clearReadingStats() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         repository.readingStats.clear()
     }
@@ -632,9 +690,11 @@ internal class MangaViewModel(
         val state = _state.value
         val session = state.session ?: return
         if (index !in session.pages.indices) return
+        if (state.incognito) { _state.update { it.copy(pageIndex = index) }; return }
         if (index == session.pages.lastIndex) {
             val key = mangaKey(session.manga.source.name, session.manga.id)
             val entry = repository.shelf.entries.value.find { it.key == key }
+            if (session.chapter.id !in entry?.completedChapters.orEmpty()) tracker.completed(session.manga, session.chapter)
             repository.readingStats.recordCompleted(key, session.manga.title, session.chapter.id, entry?.completedChapters.orEmpty())
         }
         if (index == state.pageIndex &&
@@ -646,6 +706,7 @@ internal class MangaViewModel(
     }
 
     fun completeChapter() {
+        if (_state.value.incognito) return
         val session = _state.value.session ?: return
         val entry = repository.shelf.entries.value.find {
             it.source == session.manga.source.name && it.id == session.manga.id
@@ -653,6 +714,7 @@ internal class MangaViewModel(
         val key = mangaKey(session.manga.source.name, session.manga.id)
         repository.readingStats.recordCompleted(key, session.manga.title, session.chapter.id, entry?.completedChapters.orEmpty())
         if (session.chapter.id !in entry?.completedChapters.orEmpty()) {
+            tracker.completed(session.manga, session.chapter)
             repository.shelf.markRead(session.manga, session.chapter.id, completed = true)
         }
     }
@@ -677,6 +739,18 @@ internal class MangaViewModel(
         _state.update { it.copy(mode = mode) }
     }
 
+    fun setReaderDisplay(display: ReaderDisplay) {
+        val manga = _state.value.manga ?: return
+        saveTitlePreferences(manga, titlePreferences(manga).copy(display = display))
+        _state.update { it.copy(display = display) }
+    }
+    fun readerAutoMode() = repository.positions.autoMode && !repository.positions.hasMode
+    fun setReaderAutoMode() {
+        val manga = _state.value.manga ?: return
+        saveTitlePreferences(manga, titlePreferences(manga).copy(readerMode = "AUTO"))
+    }
+    fun setGlobalReaderAutoMode() { repository.positions.resetMode() }
+
     fun toggleCrop() {
         val state = _state.value
         val enabled = !state.crop
@@ -689,8 +763,8 @@ internal class MangaViewModel(
 
     fun resetTitleReader() {
         val manga = _state.value.manga ?: return
-        saveTitlePreferences(manga, titlePreferences(manga).copy(readerMode = null, crop = null))
-        _state.update { it.copy(mode = repository.positions.mode, crop = repository.positions.crop) }
+        saveTitlePreferences(manga, titlePreferences(manga).copy(readerMode = null, crop = null, display = ReaderDisplay()))
+        _state.update { it.copy(mode = repository.positions.mode, crop = repository.positions.crop, display = ReaderDisplay()) }
     }
 
     fun refreshDetails() { _state.value.manga?.let { loadManga(it, force = true) } }
@@ -710,6 +784,15 @@ internal class MangaViewModel(
     fun back(): Boolean {
         val s = _state.value
         if (s.pendingDetails) { cancelDetailsCheck(); return true }
+        if (s.stage == MangaStage.DETAILS) {
+            alternativeReturn?.let { (original, fromShelf) ->
+                alternativeReturn = null
+                openedFromShelf = fromShelf
+                _state.update { it.copy(manga = original, stage = MangaStage.DETAILS, alternatives = false,
+                    error = null, loading = false, refreshing = false, chapter = null, session = null) }
+                return true
+            }
+        }
         cancelRequest()
         s.session?.setVisible(emptyList())
         _preloadPrompt.value = false
@@ -719,7 +802,8 @@ internal class MangaViewModel(
             MangaStage.DETAILS -> if (openedFromShelf) MangaStage.SOURCES else MangaStage.CATALOG
             MangaStage.READER, MangaStage.EDIT, MangaStage.MIGRATE -> MangaStage.DETAILS
         }
-        _state.update { it.copy(stage = stage, session = null, chapter = null, loading = false, checkingDetails = false, pendingDetails = false, refreshing = false, error = null,
+        if (s.stage == MangaStage.READER && s.incognito) tracker.setPrivate(false)
+        _state.update { it.copy(stage = stage, alternatives = false, incognito = if (stage != MangaStage.READER) false else it.incognito, session = null, chapter = null, loading = false, checkingDetails = false, pendingDetails = false, refreshing = false, error = null,
             mode = repository.positions.mode, crop = repository.positions.crop) }
         return true
     }

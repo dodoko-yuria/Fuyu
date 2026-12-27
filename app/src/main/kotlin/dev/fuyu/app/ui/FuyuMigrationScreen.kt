@@ -34,17 +34,12 @@ import org.koitharu.kotatsu.parsers.model.Manga
 /** Search, preview and confirm a source change using Sakura's migration flow. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: () -> Unit) {
+internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: () -> Unit, alternatives: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pinned = remember(context) {
-        context.getSharedPreferences("fuyu_sources", 0).getStringSet("pinned", emptySet()).orEmpty().toSet()
-    }
-    var selected by remember {
-        mutableStateOf<Set<String>>(vm.sources.filter { it.name in pinned }.mapTo(linkedSetOf()) { it.name }.ifEmpty {
-            vm.sources.filter { sourceRank(it.locale) == 1 }.take(3).mapTo(linkedSetOf()) { it.name }
-        })
-    }
+    val enabledSources by vm.sourceSelection.enabled.collectAsStateWithLifecycle()
+    var selected by remember { mutableStateOf(if (alternatives) enabledSources - original.source.name else vm.sourceSelection.searchNames()) }
+
     var chooser by remember { mutableStateOf(false) }
     var query by remember(original.id) {
         mutableStateOf(vm.overrides.value[mangaKey(original.source.name, original.id)]?.title ?: original.title)
@@ -90,13 +85,14 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
         searchSources = selected.toSet()
         run++
     }
+    LaunchedEffect(Unit) { if (alternatives && selected.isNotEmpty() && run == 0) search() }
     LaunchedEffect(run) {
         if (run == 0) return@LaunchedEffect
         results.clear(); failures = 0; searching = true
         val semaphore = Semaphore(4)
         try {
             kotlinx.coroutines.coroutineScope {
-                vm.sources.filter { it.name in searchSources }.forEach { source ->
+                vm.sources.filter { it.name in searchSources && it.name in enabledSources }.forEach { source ->
                     launch {
                         semaphore.withPermit {
                             try { results[source.name] = vm.searchSource(source, searchQuery) }
@@ -121,7 +117,7 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(uiText(R.string.migration_title)) }, navigationIcon = {
+        TopAppBar(title = { Text(uiText(if (alternatives) R.string.kt_find_alternatives else R.string.migration_title)) }, navigationIcon = {
             IconButton(onClick = ::back, enabled = !busy && !committing) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back))
             }
@@ -164,6 +160,9 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
                 val destination = target!!
                 item {
                     MigrationHeading(destination, vm, uiText(R.string.migration_destination))
+                    if (alternatives) Button(onClick = { vm.openAlternative(destination) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(uiText(R.string.kt_open_title))
+                    }
                     TextButton(onClick = { target = null; numbers = false; error = false }, enabled = !committing) {
                         Text(uiText(R.string.migration_other))
                     }
@@ -236,7 +235,7 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
                 LazyColumn(Modifier.padding(pad).fillMaxSize()) {
                     item { OutlinedTextField(filter, { filter = it }, label = { Text(uiText(R.string.action_search)) },
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(12.dp)) }
-                    vm.sources.filter { it.title.contains(filter.trim(), true) }.groupBy { it.locale }
+                    vm.sources.filter { it.name in enabledSources && it.title.contains(filter.trim(), true) }.groupBy { it.locale }
                         .entries.sortedBy { sourceRank(it.key) }.forEach { (lang, sources) ->
                             item { SectionTitle(sourceLanguage(lang)) }
                             items(sources, key = { it.name }) { source ->

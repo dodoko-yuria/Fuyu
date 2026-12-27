@@ -44,15 +44,14 @@ internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, re
     val context = LocalContext.current
     val options by vm.recommendationOptions.collectAsStateWithLifecycle()
     val entries by vm.entries.collectAsStateWithLifecycle()
-    val pinned = remember(context) { context.getSharedPreferences("fuyu_sources", 0).getStringSet("pinned", emptySet()).orEmpty().toSet() }
+    val enabledSources by vm.sourceSelection.enabled.collectAsStateWithLifecycle()
     LaunchedEffect(reload) {
         if (reload == 0) return@LaunchedEffect
         onLoading(true)
         cache.recommendationFailures = 0
         try {
             val sources = vm.sources.filter { source ->
-                (if (options.sources.isNotEmpty()) source.name in options.sources
-                    else if (pinned.isNotEmpty()) source.name in pinned else sourceRank(source.locale) == 1) &&
+                source.name in enabledSources && (options.sources.isEmpty() || source.name in options.sources) &&
                     (options.languages.isEmpty() || source.locale in options.languages)
             }.take(8)
             val gate = Semaphore(3)
@@ -324,7 +323,7 @@ private fun SourceRecommendationDialog(vm: MangaViewModel, selected: Set<String>
                 LazyColumn {
                     item { TextButton(onClick = { draft = emptySet() }, modifier = Modifier.padding(horizontal = 16.dp)) {
                         Text(uiText(R.string.settings_reset)) } }
-                    items(vm.sources.filter { it.title.contains(query, true) }.sortedBy { it.title }, key = { it.name }) { source ->
+                    items(vm.sources.filter { vm.sourceSelection.isEnabled(it) && it.title.contains(query, true) }.sortedBy { it.title }, key = { it.name }) { source ->
                         ListItem(headlineContent = { Text(source.title) }, supportingContent = { Text(sourceLanguage(source.locale)) },
                             leadingContent = { SourceIcon(source, vm) },
                             trailingContent = { Checkbox(source.name in draft, onCheckedChange = null) },

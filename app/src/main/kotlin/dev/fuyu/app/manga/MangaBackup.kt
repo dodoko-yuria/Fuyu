@@ -100,7 +100,7 @@ internal class MangaBackup(
                             require(MangaReaderMode.entries.any { it.name == mode })
                             put(key, mode)
                         }
-                        key == "crop" -> put(key, section.getBoolean(key))
+                        key == "crop" || key == "autoMode" -> put(key, section.getBoolean(key))
                         pattern.matches(key) && key.startsWith("last:") -> put(key, section.getLong(key))
                         pattern.matches(key) -> put(key, section.getInt(key).coerceAtLeast(0))
                         else -> error("Unknown position key")

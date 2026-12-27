@@ -67,7 +67,7 @@ internal class MangaExternalStorage(context: Context) {
             val files = local.listFiles()?.filter { it.isFile } ?: throw IOException("Cannot read chapter")
             require(files.any { it.name == "manifest.json" })
             for (file in files) {
-                val target = DocumentsContract.createDocument(resolver, folder, "application/octet-stream", file.name)
+                val target = DocumentsContract.createDocument(resolver, folder, if (file.extension == "cbz") "application/zip" else "application/octet-stream", file.name)
                     ?: throw IOException("Cannot create chapter file")
                 val out = resolver.openOutputStream(target, "wt") ?: throw IOException("Cannot write chapter file")
                 out.use { output -> file.inputStream().use { it.copyTo(output) } }
@@ -83,7 +83,7 @@ internal class MangaExternalStorage(context: Context) {
 
     /** A disposable local copy is required by the image decoder. */
     @Synchronized fun materialize(folder: String, name: String): File? {
-        require(name == "manifest.json" || name.matches(Regex("-?[0-9]+\\.img")))
+        require(safeChapterFile(name))
         val target = File(cache, mangaKey(folder, name) + ".img")
         if (target.isFile && target.length() > 0) return target
         val document = child(Uri.parse(folder), name) ?: return null
@@ -101,7 +101,7 @@ internal class MangaExternalStorage(context: Context) {
 
     /** Open the original document, bypassing the disposable image cache. */
     fun open(folder: String, name: String): java.io.InputStream? {
-        require(name == "manifest.json" || name.matches(Regex("-?[0-9]+\\.img")))
+        require(safeChapterFile(name))
         val document = child(Uri.parse(folder), name) ?: return null
         return resolver.openInputStream(document)
     }
@@ -137,3 +137,6 @@ internal class MangaExternalStorage(context: Context) {
     fun clearCache() { cache.deleteRecursively() }
     fun cacheSize(): Long = cache.listFiles().orEmpty().sumOf { it.length() }
 }
+
+private fun safeChapterFile(name: String): Boolean = name == "manifest.json" || name == "chapter.cbz" ||
+    name.matches(Regex("-?[0-9]+\\.(img|jpg|png|webp|gif|avif|bmp)"))

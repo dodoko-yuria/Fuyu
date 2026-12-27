@@ -51,6 +51,13 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var initialSearch by rememberSaveable { mutableStateOf<String?>(null) }
     var webUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var webSource by rememberSaveable { mutableStateOf<String?>(null) }
+    var webDomain by rememberSaveable { mutableStateOf<String?>(null) }
+    fun openWeb(url: String, source: org.koitharu.kotatsu.parsers.model.ParserMangaSource? = null) {
+        webSource = source?.name
+        webDomain = source?.let { runCatching { vm.sourceDomain(it) }.getOrNull() }
+        webUrl = url
+    }
     var linkError by remember { mutableStateOf(false) }
     var updateRequest by rememberSaveable { mutableIntStateOf(0) }
     val holder = rememberSaveableStateHolder()
@@ -103,9 +110,15 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
         }
         return
     }
-    webUrl?.let { SourceBrowser(it) { vm.browserClosed { webUrl = null } }; return }
+    webUrl?.let { url ->
+        val scope = webSource?.let { source -> webDomain?.let { dev.fuyu.app.manga.SourceBrowserScope(source, it) } }
+        SourceBrowser(url, scope) { vm.browserClosed { webUrl = null; webSource = null; webDomain = null } }
+        return
+    }
     if (state.stage != MangaStage.SOURCES) {
-        MangaScreen(onBack = {}, onOpenWeb = { webUrl = it }, vm = vm)
+        MangaScreen(onBack = {}, onOpenWeb = {
+            openWeb(it, (state.manga?.source as? org.koitharu.kotatsu.parsers.model.ParserMangaSource) ?: state.source)
+        }, vm = vm)
         return
     }
     if (overlay != null) {
@@ -125,7 +138,8 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
             "library" -> FuyuLibrary(vm, root, onSources = { select("plugins") }, onBookmarks = { overlay = "bookmarks" })
             "feed" -> FuyuFeed(vm, discovery, root, updateRequest = updateRequest, onSearch = { overlay = "search" },
                 onSearchTitle = { initialSearch = it; overlay = "search" })
-            "plugins" -> FuyuSources(vm, root, onGlobalSearch = { overlay = "search" })
+            "plugins" -> FuyuSources(vm, root, onGlobalSearch = { overlay = "search" },
+                onOpenSourceWeb = { source, url -> openWeb(url, source) })
         else -> FuyuSettings(theme, vm, root)
         }
     }

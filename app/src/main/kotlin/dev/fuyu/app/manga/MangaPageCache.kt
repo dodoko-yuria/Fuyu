@@ -29,7 +29,8 @@ internal data class CachedMangaPage(val file: File, val width: Int, val height: 
 }
 
 /** A file cache instead of keeping decoded chapter bitmaps in the heap. */
-internal class MangaPageCache(context: Context, private val host: MangaParserContext, private val downloads: MangaDownloads) {
+internal class MangaPageCache(context: Context, private val host: MangaParserContext, private val downloads: MangaDownloads,
+    private val local: LocalMangaStore) {
     private val directory = File(context.cacheDir, "fuyu_manga_pages")
     // Stable striped locks bound memory usage and serialize visible/prefetch access to the same file.
     private val locks = Array(32) { Mutex() }
@@ -37,6 +38,10 @@ internal class MangaPageCache(context: Context, private val host: MangaParserCon
 
     suspend fun load(chapter: MangaChapter, page: MangaPage, slots: DownloadSlots): CachedMangaPage =
         withContext(Dispatchers.IO) {
+            if (chapter.source == LocalMangaSource) {
+                val file = local.page(chapter.id, page.id.toInt()) ?: throw IOException("Local page unavailable")
+                return@withContext readInfo(file) ?: throw IOException("Invalid local page")
+            }
             downloads.pageFile(chapter, page)?.let { readInfo(it) }?.let { return@withContext it }
             val name = mangaKey(chapter.source.name, chapter.id, page.id)
             val lock = locks[(name.hashCode() and Int.MAX_VALUE) % locks.size]
@@ -51,6 +56,7 @@ internal class MangaPageCache(context: Context, private val host: MangaParserCon
                     if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory) {
                         throw IOException("Could not create manga cache")
                     }
+                    if (!host.sourceAllowed(page.source)) throw SourceDisabled(page.source.name)
                     val url = host.parser(page.source).getPageUrl(page)
                     val temporary = File.createTempFile("page-", ".part", directory)
                     try {

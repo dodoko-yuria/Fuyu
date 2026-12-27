@@ -28,7 +28,7 @@ internal data class ShelfEntry(
     val progress: Float get() = if (chapterCount > 0) (completedChapters.size.toFloat() / chapterCount).coerceIn(0f, 1f) else 0f
     val key: String get() = mangaKey(source, id)
 
-    fun toManga(source: ParserMangaSource): Manga = Manga(
+    fun toManga(source: org.koitharu.kotatsu.parsers.model.MangaSource): Manga = Manga(
         id = id, title = title, altTitles = emptySet(), url = url, publicUrl = publicUrl,
         rating = -1f, contentRating = null, coverUrl = cover, tags = emptySet(), state = org.koitharu.kotatsu.parsers.model.MangaState.entries.find { it.name == publicationState },
         authors = authors, largeCoverUrl = largeCover, source = source,

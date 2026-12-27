@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
 import dev.fuyu.app.manga.MangaViewModel
+import dev.fuyu.app.manga.DownloadFormat
+import dev.fuyu.app.ui.settings.SettingsRadioRow
 import dev.fuyu.app.ui.settings.SettingsIcon
 import dev.fuyu.app.ui.settings.StorageUsageSummary
 import dev.fuyu.app.uiText
@@ -57,6 +59,8 @@ internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val moving by vm.movingDownloads.collectAsStateWithLifecycle()
+    val format by vm.downloadFormat.collectAsStateWithLifecycle()
+    var formatDialog by remember { mutableStateOf(false) }
     var tree by remember { mutableStateOf(vm.downloadStorage()) }
     var choose by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf<Uri?>(null) }
@@ -83,6 +87,17 @@ internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
         leadingContent = { SettingsIcon(Icons.Default.Folder) },
         supportingContent = { Text(folderLabel(tree) ?: if (tree == null) uiText(R.string.storage_internal) else uiText(R.string.reading_storage_unknown)) },
         modifier = Modifier.clickable(enabled = !moving && tasks.isEmpty()) { choose = true })
+    ListItem(headlineContent = { Text(uiText(R.string.kt_download_format)) },
+        supportingContent = { Text(uiText(if (format == DownloadFormat.CBZ) R.string.kt_format_cbz else R.string.kt_format_folder)) },
+        leadingContent = { SettingsIcon(Icons.Default.Inventory2) }, modifier = Modifier.clickable { formatDialog = true })
+    if (formatDialog) FuyuAlertDialog(onDismissRequest = { formatDialog = false },
+        title = { Text(uiText(R.string.kt_download_format)) },
+        text = { Column {
+            DownloadFormat.entries.forEach { option ->
+                SettingsRadioRow(uiText(if (option == DownloadFormat.CBZ) R.string.kt_format_cbz else R.string.kt_format_folder),
+                    option == format) { vm.setDownloadFormat(option); formatDialog = false }
+            }
+        } }, confirmButton = { TextButton(onClick = { formatDialog = false }) { Text(uiText(R.string.action_close)) } })
     ListItem(headlineContent = { Text(uiText(R.string.port_verify)) },
         supportingContent = { Text(uiText(R.string.port_verify_hint)) },
         leadingContent = { SettingsIcon(Icons.Default.Build) },

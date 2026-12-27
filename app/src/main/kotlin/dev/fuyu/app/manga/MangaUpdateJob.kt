@@ -47,6 +47,7 @@ internal suspend fun MangaRepository.checkLibraryUpdates(p: ReaderPreferences): 
             try {
                 val manga = restore(entry) ?: error("Source unavailable")
                 val source = manga.source as? ParserMangaSource ?: return@withPermit -1
+                if (!sourceSelection.isEnabled(source)) return@withPermit 0
                 val disabled = sourceConfigKeys(source).filterIsInstance<ConfigKey.DisableUpdateChecking>()
                     .any { sourcePreferences.value(source, it) == true }
                 if (disabled) return@withPermit 0
@@ -58,6 +59,7 @@ internal suspend fun MangaRepository.checkLibraryUpdates(p: ReaderPreferences): 
                     shelf.updateCount(entry.key, count, details.state?.name)
                     return@withPermit 0
                 }
+                downloadNewChapters(details, entry, p)
                 val added = if (entry.chapterCount > 0) (count - entry.chapterCount).coerceAtLeast(0) else 0
                 if (added > 0) updates.add(entry.key, added)
                 if (p.updateMetadata) shelf.refresh(details)

@@ -15,6 +15,7 @@ internal data class TitlePreferences(
     val translator: String? = null,
     val readerMode: String? = null,
     val crop: Boolean? = null,
+    val display: ReaderDisplay = ReaderDisplay(),
 )
 
 internal fun chapterBranch(chapter: MangaChapter) = chapter.branch?.trim().orEmpty()
@@ -68,8 +69,14 @@ internal class MangaTitlePreferences(context: Context) {
                 obj.optInt("downloaded").coerceIn(0, 2), obj.optInt("bookmarked").coerceIn(0, 2),
                 if (obj.has("branch")) obj.getString("branch") else null,
                 if (obj.has("translator")) obj.getString("translator") else null,
-                obj.optString("readerMode").takeIf { value -> MangaReaderMode.entries.any { it.name == value } },
+                obj.optString("readerMode").takeIf { value -> value == "AUTO" || MangaReaderMode.entries.any { it.name == value } },
                 if (obj.has("crop")) obj.getBoolean("crop") else null,
+                ReaderDisplay(obj.optInt("gap", 0).coerceIn(0, 48),
+                    ReaderFit.entries.find { it.name == obj.optString("fit") } ?: ReaderFit.FIT,
+                    obj.optDouble("maxZoom", 4.0).toFloat().coerceIn(1f, 6f),
+                    obj.optDouble("readerBrightness", 0.0).toFloat().coerceIn(-1f, 1f),
+                    obj.optDouble("contrast", 1.0).toFloat().coerceIn(.5f, 2f),
+                    obj.optDouble("saturation", 1.0).toFloat().coerceIn(0f, 2f)),
             )
         }.getOrDefault(TitlePreferences())
     }
@@ -81,6 +88,9 @@ internal class MangaTitlePreferences(context: Context) {
         value.translator?.let { obj.put("translator", it) }
         value.readerMode?.let { obj.put("readerMode", it) }
         value.crop?.let { obj.put("crop", it) }
+        obj.put("gap", value.display.gap).put("fit", value.display.fit.name).put("maxZoom", value.display.maxZoom)
+            .put("readerBrightness", value.display.brightness).put("contrast", value.display.contrast)
+            .put("saturation", value.display.saturation)
         prefs.edit().putString(mangaKey(source, id), obj.toString()).apply()
     }
 }

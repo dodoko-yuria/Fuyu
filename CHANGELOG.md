@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.6
+
+- Port source selection, scoped sessions, custom domains, mirror checks, discovery filters and alternatives.
+- Update the reader sheet, continuous Webtoon zoom, progress, reading pace, private reading and gestures.
+- Add local CBZ/ZIP import, CBZ downloads, automatic chapter downloads and periodic backups.
+- Add opt-in Shikimori tracking with a separately registered public OAuth client.
+- Reduce launcher artwork and add Android 16 integration and visual checks. See `docs/KotatsuPort.md`.
+
 ## 0.3.5
 
 - Rework settings, update restrictions, grouped downloads, storage and diagnostic screens against Sakura 0.32.4.

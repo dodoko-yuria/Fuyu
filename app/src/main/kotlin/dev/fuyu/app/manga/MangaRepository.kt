@@ -12,6 +12,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
@@ -19,9 +20,19 @@ import org.koitharu.kotatsu.parsers.model.MangaListFilter
 import org.koitharu.kotatsu.parsers.model.MangaPage
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Source catalog, chapter loading, page cache and manga library. */
-internal class MangaRepository(context: Context) {
+internal class MangaRepository(context: Context, private val networkEnabled: Boolean = true) {
+    private fun sourceUrl(url: String, known: Set<String>, domain: String): String {
+        val parsed = url.toHttpUrlOrNull() ?: return url
+        val target = normalizeSourceDomain(domain) ?: return url
+        if (parsed.host !in known || parsed.host == target) return url
+        return parsed.newBuilder().scheme("https").host(target).port(443).username("").password("").build().toString()
+    }
+
+    private fun knownDomains(source: ParserMangaSource, parser: org.koitharu.kotatsu.parsers.MangaParser): Set<String> =
+        (parser.configKeyDomain.presetValues.toList() + sourcePreferences.previousDomains(source)).mapNotNull(::normalizeSourceDomain).toSet()
     val context = context.applicationContext
     private val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
     val diagnostics = MangaDiagnostics(context)
@@ -30,9 +41,12 @@ internal class MangaRepository(context: Context) {
         java.io.File(context.cacheDir, "fuyu_title_details"), host.parsers::findSource,
     )
     val sourceIcons = MangaSourceIcons(context, host)
+    val autoChapters = AutoChapterDownloads(context)
+    fun clearAutoDownloadBaseline() = autoChapters.clear()
+    val local = LocalMangaStore(context)
     val downloads = MangaDownloads(context)
     val downloadHistory = MangaDownloadHistory(context)
-    val pageCache = MangaPageCache(context, host, downloads)
+    val pageCache = MangaPageCache(context, host, downloads, local)
     val coverLoader: ImageLoader by lazy {
         ImageLoader.Builder(context.applicationContext).components {
             add(OkHttpNetworkFetcherFactory(callFactory = { host.httpClient }))
@@ -53,16 +67,63 @@ internal class MangaRepository(context: Context) {
     val categories = LibraryCategories(context)
     val migration = MangaMigration(this)
     val backup = MangaBackup(context, shelf, categories, bookmarks, updates, overrides, readingStats)
+    val periodicBackup = PeriodicBackup(context, backup)
+    val tracker by lazy { ShikimoriTracker(context) }
+    val canLoadSourceIcons get() = networkEnabled
 
     val sources: List<ParserMangaSource> by lazy {
         host.parsers.sources.filter {
             !it.isBroken && it.contentType != ContentType.NOVEL && it.contentType != ContentType.BOOK
         }.sortedWith(compareBy({ it.locale }, { it.title.lowercase() }))
     }
+    val sourceSelection by lazy { MangaSourceSelection(context, sources) }
+    init { host.sourceAllowed = { source -> source !is ParserMangaSource || sourceSelection.isEnabled(source) } }
+
+    private suspend fun <T : Any> sourceOperation(source: ParserMangaSource,
+        valid: (T) -> Boolean = { true }, operation: suspend (org.koitharu.kotatsu.parsers.MangaParser) -> T): T {
+        if (!sourceSelection.isEnabled(source)) throw SourceDisabled(source.name)
+        try {
+            if (!networkEnabled) throw java.io.IOException("Offline")
+            val result = host.withMirror(source, hasNetwork(), valid, operation)
+            sourceSelection.record(source.name, if (valid(result)) SourceHealth.AVAILABLE else SourceHealth.NO_DATA)
+            return result
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            if (e !is SourceDisabled) sourceSelection.record(source.name, sourceFailure(e, hasNetwork()))
+            throw e
+        }
+    }
+
+    suspend fun probeSource(source: ParserMangaSource): SourceHealth = withContext(Dispatchers.IO) {
+        try {
+            sourceOperation(source, { it.isNotEmpty() }) { parser ->
+                parser.getList(0, parser.availableSortOrders.firstOrNull() ?: SortOrder.POPULARITY,
+                    MangaListFilter())
+            }.let { if (it.isEmpty()) SourceHealth.NO_DATA else SourceHealth.AVAILABLE }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { sourceFailure(e, hasNetwork()) }
+    }
+    fun sourceDomain(source: ParserMangaSource): String = host.parser(source).domain
+    fun supportsAuthor(source: ParserMangaSource, withQuery: Boolean): Boolean {
+        val caps = host.parser(source).filterCapabilities
+        return caps.isAuthorSearchSupported && (!withQuery || caps.isSearchWithFiltersSupported)
+    }
+    fun sourceAuthUrl(source: ParserMangaSource): String? =
+        host.parser(source).authorizationProvider?.authUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    suspend fun sourceUsername(source: ParserMangaSource): String? = withContext(Dispatchers.IO) {
+        host.parser(source).authorizationProvider?.let { if (it.isAuthorized()) it.getUsername() else null }
+    }
+    fun clearSourceSession(source: ParserMangaSource) {
+        SourceSessionStore(context).clear(source.name, sourceDomain(source))
+        host.invalidateParser(source)
+        detailsCache.invalidate(source.name)
+        sourceIcons.invalidate(source)
+    }
 
     val revision: String get() = host.parsers.revision
 
-    fun sourceConfigKeys(source: ParserMangaSource) = host.configKeys(source)
+    fun sourceConfigKeys(source: ParserMangaSource) =
+        (listOf(host.parser(source).configKeyDomain) + host.configKeys(source)).distinctBy { it.key }
     fun saveSourceConfig(source: ParserMangaSource, keys: List<org.koitharu.kotatsu.parsers.config.ConfigKey<*>>, values: Map<String, Any>) {
         sourcePreferences.save(source, keys, values)
         host.invalidateParser(source)
@@ -77,6 +138,7 @@ internal class MangaRepository(context: Context) {
     }
 
     fun restore(entry: ShelfEntry): Manga? {
+        if (entry.source == LocalMangaSource.name) return local.restore(entry)
         val source = host.parsers.findSource(entry.source) ?: return null
         return entry.toManga(source)
     }
@@ -96,10 +158,14 @@ internal class MangaRepository(context: Context) {
                 else -> orders.firstOrNull() ?: SortOrder.POPULARITY
             }
             val useFilters = query.isBlank() || parser.filterCapabilities.isSearchWithFiltersSupported
-            CatalogPage(parser.getList(offset, order, filters.filter(source, query, useFilters)), orders, order)
+            val manga = sourceOperation(source, { it.isNotEmpty() }) {
+                it.getList(offset, order, filters.filter(source, query, useFilters))
+            }
+            CatalogPage(manga, orders, order)
         }
 
     suspend fun catalogFilterOptions(source: ParserMangaSource) = withContext(Dispatchers.IO) {
+        if (!sourceSelection.isEnabled(source)) throw SourceDisabled(source.name)
         val parser = host.parser(source)
         parser.getFilterOptions() to parser.filterCapabilities
     }
@@ -110,15 +176,17 @@ internal class MangaRepository(context: Context) {
     }
 
     suspend fun detailsSnapshot(manga: Manga): DetailsSnapshot? = withContext(Dispatchers.IO) {
+        if (manga.source == LocalMangaSource) return@withContext null
         val session = host.sessionFingerprint(manga)
         detailsCache.snapshot(manga, session)?.takeIf { host.sessionFingerprint(manga) == session }
     }
 
     suspend fun detailsSession(manga: Manga): String = withContext(Dispatchers.IO) {
-        host.sessionFingerprint(manga)
+        if (manga.source == LocalMangaSource) "local:${manga.id}" else host.sessionFingerprint(manga)
     }
 
     suspend fun details(manga: Manga, force: Boolean = false): Manga = withContext(Dispatchers.IO) {
+        if (manga.source == LocalMangaSource) return@withContext manga
         val session = host.sessionFingerprint(manga)
         if (!force) {
             detailsCache.snapshot(manga, session)?.takeIf { it.fresh(System.currentTimeMillis(), DETAILS_FRESH_MS) }?.let {
@@ -133,21 +201,33 @@ internal class MangaRepository(context: Context) {
         }
         try {
             detailsCache.fetch(manga, session, force, { host.sessionFingerprint(manga) }) {
-                host.parser(manga.source).getDetails(manga)
+                val source = manga.source as? ParserMangaSource ?: error("Unknown source")
+                sourceOperation(source) { parser ->
+                    val known = knownDomains(source, parser)
+                    parser.getDetails(manga.copy(url = sourceUrl(manga.url, known, parser.domain),
+                        publicUrl = sourceUrl(manga.publicUrl, known, parser.domain)))
+                }
             }
         }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: SourceSessionChanged) { throw e }
+        catch (e: SourceSessionChanged) {
+            if (host.sessionFingerprint(manga) != session) return@withContext details(manga, force)
+            throw e
+        }
         catch (e: Exception) { if (force) throw e else downloads.details(manga, session) ?: throw e }
     }
 
     fun invalidateDetails() = detailsCache.invalidate()
 
     suspend fun pages(chapter: MangaChapter): List<MangaPage> = withContext(Dispatchers.IO) {
-        downloads.pages(chapter) ?: host.parser(chapter.source).getPages(chapter).also { require(it.isNotEmpty()) { "No pages" } }
+        if (chapter.source == LocalMangaSource) return@withContext local.pages(chapter)
+        downloads.pages(chapter) ?: sourceOperation(chapter.source as ParserMangaSource, { it.isNotEmpty() }) { parser ->
+            val known = knownDomains(chapter.source as ParserMangaSource, parser)
+            parser.getPages(chapter.copy(url = sourceUrl(chapter.url, known, parser.domain)))
+        }.also { require(it.isNotEmpty()) { "No pages" } }
     }
 
-    fun hasNetwork(): Boolean = connectivity?.activeNetwork != null
+    fun hasNetwork(): Boolean = networkEnabled && connectivity?.activeNetwork != null
     fun metered(): Boolean = connectivity?.isActiveNetworkMetered ?: true
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     suspend fun awaitUnmeteredNetwork() {
@@ -173,11 +253,16 @@ internal class MangaRepository(context: Context) {
         NetworkPolicy.NEVER -> false
     }
 
+    private val downloadLocks = Array(32) { kotlinx.coroutines.sync.Mutex() }
     suspend fun download(manga: Manga, chapter: MangaChapter, progress: (Int, Int) -> Unit) {
-        val session = detailsSession(manga)
-        val pages = pages(chapter)
-        if (detailsSession(manga) != session) throw SourceSessionChanged()
-        downloads.download(manga, chapter, pages, pageCache, session, progress)
+        val key = mangaKey(manga.source.name, manga.id, chapter.id)
+        downloadLocks[(key.hashCode() and Int.MAX_VALUE) % downloadLocks.size].withLock {
+            if (downloads.entries.value.any { it.key == key }) return@withLock
+            val session = detailsSession(manga)
+            val pages = pages(chapter)
+            if (detailsSession(manga) != session) throw SourceSessionChanged()
+            downloads.download(manga, chapter, pages, pageCache, session, progress)
+        }
     }
 
     data class CacheUsage(val pages: Long, val other: Long)

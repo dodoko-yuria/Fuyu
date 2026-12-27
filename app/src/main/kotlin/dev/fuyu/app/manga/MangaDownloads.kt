@@ -13,6 +13,8 @@ import org.koitharu.kotatsu.parsers.model.*
 import java.io.File
 import java.util.UUID
 
+internal enum class DownloadFormat { FOLDER, CBZ }
+
 internal enum class MangaDownloadMode { UNREAD, ALL, MISSING, CUSTOM }
 
 internal data class MangaDownloadTask(val key: String, val entry: ShelfEntry, val chapter: String, val done: Int, val total: Int,
@@ -20,17 +22,18 @@ internal data class MangaDownloadTask(val key: String, val entry: ShelfEntry, va
 
 internal data class MangaDownload(
     val entry: ShelfEntry, val chapterId: Long, val chapterUrl: String,
-    val chapterTitle: String, val pages: Int, val bytes: Long, val time: Long, val externalFolder: String? = null,
+    val chapterTitle: String, val pages: Int, val bytes: Long, val time: Long, val externalFolder: String? = null, val format: DownloadFormat = DownloadFormat.FOLDER,
 ) {
     val key: String get() = mangaKey(entry.source, entry.id, chapterId)
     fun json() = JSONObject().put("entry", entry.json()).put("chapterId", chapterId)
         .put("chapterUrl", chapterUrl).put("chapterTitle", chapterTitle)
-        .put("pages", pages).put("bytes", bytes).put("time", time).put("externalFolder", externalFolder)
+        .put("pages", pages).put("bytes", bytes).put("time", time).put("externalFolder", externalFolder).put("format", format.name)
     companion object {
         fun from(json: JSONObject) = MangaDownload(
             ShelfEntry.from(json.getJSONObject("entry")), json.getLong("chapterId"),
             json.getString("chapterUrl"), json.getString("chapterTitle"), json.getInt("pages"),
             json.getLong("bytes"), json.getLong("time"), if (json.isNull("externalFolder")) null else json.getString("externalFolder"),
+            DownloadFormat.entries.find { it.name == json.optString("format") } ?: DownloadFormat.FOLDER,
         )
     }
 }
@@ -38,6 +41,12 @@ internal data class MangaDownload(
 /** Completed chapters live in filesDir and survive cache clearing. Incomplete downloads are temporary. */
 internal class MangaDownloads(context: Context) {
     private val directory = File(context.filesDir, "fuyu_downloads")
+    private val archiveCache = File(context.cacheDir, "fuyu_download_archive")
+    private val formatPrefs = context.getSharedPreferences("fuyu_download_format", Context.MODE_PRIVATE)
+    var format: DownloadFormat
+        get() = if (formatPrefs.getString("format", null) == "CBZ") DownloadFormat.CBZ else DownloadFormat.FOLDER
+        set(value) { formatPrefs.edit().putString("format", value.name).apply() }
+    private val pageNames = java.util.concurrent.ConcurrentHashMap<String, Map<Long, String>>()
     val external = MangaExternalStorage(context)
     private val prefs = context.getSharedPreferences("fuyu_downloads", Context.MODE_PRIVATE)
     private fun load(): List<MangaDownload> = runCatching {
@@ -67,8 +76,38 @@ internal class MangaDownloads(context: Context) {
         if (item.externalFolder != null) external.materialize(item.externalFolder, name)
         else File(directory, "${item.key}/$name").takeIf { it.isFile }
 
-    fun pageFile(chapter: MangaChapter, page: MangaPage): File? =
-        find(chapter)?.let { file(it, "${page.id}.img") }
+    private fun pageName(p: JSONObject): String = p.optString("file").ifBlank { "${p.getLong("id")}.img" }.also {
+        require(it.matches(Regex("-?[0-9]+\\.(img|jpg|png|webp|gif|avif|bmp)")))
+    }
+    private fun names(item: MangaDownload): Map<Long, String> = pageNames.getOrPut(item.key) {
+        runCatching {
+            val pages = JSONObject(requireNotNull(file(item, "manifest.json")).readText()).getJSONArray("pages")
+            (0 until pages.length()).associate { i -> pages.getJSONObject(i).let { it.getLong("id") to pageName(it) } }
+        }.getOrDefault(emptyMap())
+    }
+    fun pageFile(chapter: MangaChapter, page: MangaPage): File? {
+        val item = find(chapter) ?: return null
+        val name = names(item)[page.id] ?: return null
+        if (item.format == DownloadFormat.FOLDER) return file(item, name)
+        val archive = file(item, "chapter.cbz") ?: return null
+        check(archiveCache.exists() || archiveCache.mkdirs())
+        val target = File(archiveCache, mangaKey(item.key, name) + ".img")
+        if (target.isFile && target.length() > 0) return target
+        val temp = File.createTempFile("page-", ".part", archiveCache)
+        return try {
+            java.util.zip.ZipFile(archive).use { zip ->
+                val entry = zip.getEntry(name) ?: return null
+                require(entry.size in 1..100L * 1024 * 1024)
+                val crc = java.util.zip.CRC32()
+                zip.getInputStream(entry).use { input -> temp.outputStream().use { out ->
+                    copyLimited(java.util.zip.CheckedInputStream(input, crc), out, 100L * 1024 * 1024) { true }
+                } }
+                require(entry.crc < 0 || entry.crc == crc.value)
+            }
+            check(temp.renameTo(target))
+            target
+        } finally { temp.delete() }
+    }
 
     fun pages(chapter: MangaChapter): List<MangaPage>? {
         val item = find(chapter) ?: return null
@@ -110,13 +149,16 @@ internal class MangaDownloads(context: Context) {
             check(staging.mkdir())
             try {
                 val slots = DownloadSlots()
+                val outputFormat = format
                 var bytes = 0L
                 val pageData = JSONArray()
                 pages.forEachIndexed { index, page ->
                     val cached = cache.load(chapter, page, slots)
-                    val target = File(staging, "${page.id}.img")
-                    if (!target.exists()) { cached.file.copyTo(target); bytes += target.length() }
-                    pageData.put(JSONObject().put("id", page.id).put("url", page.url).put("preview", page.preview))
+                    val ext = imageExtension(cached.file)
+                    val name = "%05d.%s".format(java.util.Locale.ROOT, index + 1, ext)
+                    val target = File(staging, name)
+                    cached.file.copyTo(target); bytes += target.length()
+                    pageData.put(JSONObject().put("id", page.id).put("url", page.url).put("preview", page.preview).put("file", name))
                     progress(index + 1, pages.size)
                 }
                 val chapters = JSONArray().apply {
@@ -128,10 +170,27 @@ internal class MangaDownloads(context: Context) {
                     }
                 }
                 val entry = MangaDownload(ShelfEntry.from(manga, false, 0), chapter.id, chapter.url,
-                    chapter.title?.takeIf { it.isNotBlank() } ?: chapter.numberString().orEmpty(), pages.size, bytes, System.currentTimeMillis())
+                    chapter.title?.takeIf { it.isNotBlank() } ?: chapter.numberString().orEmpty(), pages.size, bytes, System.currentTimeMillis(),
+                    format = outputFormat)
                 val manifest = JSONObject().put("download", entry.json()).put("chapters", chapters).put("pages", pageData)
                     .put("description", manga.description.orEmpty()).put("sourceSession", session)
                 File(staging, "manifest.json").writeText(manifest.toString())
+                if (outputFormat == DownloadFormat.CBZ) {
+                    val archive = File(staging, "chapter.cbz")
+                    val files = (0 until pageData.length()).map { File(staging, pageName(pageData.getJSONObject(it))) }
+                    java.util.zip.ZipOutputStream(archive.outputStream().buffered()).use { zip ->
+                        files.forEach { image ->
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            zip.putNextEntry(java.util.zip.ZipEntry(image.name))
+                            image.inputStream().use { it.copyTo(zip) }
+                            zip.closeEntry()
+                        }
+                    }
+                    java.util.zip.ZipFile(archive).use { zip ->
+                        require(files.all { zip.getEntry(it.name)?.size == it.length() })
+                    }
+                    files.forEach { check(it.delete()) }
+                }
                 val tree = external.tree
                 val folder = if (tree != null) external.copyFrom(staging, tree, key) else null
                 val dest = File(directory, key)
@@ -162,10 +221,9 @@ internal class MangaDownloads(context: Context) {
                     val manifest = requireNotNull(file(item, "manifest.json"))
                     manifest.copyTo(File(work, "manifest.json"))
                     val pages = JSONObject(manifest.readText()).getJSONArray("pages")
-                    for (i in 0 until pages.length()) {
-                        val name = "${pages.getJSONObject(i).getLong("id")}.img"
-                        requireNotNull(file(item, name)).copyTo(File(work, name), overwrite = false)
-                    }
+                    val files = if (item.format == DownloadFormat.CBZ) listOf("chapter.cbz")
+                        else (0 until pages.length()).map { pageName(pages.getJSONObject(it)) }
+                    for (name in files) requireNotNull(file(item, name)).copyTo(File(work, name), overwrite = false)
                     val targetFolder = if (tree != null) external.copyFrom(work, tree, item.key) else null
                     synchronized(this@MangaDownloads) {
                         if (targetFolder == null) {
@@ -199,11 +257,18 @@ internal class MangaDownloads(context: Context) {
                 input.use { copyLimited(it, out, 4L * 1024 * 1024) { true } }
                 val pages = JSONObject(out.toString("UTF-8")).getJSONArray("pages")
                 if (pages.length() != item.pages || pages.length() !in 1..20000) return@runCatching false
-                val names = item.externalFolder?.let(external::names)
-                (0 until pages.length()).all { i ->
-                    val name = pages.getJSONObject(i).getLong("id").toString() + ".img"
-                    if (names != null) name in names || names.any { it.startsWith(name + ".") }
-                    else File(directory, item.key + "/" + name).let { it.isFile && it.length() > 0 }
+                if (item.format == DownloadFormat.CBZ) {
+                    val archive = file(item, "chapter.cbz") ?: return@runCatching false
+                    java.util.zip.ZipFile(archive).use { zip ->
+                        (0 until pages.length()).all { zip.getEntry(pageName(pages.getJSONObject(it)))?.size?.let { size -> size > 0 } == true }
+                    }
+                } else {
+                    val names = item.externalFolder?.let(external::names)
+                    (0 until pages.length()).all { i ->
+                        val name = pageName(pages.getJSONObject(i))
+                        if (names != null) name in names || names.any { it.startsWith(name + ".") }
+                        else File(directory, item.key + "/" + name).let { it.isFile && it.length() > 0 }
+                    }
                 }
             }.getOrDefault(false)
             if (available) count++
@@ -226,8 +291,20 @@ internal class MangaDownloads(context: Context) {
             val json = JSONObject(bytes.toString("UTF-8"))
             val pages = json.getJSONArray("pages")
             if (pages.length() !in 1..20000) return null
-            for (i in 0 until pages.length()) {
-                val name = "${pages.getJSONObject(i).getLong("id")}.img"
+            val format = json.optJSONObject("download")?.optString("format")
+            if (format == DownloadFormat.CBZ.name) {
+                val expected = (0 until pages.length()).mapTo(hashSetOf()) { pageName(pages.getJSONObject(it)) }
+                val archive = open("chapter.cbz") ?: return null
+                val found = hashSetOf<String>()
+                archive.use { input -> java.util.zip.ZipInputStream(input).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        if (entry.name in expected && zip.read() >= 0) found.add(entry.name)
+                    }
+                } }
+                if (found != expected) return null
+            } else for (i in 0 until pages.length()) {
+                val name = pageName(pages.getJSONObject(i))
                 if (open(name)?.use { it.read() >= 0 } != true) return null
             }
             return json
@@ -279,5 +356,19 @@ internal class MangaDownloads(context: Context) {
             }
             save(_entries.value.filterNot { it.key == key })
         }
+    }
+}
+
+private fun imageExtension(file: File): String {
+    val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(file.path, options)
+    return when (options.outMimeType?.lowercase()) {
+        "image/jpeg" -> "jpg"
+        "image/png" -> "png"
+        "image/webp" -> "webp"
+        "image/gif" -> "gif"
+        "image/avif" -> "avif"
+        "image/bmp" -> "bmp"
+        else -> throw java.io.IOException("Unsupported image format")
     }
 }

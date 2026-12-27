@@ -17,6 +17,7 @@ internal data class IncomingAction(val id: Long, val url: String? = null, val up
 
 class MainActivity : ComponentActivity() {
     private val theme: AppThemePrefs by inject()
+    private val mangaRepository: dev.fuyu.app.manga.MangaRepository by inject()
     internal var readerKeyHandler: ((android.view.KeyEvent) -> Boolean)? = null
     private var incoming by mutableStateOf<IncomingAction?>(null)
 
@@ -29,6 +30,10 @@ class MainActivity : ComponentActivity() {
 
     private fun receive(intent: Intent?) {
         if (intent == null) return
+        if (intent.data?.scheme == "fuyu" && intent.data?.host == "shikimori") {
+            intent.data?.let(mangaRepository.tracker::callback)
+            return
+        }
         val id = System.nanoTime()
         if (intent.action == "dev.fuyu.app.OPEN_UPDATES") {
             incoming = IncomingAction(id, updates = true)
@@ -52,7 +57,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) receive(intent)
+        if (savedInstanceState == null || intent?.data?.scheme == "fuyu") receive(intent)
         enableEdgeToEdge()
         setContent {
             FuyuTheme(theme) {

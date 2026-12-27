@@ -48,7 +48,7 @@ import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.util.Date
 
-private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, UPDATES, RECOMMENDATIONS, NETWORK, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
+private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, UPDATES, RECOMMENDATIONS, NETWORK, SHIKIMORI, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
 
 @Composable
 internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit) {
@@ -69,6 +69,7 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Compo
         SettingsPage.UPDATES -> UpdateSettingsPage(vm, ::back)
         SettingsPage.RECOMMENDATIONS -> RecommendationSettings(vm, ::back)
         SettingsPage.NETWORK -> SettingsScaffold(uiText(R.string.network_title), ::back) { FuyuNetworkSettings(vm, vm::invalidateDetails) }
+        SettingsPage.SHIKIMORI -> ShikimoriSettings(vm, ::back)
         SettingsPage.DOWNLOADS -> FuyuDownloads(vm, ::back)
         SettingsPage.STORAGE -> SettingsScaffold(uiText(R.string.fuyu_storage), ::back) { StorageSettings(vm) { page = SettingsPage.DELETE_DATA } }
         SettingsPage.DELETE_DATA -> SettingsScaffold(uiText(R.string.port_delete_data), ::back) { DeleteDataSettings(vm) }
@@ -102,6 +103,7 @@ private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> U
             SectionTitle(uiText(R.string.ui_392))
             HubItem(Icons.AutoMirrored.Filled.MenuBook, uiText(R.string.reader_defaults), uiText(R.string.port_reader_hint)) { open(SettingsPage.READER) }
             HubItem(Icons.Default.Update, uiText(R.string.port_updates), uiText(R.string.port_updates_hint)) { open(SettingsPage.UPDATES) }
+            HubItem(Icons.Default.Link, "Shikimori", uiText(R.string.kt_tracker)) { open(SettingsPage.SHIKIMORI) }
             HubItem(Icons.Default.Recommend, uiText(R.string.fuyu_recommendations), uiText(R.string.port_recommend_hint)) { open(SettingsPage.RECOMMENDATIONS) }
             Spacer(Modifier.height(8.dp))
             SectionTitle(uiText(R.string.ui_398))
@@ -141,8 +143,11 @@ private fun ReaderSettings(vm: MangaViewModel) {
     SwitchRow(Icons.Default.Crop, uiText(R.string.manga_trim), null, reader.crop, true) { vm.toggleCrop() }
     ReaderOptionsSection(vm)
     if (modes) dev.fuyu.app.ui.settings.SettingsRadioDialog(uiText(R.string.fuyu_reader_mode),
-        MangaReaderMode.entries.map(::modeLabel), MangaReaderMode.entries.indexOf(reader.mode),
-        onDismiss = { modes = false }, onSelect = { vm.setMode(MangaReaderMode.entries[it]) })
+        listOf(uiText(R.string.kt_auto_mode)) + MangaReaderMode.entries.map(::modeLabel),
+        if (vm.readerAutoMode()) 0 else MangaReaderMode.entries.indexOf(reader.mode) + 1,
+        onDismiss = { modes = false }, onSelect = {
+            if (it == 0) vm.setGlobalReaderAutoMode() else vm.setMode(MangaReaderMode.entries[it - 1])
+        })
 }
 
 @Composable
@@ -211,6 +216,7 @@ private fun BackupSettings(vm: MangaViewModel) {
         modifier = Modifier.clickable(enabled = !working) { selection = BackupGroup.entries.toSet(); exporting = true })
     ListItem(headlineContent = { Text(uiText(R.string.fuyu_backup_import)) }, leadingContent = { SettingsIcon(Icons.Default.FileDownload) },
         modifier = Modifier.clickable(enabled = !working && !checking) { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) })
+    PeriodicBackupSection(vm)
     if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
     SnackbarHost(snackbar)
     val data = prepared

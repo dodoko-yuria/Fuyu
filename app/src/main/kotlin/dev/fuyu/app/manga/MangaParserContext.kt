@@ -14,7 +14,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.fuyu.app.network.SourceNetwork
-import dev.fuyu.app.network.WebViewCookieJar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -53,8 +52,11 @@ internal const val MANGA_SOURCE_HEADER = "X-Fuyu-Manga-Source"
 internal class MangaBrowserActionRequired(val url: String) : IOException("Browser action required")
 
 /** One parser context for catalog, cover and page requests. No downloaded dex/plugin execution. */
-internal class MangaParserContext(context: Context, private val diagnostics: MangaDiagnostics) : MangaLoaderContext() {
+internal class MangaParserContext(context: Context, private val diagnostics: MangaDiagnostics,
+    private val isolatedDomain: Pair<String, String>? = null,
+    private val boundSource: ParserMangaSource? = null) : MangaLoaderContext() {
     val sourcePreferences = MangaSourcePreferences(context)
+    @Volatile var sourceAllowed: (MangaSource) -> Boolean = { true }
     private val app = context.applicationContext
     private val parsersByName = mutableMapOf<String, MangaParser>()
     private val webMutex = Mutex()
@@ -62,7 +64,9 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
     @OptIn(DirectParsersAccess::class)
     override val parsers: ParsersBundle = ParsersBundleImpl
 
-    override val cookieJar: CookieJar = WebViewCookieJar()
+    private val sessions = SourceSessionStore(app)
+    override val cookieJar: CookieJar = if (isolatedDomain == null && boundSource != null)
+        sessions.jar(boundSource.name) else CookieJar.NO_COOKIES
 
     private val userAgent: String by lazy {
         runCatching { WebSettings.getDefaultUserAgent(app) }.getOrNull()
@@ -75,11 +79,32 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
 
     private fun createClient(): OkHttpClient = network.client(
         OkHttpClient.Builder()
-            .cookieJar(cookieJar)
+            .cookieJar(CookieJar.NO_COOKIES)
             .connectTimeout(25, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .callTimeout(90, TimeUnit.SECONDS)
             .addInterceptor { chain -> dispatchSourceRequest(chain) }
+            .apply {
+                addNetworkInterceptor { chain ->
+                    val request = chain.request()
+                    val source = request.tag(MangaSource::class.java) as? ParserMangaSource
+                    if (source != null && !sourceAllowed(source)) throw SourceDisabled(source.name)
+                    val domain = source?.let { runCatching { IDN.toASCII(parser(it).domain).lowercase() }.getOrNull() }
+                    val sameSite = domain != null && (request.url.host == domain || request.url.host.endsWith(".$domain"))
+                    if (isolatedDomain != null || (source != null && !sameSite)) {
+                        chain.proceed(request.newBuilder().removeHeader("Authorization")
+                            .removeHeader("Cookie").removeHeader("Proxy-Authorization").build())
+                    } else if (source != null) {
+                        val cookies = sessions.load(source.name, request.url)
+                        val scoped = if (cookies.isEmpty()) request else request.newBuilder()
+                            .header("Cookie", cookies.joinToString("; ") { "${it.name}=${it.value}" }).build()
+                        chain.proceed(scoped).also { response ->
+                            runCatching { sessions.save(source.name, request.url, okhttp3.Cookie.parseAll(request.url, response.headers)) }
+                            if (response.code == 401 && domain != null) runCatching { sessions.clear(source.name, domain) }
+                        }
+                    } else chain.proceed(request)
+                }
+            }
     )
 
     override val httpClient: OkHttpClient
@@ -95,7 +120,14 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
     fun parser(source: MangaSource): MangaParser = synchronized(parsersByName) {
         parsersByName.getOrPut(source.name) {
             val actual = requireNotNull(parsers.findSource(source.name)) { "Unknown manga source: ${source.name}" }
-            newParserInstance(actual)
+            if (boundSource != null) {
+                require(boundSource.name == actual.name)
+                newParserInstance(actual)
+            } else {
+                MangaParserContext(app, diagnostics, isolatedDomain, actual).apply {
+                    sourceAllowed = { this@MangaParserContext.sourceAllowed(it) }
+                }.parser(actual)
+            }
         }
     }
 
@@ -105,6 +137,7 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
         val request = chain.request()
         val source = request.tag(MangaSource::class.java)
             ?: request.header(MANGA_SOURCE_HEADER)?.let(parsers::findSource)
+        if (source != null && !sourceAllowed(source)) throw SourceDisabled(source.name)
         val parser = (source as? ParserMangaSource)?.let(::parser)
         val headers = request.headers.newBuilder().removeAll(MANGA_SOURCE_HEADER)
         parser?.getRequestHeaders()?.let { extra ->
@@ -137,7 +170,50 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
 
     override fun getDefaultUserAgent(): String = userAgent
 
-    override fun getConfig(source: MangaSource): MangaSourceConfig = sourcePreferences.config(source)
+    override fun getConfig(source: MangaSource): MangaSourceConfig {
+        val base = sourcePreferences.config(source)
+        val mirror = isolatedDomain?.takeIf { it.first == source.name } ?: return base
+        return object : MangaSourceConfig {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T> get(key: ConfigKey<T>): T =
+                if (key is ConfigKey.Domain) mirror.second as T else base.get(key)
+        }
+    }
+
+    private val mirrorLocks = Array(32) { Mutex() }
+
+    /** Test at most three declared mirrors with an isolated, credential-free parser. */
+    suspend fun <T : Any> withMirror(source: ParserMangaSource, online: Boolean,
+        valid: (T) -> Boolean = { true }, operation: suspend (MangaParser) -> T): T {
+        val current = parser(source)
+        try { return operation(current) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (original: Exception) {
+            val enabled = app.getSharedPreferences("fuyu_sources", 0).getBoolean("autoMirrors", true)
+            if (!online || !enabled || !canTryMirror(original) ||
+                sourcePreferences.hasExplicitDomain(source, current.configKeyDomain)) throw original
+            val url = ("https://" + current.domain + "/").toHttpUrlOrNull()
+            if (url == null || sessions.load(source.name, url).isNotEmpty()) throw original
+            return mirrorLocks[(source.name.hashCode() and Int.MAX_VALUE) % mirrorLocks.size].withLock {
+                val latest = parser(source)
+                if (latest.domain != current.domain) return@withLock operation(latest)
+                val candidates = current.configKeyDomain.presetValues.mapNotNull(::normalizeSourceDomain)
+                    .distinct().filter { it != current.domain }.take(3)
+                for (domain in candidates) {
+                    try {
+                        val isolated = MangaParserContext(app, diagnostics, source.name to domain)
+                        val result = operation(isolated.parser(source))
+                        if (!valid(result)) continue
+                        sourcePreferences.setAutomaticDomain(source, domain)
+                        invalidateParser(source)
+                        return@withLock result
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { /* Try only the next declared mirror. */ }
+                }
+                throw original
+            }
+        }
+    }
 
     fun configKeys(source: MangaSource): List<ConfigKey<*>> = synchronized(parsersByName) {
         val keys = mutableListOf<ConfigKey<*>>()
@@ -156,7 +232,7 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
         val urls = listOf("https://$domain/", manga.publicUrl, manga.url)
             .mapNotNull { it.toHttpUrlOrNull() }.distinct()
         val cookies = urls.map { url ->
-            cookieJar.loadForRequest(url).sortedWith(compareBy({ it.name }, { it.path }))
+            sessions.load(manga.source.name, url).sortedWith(compareBy({ it.name }, { it.path }))
                 .joinToString("\u0000") { "${it.name}=${it.value}" }
         }
         return digest((listOf(manga.source.name, domain, sourcePreferences.signature(manga.source)) + cookies)
@@ -172,6 +248,7 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
     @SuppressLint("SetJavaScriptEnabled")
     override suspend fun evaluateJs(baseUrl: String, script: String, timeout: Long): String? =
         webMutex.withLock {
+            if (isolatedDomain != null) throw IOException("Mirror requires an interactive session")
             withContext(Dispatchers.Main.immediate) {
                 val view = WebView(app)
                 val handler = Handler(Looper.getMainLooper())
