@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3
+
+- Keep the previous screen visible until a title session and cached details are verified.
+- Keep the title and chapter list visible during refresh, preserving the visible chapter.
+- Align library and history actions with Sakura and retain interrupted search results.
+- Add Android 16 emulator coverage for navigation and title loading states.
+
 ## 0.3.2
 
 - Port Sakura’s statistics screen with a calendar, cover rows and actions to merge or delete reading statistics.

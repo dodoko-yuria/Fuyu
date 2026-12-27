@@ -302,12 +302,16 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
         val term = submitted
         val key = term to sources.map { it.name }
         if (cache.searchKey == key && cache.searchComplete) return@LaunchedEffect
-        cache.clearSearch()
+        if (cache.searchKey != key) {
+            cache.clearSearch()
+            cache.searchKey = key
+        }
         val generation = cache.searchGeneration
-        cache.searchKey = key
+        val completed = cache.searchOffsets.keys + cache.searchErrors.keys
+        cache.searchDone = sources.count { it.name in completed }
         val semaphore = Semaphore(4)
         coroutineScope {
-            sources.forEach { source -> launch {
+            sources.filterNot { it.name in completed }.forEach { source -> launch {
                 semaphore.withPermit {
                     load(source, false, term, generation)
                     if (generation == cache.searchGeneration) cache.searchDone++

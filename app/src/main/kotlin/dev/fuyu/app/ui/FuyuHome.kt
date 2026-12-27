@@ -31,6 +31,15 @@ private val routes = setOf("history", "library", "feed", "plugins", "settings")
 @Composable
 internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingAction? = null,
     onHandled: (Long) -> Unit = {}, vm: MangaViewModel = koinViewModel()) {
+    FuyuHomeContent(theme, incoming, onHandled, vm)
+    val state by vm.state.collectAsStateWithLifecycle()
+    // Register after the active screen so Back cancels a pending title before its own navigation.
+    BackHandler(enabled = state.pendingDetails) { vm.cancelDetailsCheck() }
+}
+
+@Composable
+private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingAction?,
+    onHandled: (Long) -> Unit, vm: MangaViewModel) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("fuyu_theme", 0) }
     var tab by rememberSaveable {
@@ -47,6 +56,7 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
     val holder = rememberSaveableStateHolder()
     val discovery = remember { DiscoveryCache() }
     fun closeOverlay() {
+        vm.cancelDetailsCheck()
         overlay?.let { holder.removeState("overlay:$it") }
         if (overlay == "search") { discovery.clearSearch(); initialSearch = null }
         overlay = null
@@ -61,6 +71,7 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
             dismissButton = { TextButton(onClick = vm::dismissPendingDownloads) { Text(uiText(R.string.action_cancel)) } })
     }
     fun select(route: String) {
+        vm.cancelDetailsCheck()
         tab = route
         prefs.edit().putString("lastTab", route).apply()
     }

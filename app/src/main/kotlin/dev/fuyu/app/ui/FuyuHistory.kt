@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -90,29 +91,29 @@ internal fun FuyuHistory(vm: MangaViewModel, root: @Composable (content: @Compos
                 actions = {
                     IconButton(onClick = { deleteOpen = true }) { Icon(Icons.Default.Delete, uiText(R.string.ui_108)) }
                     Box {
-                        IconButton(onClick = { actionsOpen = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
+                        IconButton(modifier = Modifier.testTag("history-menu"), onClick = { actionsOpen = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
                         DropdownMenu(actionsOpen, { actionsOpen = false }) {
                             val single = all.firstOrNull { it.key == selected.singleOrNull() }
-                            DropdownMenuItem(text = { Text(uiText(R.string.edit_manga)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                            DropdownMenuItem(modifier = Modifier.testTag("history-library_download_title"), text = { Text(uiText(R.string.library_download_title)) }, leadingIcon = { Icon(Icons.Default.Download, null) },
+                                enabled = selected.isNotEmpty(), onClick = { actionsOpen = false; downloadDialog = true })
+                            DropdownMenuItem(modifier = Modifier.testTag("history-category_assign"), text = { Text(uiText(R.string.category_assign)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
+                                onClick = { actionsOpen = false; assignOpen = true })
+                            DropdownMenuItem(modifier = Modifier.testTag("history-edit_manga"), text = { Text(uiText(R.string.edit_manga)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
                                 enabled = single != null, onClick = {
                                     actionsOpen = false
                                     single?.let { if (!vm.openSavedAction(it, MangaStage.EDIT)) scope.launch { snackbar.showSnackbar(missing) } }
                                     selected = emptySet()
                                 })
-                            DropdownMenuItem(text = { Text(uiText(R.string.migration_title)) }, leadingIcon = { Icon(Icons.Default.SwapHoriz, null) },
+                            DropdownMenuItem(modifier = Modifier.testTag("history-migration_title"), text = { Text(uiText(R.string.migration_title)) }, leadingIcon = { Icon(Icons.Default.SwapHoriz, null) },
                                 enabled = single?.favorite == true, onClick = {
                                     actionsOpen = false
                                     single?.let { if (!vm.openSavedAction(it, MangaStage.MIGRATE)) scope.launch { snackbar.showSnackbar(missing) } }
                                     selected = emptySet()
                                 })
-                            DropdownMenuItem(text = { Text(uiText(R.string.library_download_title)) }, leadingIcon = { Icon(Icons.Default.Download, null) },
-                                onClick = { actionsOpen = false; downloadDialog = true })
-                            DropdownMenuItem(text = { Text(uiText(R.string.category_assign)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
-                                onClick = { actionsOpen = false; vm.addFavorites(selected); assignOpen = true })
-                            DropdownMenuItem(text = { Text(uiText(R.string.ui_210)) }, leadingIcon = { Icon(Icons.Default.DoneAll, null) },
-                                onClick = { actionsOpen = false; vm.markEntriesRead(selected, true); selected = emptySet() })
-                            DropdownMenuItem(text = { Text(uiText(R.string.ui_211)) }, leadingIcon = { Icon(Icons.Default.RemoveDone, null) },
-                                onClick = { actionsOpen = false; vm.markEntriesRead(selected, false); selected = emptySet() })
+                            DropdownMenuItem(modifier = Modifier.testTag("history-ui_210"), text = { Text(uiText(R.string.ui_210)) }, leadingIcon = { Icon(Icons.Default.DoneAll, null) },
+                                enabled = all.any { it.key in selected && it.unread > 0 }, onClick = { actionsOpen = false; vm.markEntriesRead(selected, true); selected = emptySet() })
+                            DropdownMenuItem(modifier = Modifier.testTag("history-ui_211"), text = { Text(uiText(R.string.ui_211)) }, leadingIcon = { Icon(Icons.Default.RemoveDone, null) },
+                                enabled = all.any { it.key in selected && it.completedChapters.isNotEmpty() }, onClick = { actionsOpen = false; vm.markEntriesRead(selected, false); selected = emptySet() })
                         }
                     }
                 }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -187,7 +188,7 @@ internal fun FuyuHistory(vm: MangaViewModel, root: @Composable (content: @Compos
     if (downloadDialog) BatchDownloadDialog(onDismiss = { downloadDialog = false }, onConfirm = { mode, count ->
         vm.downloadEntries(selected, mode, count); downloadDialog = false; selected = emptySet()
     })
-    if (assignOpen) BulkCategoryDialog(selected, vm) { assignOpen = false; selected = emptySet() }
+    if (assignOpen) BulkCategoryDialog(selected, vm, addToLibrary = true) { assignOpen = false; selected = emptySet() }
     if (deleteOpen) {
         var deleteDownloads by remember { mutableStateOf(false) }
         val removedMessage = uiText(R.string.entries_removed)

@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,11 +31,12 @@ internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: Ma
     val detailsListState = rememberSaveable(state.manga?.source?.name, state.manga?.id, saver = LazyListState.Saver) {
         LazyListState()
     }
+    val catalogGridState = rememberSaveable(state.source?.name, saver = LazyGridState.Saver) { LazyGridState() }
     fun back() { if (!vm.back()) onBack() }
     BackHandler(enabled = state.stage != MangaStage.SOURCES) { back() }
     when (state.stage) {
         MangaStage.SOURCES -> Unit
-        MangaStage.CATALOG -> dev.fuyu.app.ui.FuyuCatalog(state, vm, ::back, onOpenWeb)
+        MangaStage.CATALOG -> dev.fuyu.app.ui.FuyuCatalog(state, vm, ::back, onOpenWeb, catalogGridState)
         MangaStage.DETAILS -> dev.fuyu.app.ui.FuyuMangaDetails(state, vm, ::back, onOpenWeb, detailsListState)
         MangaStage.EDIT -> state.manga?.let { dev.fuyu.app.ui.FuyuEditManga(it, vm, ::back) }
         MangaStage.MIGRATE -> state.manga?.let { dev.fuyu.app.ui.FuyuMigrationScreen(it, vm, ::back) }

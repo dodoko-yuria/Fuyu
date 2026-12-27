@@ -27,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -140,13 +141,13 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
                             Icon(Icons.Default.Refresh, uiText(R.string.ui_206))
                         }
                         if (!searchOpen) Box {
-                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.library_view)) }
+                            IconButton(modifier = Modifier.testTag("library-menu"), onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.library_view)) }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                DropdownMenuItem(text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) }, onClick = { menuOpen = false; searchOpen = true })
-                                DropdownMenuItem(text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) }, onClick = { menuOpen = false; viewDialog = true })
-                                DropdownMenuItem(text = { Text(uiText(R.string.library_view)) }, leadingIcon = { Icon(Icons.Default.GridView, null) }, onClick = { menuOpen = false; appearanceDialog = true })
-                                DropdownMenuItem(text = { Text(uiText(R.string.fuyu_bookmarks)) }, leadingIcon = { Icon(Icons.Default.Bookmark, null) }, onClick = { menuOpen = false; onBookmarks() })
-                                DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) }, onClick = { menuOpen = false; managing = true })
+                                DropdownMenuItem(modifier = Modifier.testTag("library-action_search"), text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) }, onClick = { menuOpen = false; searchOpen = true })
+                                DropdownMenuItem(modifier = Modifier.testTag("library-library_sort_filter"), text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) }, onClick = { menuOpen = false; viewDialog = true })
+                                DropdownMenuItem(modifier = Modifier.testTag("library-library_view"), text = { Text(uiText(R.string.library_view)) }, leadingIcon = { Icon(Icons.Default.GridView, null) }, onClick = { menuOpen = false; appearanceDialog = true })
+                                DropdownMenuItem(modifier = Modifier.testTag("library-library_categories"), text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) }, onClick = { menuOpen = false; managing = true })
+                                DropdownMenuItem(modifier = Modifier.testTag("library-fuyu_bookmarks"), text = { Text(uiText(R.string.fuyu_bookmarks)) }, leadingIcon = { Icon(Icons.Default.Bookmark, null) }, onClick = { menuOpen = false; onBookmarks() })
                             }
                         }
                     },
@@ -265,7 +266,7 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
 }
 
 @Composable
-internal fun BulkCategoryDialog(keys: Set<String>, vm: MangaViewModel, onClose: () -> Unit) {
+internal fun BulkCategoryDialog(keys: Set<String>, vm: MangaViewModel, addToLibrary: Boolean = false, onClose: () -> Unit) {
     val cats by vm.categories.collectAsStateWithLifecycle()
     var included by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var excluded by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -303,6 +304,7 @@ internal fun BulkCategoryDialog(keys: Set<String>, vm: MangaViewModel, onClose: 
             }
         },
         confirmButton = { TextButton(onClick = {
+            if (addToLibrary && included.isNotEmpty()) vm.addFavorites(keys)
             keys.forEach { key ->
                 var ids = cats.assignments[key].orEmpty()
                 included.forEach { ids = ids + it }

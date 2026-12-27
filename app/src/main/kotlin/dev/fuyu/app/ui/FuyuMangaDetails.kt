@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.fuyu.app.UiLanguage
@@ -44,8 +45,25 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, onOpenWeb: (String) -> Unit, listState: LazyListState) {
-    if (s.checkingDetails) return
     val raw = s.manga ?: return
+    if (s.loading || raw.chapters == null) {
+        Scaffold(topBar = {
+            TopAppBar(title = { Text(raw.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } })
+        }) { pad ->
+            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (s.loading || s.error == null) CircularProgressIndicator()
+                else s.error?.let { error ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        MangaError(error, vm::retry, onOpenWeb)
+                        if (raw.publicUrl.startsWith("https://") || raw.publicUrl.startsWith("http://"))
+                            TextButton(onClick = { onOpenWeb(raw.publicUrl) }) { Text(uiText(R.string.manga_open_site)) }
+                    }
+                }
+            }
+        }
+        return
+    }
     val overrides by vm.overrides.collectAsStateWithLifecycle()
     val manga = remember(raw, overrides) { vm.displayManga(raw, overrides) }
     val snackbar = remember { SnackbarHostState() }
@@ -93,6 +111,30 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             chapterLabel(c).contains(query.trim(), true) && matches(c.id, read, options.read) &&
             matches(c.id, marked, options.bookmarked) && matches(c.id, downloadedIds, options.downloaded)
     }.let { if (options.reverse) it.asReversed() else it }
+    val chapterStart = 2 + (if (resume != null) 1 else 0) +
+        (if (branches.size > 1) 1 else 0) + (if (translators.size > 1) 1 else 0)
+    // Capture the old layout before the refreshed model is measured.
+    val visibleChapter = remember(raw, resume?.id) {
+        listState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
+            val id = (item.key as? String)?.removePrefix("chapter:")?.toLongOrNull()
+            if (id != null && (item.key as String).startsWith("chapter:")) id to item.offset else null
+        }
+    }
+    val lastFilter = remember(manga.source.name, manga.id) { arrayOf<Any?>(options, query, activeBranch, activeTranslator) }
+    LaunchedEffect(raw, resume?.id) {
+        val filter = arrayOf<Any?>(options, query, activeBranch, activeTranslator)
+        if (lastFilter.contentEquals(filter) && visibleChapter != null) {
+            val index = chapters.indexOfFirst { it.id == visibleChapter.first }
+            if (index >= 0) listState.scrollToItem(chapterStart + index, -visibleChapter.second)
+        }
+        for (i in filter.indices) lastFilter[i] = filter[i]
+    }
+    SideEffect {
+        lastFilter[0] = options
+        lastFilter[1] = query
+        lastFilter[2] = activeBranch
+        lastFilter[3] = activeTranslator
+    }
     BackHandler(enabled = selecting || searchOpen) {
         if (selecting) { selected = emptySet(); anchor = null } else { searchOpen = false; query = "" }
     }
@@ -113,7 +155,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             ) else TopAppBar(
                 title = { if (searchOpen) ToolbarSearch(query, { query = it }, uiText(R.string.fuyu_chapter_search))
                     else ItemTitle(manga.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = { if (searchOpen) { searchOpen = false; query = "" } else onBack() }) {
+                navigationIcon = { IconButton(modifier = Modifier.testTag("details-back"), onClick = { if (searchOpen) { searchOpen = false; query = "" } else onBack() }) {
                     Icon(if (searchOpen) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back))
                 } },
                 actions = {
@@ -170,18 +212,17 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             }
         },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState) {
-            if (s.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            s.error?.let { error -> item { MangaError(error, vm::retry, onOpenWeb) } }
-            item { MangaHeader(manga, vm, expanded, { expanded = !expanded }, { cover = true }) }
+        Box(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            item(key = "header") { MangaHeader(manga, vm, expanded, { expanded = !expanded }, { cover = true }) }
             resume?.let { chapter ->
-                item {
+                item(key = "resume") {
                     Button(onClick = { vm.openChapter(chapter) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                         Text(uiText(R.string.title_continue, chapterLabel(chapter)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-            if (branches.size > 1) item {
+            if (branches.size > 1) item(key = "branches") {
                 Column(Modifier.padding(top = 8.dp)) {
                     Text(uiText(R.string.title_branch), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -193,7 +234,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                     }
                 }
             }
-            if (translators.size > 1) item {
+            if (translators.size > 1) item(key = "translators") {
                 Column(Modifier.padding(top = 8.dp)) {
                     Text(uiText(R.string.title_translator), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,12 +246,14 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                     }
                 }
             }
-            item {
+            item(key = "count") {
                 Text(uiText(R.string.fuyu_chapters_count, chapters.size), style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(16.dp))
             }
-            if (!s.loading && chapters.isEmpty()) item { Text(uiText(R.string.manga_no_chapters), Modifier.padding(16.dp)) }
-            itemsIndexed(chapters, key = { _, c -> c.id }) { index, chapter ->
+            if (chapters.isEmpty()) item(key = "empty") {
+                Text(uiText(if (all.isEmpty()) R.string.manga_no_chapters else R.string.manga_empty), Modifier.padding(16.dp))
+            }
+            itemsIndexed(chapters, key = { _, c -> "chapter:${c.id}" }) { index, chapter ->
                 val downloadKey = mangaKey(manga.source.name, manga.id, chapter.id)
                 val isDownloaded = downloads.any { it.key == downloadKey }
                 val task = tasks[downloadKey]
@@ -237,6 +280,8 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                     }, onBookmark = { vm.toggleBookmark(raw, chapter) },
                     onRead = { vm.setChaptersRead(raw, setOf(chapter.id), chapter.id !in read) })
             }
+        }
+        if (s.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
         }
     }
     if (removeDownload.isNotEmpty()) {
@@ -269,7 +314,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
 @Composable
 private fun MangaHeader(n: Manga, vm: MangaViewModel, expanded: Boolean, onToggle: () -> Unit, onCover: () -> Unit) {
     val description = remember(n.description) { Jsoup.parse(n.description.orEmpty()).text() }
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().testTag("details-header").padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.width(110.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MangaCover(n, vm.coverLoader, Modifier.width(110.dp).height(165.dp)
@@ -308,7 +353,7 @@ private fun ChapterRow(c: MangaChapter, read: Boolean, bookmarked: Boolean, sele
     val accent = MaterialTheme.colorScheme.primary
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
     val color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (read) 0.5f else 1f)
-    Row(Modifier.fillMaxWidth().background(if (selected) accent.copy(alpha = 0.12f) else Color.Transparent)
+    Row(Modifier.fillMaxWidth().testTag("chapter-${c.id}").background(if (selected) accent.copy(alpha = 0.12f) else Color.Transparent)
         .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

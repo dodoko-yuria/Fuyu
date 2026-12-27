@@ -43,11 +43,18 @@ internal data class MangaState(
     val crop: Boolean = false,
     val loading: Boolean = false,
     val checkingDetails: Boolean = false,
+    val pendingDetails: Boolean = false,
+    val refreshing: Boolean = false,
     val error: Throwable? = null,
 )
 
 internal data class PendingDownload(val manga: Manga, val chapters: List<MangaChapter>)
-internal class MangaViewModel(private val repository: MangaRepository) : ViewModel() {
+internal class MangaViewModel(
+    private val repository: MangaRepository,
+    private val detailsLoader: MangaDetailsLoader = MangaDetailsLoader(
+        repository::detailsSession, repository::detailsSnapshot, repository::details, repository::hasNetwork,
+    ),
+) : ViewModel() {
     val sources get() = repository.sources
     val recommendationOptions = repository.recommendationPreferences.state
     fun saveRecommendations(options: RecommendationOptions) = repository.recommendationPreferences.save(options)
@@ -247,16 +254,10 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
 
     fun openBookmark(mark: MangaBookmark): Boolean {
         val manga = repository.restore(mark.entry) ?: return false
-        openedFromShelf = true
-        _state.update { it.copy(stage = MangaStage.DETAILS, manga = manga, chapter = null, session = null) }
-        perform {
-            val details = repository.details(manga)
-            currentCoroutineContext().ensureActive()
-            rememberVisibleSession(details)
-            _state.update { it.copy(manga = details) }
+        loadManga(manga, fromShelf = true) { details ->
             val chapter = details.chapters.orEmpty().find { it.id == mark.chapterId }
             if (chapter != null) openChapter(chapter)
-            else error(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_chapter_missing))
+            else _messages.tryEmit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_chapter_missing))
         }
         return true
     }
@@ -277,16 +278,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
 
     fun continueSaved(entry: ShelfEntry): Boolean {
         val manga = restore(entry) ?: return false
-        openedFromShelf = true
-        _state.update { it.copy(stage = MangaStage.DETAILS, manga = manga, chapter = null, session = null) }
-        perform {
-            val details = repository.details(manga)
-            currentCoroutineContext().ensureActive()
-            rememberVisibleSession(details)
-            repository.shelf.refresh(details)
-            _state.update { it.copy(manga = details) }
-            resume(details)
-        }
+        loadManga(manga, fromShelf = true) { resume(it) }
         return true
     }
 
@@ -296,10 +288,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         }
     }
 
-    fun openExternal(manga: Manga) {
-        openedFromShelf = true
-        loadManga(manga)
-    }
+    fun openExternal(manga: Manga) = loadManga(manga, fromShelf = true)
 
     fun removeHistory(keys: Set<String>) = repository.shelf.removeHistory(keys)
     fun clearUpdates() = repository.updates.clear()
@@ -349,8 +338,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
 
     fun openSaved(entry: ShelfEntry): Boolean {
         val manga = restore(entry) ?: return false
-        openedFromShelf = true
-        loadManga(manga)
+        loadManga(manga, fromShelf = true)
         return true
     }
 
@@ -358,15 +346,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
     fun openSavedAction(entry: ShelfEntry, stage: MangaStage): Boolean {
         require(stage == MangaStage.EDIT || stage == MangaStage.MIGRATE)
         val manga = restore(entry) ?: return false
-        openedFromShelf = true
-        _state.update { it.copy(stage = MangaStage.DETAILS, manga = manga, chapter = null, session = null) }
-        perform {
-            val details = repository.details(manga)
-            currentCoroutineContext().ensureActive()
-            rememberVisibleSession(details)
-            repository.shelf.refresh(details)
-            _state.update { it.copy(stage = stage, manga = details) }
-        }
+        loadManga(manga, fromShelf = true) { _state.update { it.copy(stage = stage) } }
         return true
     }
 
@@ -402,7 +382,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
     val state = _state.asStateFlow()
     private var request: Job? = null
     private var generation = 0L
-    private var visibleSession: Triple<String, Long, String>? = null
+    private var visibleSession: DetailsKey? = null
 
     private fun cancelRequest() {
         generation++
@@ -410,11 +390,11 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         request = null
     }
 
-    private fun perform(showLoading: Boolean = true, block: suspend () -> Unit) {
+    private fun perform(showLoading: Boolean = true, pendingDetails: Boolean = false, block: suspend () -> Unit) {
         cancelRequest()
         val token = generation
-        _state.update { it.copy(loading = showLoading, checkingDetails = !showLoading, error = null) }
-        request = viewModelScope.launch {
+        _state.update { it.copy(loading = showLoading, checkingDetails = !showLoading, pendingDetails = pendingDetails, refreshing = false, error = null) }
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 block()
             } catch (e: CancellationException) {
@@ -425,9 +405,11 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
                     _state.update { it.copy(error = e) }
                 }
             } finally {
-                if (token == generation) _state.update { it.copy(loading = false, checkingDetails = false) }
+                if (token == generation) _state.update { it.copy(loading = false, checkingDetails = false, pendingDetails = false, refreshing = false) }
             }
         }
+        request = job
+        job.start()
     }
 
     fun openSource(source: ParserMangaSource) {
@@ -487,64 +469,86 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         }
     }
 
-    fun openManga(manga: Manga) {
-        openedFromShelf = false
-        loadManga(manga)
-    }
+    fun openManga(manga: Manga) = loadManga(manga, fromShelf = false)
 
-    private fun loadManga(manga: Manga, force: Boolean = false) {
-        val previous = _state.value.manga?.takeIf {
-            force && _state.value.stage == MangaStage.DETAILS &&
-            it.source.name == manga.source.name && it.id == manga.id && it.chapters != null
-        }
+    private fun loadManga(
+        manga: Manga, force: Boolean = false, fromShelf: Boolean = openedFromShelf,
+        afterLoaded: ((Manga) -> Unit)? = null,
+    ) {
+        val state = _state.value
+        val same = state.stage == MangaStage.DETAILS &&
+            state.manga?.source?.name == manga.source.name && state.manga.id == manga.id
+        val previous = if (same) visibleSession?.let { key ->
+            state.manga?.takeIf { it.chapters != null }?.let { key to it }
+        } else null
         val brief = manga.copy(chapters = null, description = null)
-        _state.update { it.copy(stage = MangaStage.DETAILS, manga = previous ?: brief, chapter = null, session = null) }
-        perform(showLoading = false) {
-            val session = repository.detailsSession(manga)
-            val key = Triple(manga.source.name, manga.id, session)
-            val snapshot = repository.detailsSnapshot(manga)
-            currentCoroutineContext().ensureActive()
-            val usable = snapshot?.manga ?: previous?.takeIf { visibleSession == key }
-            if (usable != null) {
-                visibleSession = key
-                _state.update { it.copy(manga = usable, loading = false, checkingDetails = false, error = null) }
-                if (!force && snapshot?.fresh(System.currentTimeMillis(), DETAILS_FRESH_MS) == true) return@perform
-                if (!force && !repository.hasNetwork()) return@perform
-            } else {
-                _state.update { it.copy(manga = brief, loading = true, checkingDetails = false) }
-            }
+        perform(showLoading = false, pendingDetails = !same) {
+            var published = false
             try {
-                val details = repository.details(manga, force = force || usable != null)
-                currentCoroutineContext().ensureActive()
-                if (repository.detailsSession(manga) != session) throw SourceSessionChanged()
-                visibleSession = key
-                repository.shelf.refresh(details)
-                _state.update { it.copy(manga = details) }
+                detailsLoader.load(manga, force, previous) { event ->
+                    when (event) {
+                        is DetailsEvent.Loading -> {
+                            published = true
+                            openedFromShelf = fromShelf
+                            visibleSession = null
+                            _state.update { it.copy(stage = MangaStage.DETAILS, manga = brief, chapter = null,
+                                session = null, loading = true, checkingDetails = false, pendingDetails = false) }
+                        }
+                        is DetailsEvent.Ready -> {
+                            published = true
+                            openedFromShelf = fromShelf
+                            visibleSession = event.key
+                            _state.update { it.copy(stage = MangaStage.DETAILS, manga = event.manga, chapter = null,
+                                session = null, loading = false, checkingDetails = false, pendingDetails = false,
+                                refreshing = event.refreshing, error = null) }
+                            if (!event.refreshing) {
+                                repository.shelf.refresh(event.manga)
+                                afterLoaded?.invoke(event.manga)
+                            }
+                        }
+                        is DetailsEvent.FailedRefresh -> {
+                            _state.update { it.copy(refreshing = false) }
+                            _messages.tryEmit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_operation_failed))
+                        }
+                    }
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (usable == null) throw e
-                if (e is SourceSessionChanged) {
+                currentCoroutineContext().ensureActive()
+                if (!published || e is SourceSessionChanged) {
+                    openedFromShelf = fromShelf
                     visibleSession = null
-                    _state.update { it.copy(manga = brief) }
-                    throw e
+                    _state.update { it.copy(stage = MangaStage.DETAILS, manga = brief, chapter = null, session = null,
+                        loading = false, checkingDetails = false, pendingDetails = false, refreshing = false) }
                 }
-                _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_operation_failed))
+                throw e
             }
         }
     }
 
-    private suspend fun rememberVisibleSession(manga: Manga) {
-        visibleSession = Triple(manga.source.name, manga.id, repository.detailsSession(manga))
+    /** Cancel a deferred navigation without leaving the screen that initiated it. */
+    fun cancelDetailsCheck() {
+        if (!_state.value.pendingDetails) return
+        cancelRequest()
+        _state.update { it.copy(checkingDetails = false, pendingDetails = false, loading = false) }
     }
 
     /** A browser can change cookies while a title is open. Recheck before showing it again. */
     fun browserClosed(onClose: () -> Unit) {
         viewModelScope.launch {
             val state = _state.value
+            val token = generation
             val manga = state.manga
             if (manga != null && state.stage in setOf(MangaStage.DETAILS, MangaStage.READER)) {
-                val session = runCatching { repository.detailsSession(manga) }.getOrNull()
-                if (session == null || visibleSession != Triple(manga.source.name, manga.id, session)) {
+                val session = try { repository.detailsSession(manga) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                if (token != generation || _state.value.stage != state.stage ||
+                    _state.value.manga?.let { it.source.name to it.id } != (manga.source.name to manga.id)) {
+                    onClose()
+                    return@launch
+                }
+                if (session == null || visibleSession != DetailsKey(manga.source.name, manga.id, session)) {
                     visibleSession = null
                     _state.update { it.copy(manga = manga.copy(chapters = null, description = null), session = null) }
                     loadManga(manga, force = true)
@@ -694,6 +698,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
     /** Returns false only at the source-list root, allowing the host navigator to go back. */
     fun back(): Boolean {
         val s = _state.value
+        if (s.pendingDetails) { cancelDetailsCheck(); return true }
         cancelRequest()
         s.session?.setVisible(emptyList())
         _preloadPrompt.value = false
@@ -703,7 +708,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
             MangaStage.DETAILS -> if (openedFromShelf) MangaStage.SOURCES else MangaStage.CATALOG
             MangaStage.READER, MangaStage.EDIT, MangaStage.MIGRATE -> MangaStage.DETAILS
         }
-        _state.update { it.copy(stage = stage, session = null, chapter = null, loading = false, checkingDetails = false, error = null,
+        _state.update { it.copy(stage = stage, session = null, chapter = null, loading = false, checkingDetails = false, pendingDetails = false, refreshing = false, error = null,
             mode = repository.positions.mode, crop = repository.positions.crop) }
         return true
     }

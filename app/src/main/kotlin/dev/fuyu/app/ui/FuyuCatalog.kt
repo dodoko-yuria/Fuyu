@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,10 +34,10 @@ import org.koitharu.kotatsu.parsers.model.Manga
 /** The catalog grid and search layout follow Sakura's BrowseScreen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FuyuCatalog(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+internal fun FuyuCatalog(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, onOpenWeb: (String) -> Unit,
+    grid: LazyGridState = rememberLazyGridState()) {
     var text by rememberSaveable(s.source?.name) { mutableStateOf(s.query) }
     var showFilters by remember { mutableStateOf(false) }
-    val grid = rememberLazyGridState()
     val nearEnd by remember {
         derivedStateOf {
             val info = grid.layoutInfo
