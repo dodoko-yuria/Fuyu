@@ -54,7 +54,7 @@ internal val ShelfEntry.finished: Boolean get() = chapterCount > 0 && unread == 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FuyuLibrary(vm: MangaViewModel, bottomBar: @Composable () -> Unit, onSources: () -> Unit, onBookmarks: () -> Unit) {
+internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit, onSources: () -> Unit, onBookmarks: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("fuyu_library_view", 0) }
     val cats by vm.categories.collectAsStateWithLifecycle()
@@ -98,6 +98,7 @@ internal fun FuyuLibrary(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
         CategoryManageScreen(vm) { managing = false }
         return
     }
+    root {
     Scaffold(
         snackbarHost = { FuyuSnackbarHost(snackbar) },
         topBar = {
@@ -149,7 +150,7 @@ internal fun FuyuLibrary(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
                     IconButton(onClick = { downloadDialog = true }) { Icon(Icons.Default.Download, uiText(R.string.library_download_title)) }
                     IconButton(onClick = { deleting = true }) { Icon(Icons.Default.Delete, uiText(R.string.ui_213)) }
                 }
-            } else bottomBar()
+            }
         },
     ) { pad ->
         if (allEntries.none { it.favorite }) {
@@ -200,6 +201,7 @@ internal fun FuyuLibrary(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
                 }
             }
         }
+    }
     }
     if (viewDialog) {
         var sort by rememberSaveable(category.id) { mutableStateOf(category.sort) }

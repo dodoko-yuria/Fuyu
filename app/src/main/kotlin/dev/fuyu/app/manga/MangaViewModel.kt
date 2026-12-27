@@ -350,6 +350,21 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         return true
     }
 
+    /** Open an action only after the selected title has loaded successfully. */
+    fun openSavedAction(entry: ShelfEntry, stage: MangaStage): Boolean {
+        require(stage == MangaStage.EDIT || stage == MangaStage.MIGRATE)
+        val manga = restore(entry) ?: return false
+        openedFromShelf = true
+        _state.update { it.copy(stage = MangaStage.DETAILS, manga = manga, chapter = null, session = null) }
+        perform {
+            val details = repository.details(manga)
+            currentCoroutineContext().ensureActive()
+            repository.shelf.refresh(details)
+            _state.update { it.copy(stage = stage, manga = details) }
+        }
+        return true
+    }
+
     data class RemovalSnapshot(val entries: List<ShelfEntry>, val categories: CategoryState, val history: Boolean)
     fun removeEntries(keys: Set<String>, history: Boolean, deleteDownloads: Boolean): RemovalSnapshot {
         val snapshot = RemovalSnapshot(repository.shelf.entries.value.filter { it.key in keys },
@@ -435,9 +450,10 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
     fun setCatalogFilters(value: CatalogPreferences) {
         val s = _state.value
         val source = s.source ?: return
-        val saved = value.copy(order = s.catalogOrder?.name)
+        val order = s.catalogOrders.find { it.name == value.order } ?: s.catalogOrder
+        val saved = value.copy(order = order?.name)
         repository.catalogPreferences.save(source.name, saved)
-        _state.update { it.copy(catalogPreferences = saved) }
+        _state.update { it.copy(catalogPreferences = saved, catalogOrder = order) }
         fetchCatalog(s.query, append = false)
     }
 

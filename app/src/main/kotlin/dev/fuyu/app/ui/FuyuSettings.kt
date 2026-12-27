@@ -47,10 +47,10 @@ import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.util.Date
 
-private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, UPDATES, NETWORK, STORAGE, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
+private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, UPDATES, RECOMMENDATIONS, NETWORK, STORAGE, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
 
 @Composable
-internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, bottomBar: @Composable () -> Unit,
+internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit,
     onShowOnboarding: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.HUB) }
     fun back() {
@@ -61,11 +61,12 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, bottomBar: @
     }
     BackHandler(enabled = page != SettingsPage.HUB) { back() }
     when (page) {
-        SettingsPage.HUB -> SettingsHub(bottomBar, onShowOnboarding) { page = it }
+        SettingsPage.HUB -> SettingsHub(root, vm, onShowOnboarding) { page = it }
         SettingsPage.LIBRARY -> CategoryManageScreen(vm) { back() }
         SettingsPage.APPEARANCE -> SettingsScaffold(uiText(R.string.settings_appearance), ::back) { AppearanceSection(theme) }
         SettingsPage.READER -> SettingsScaffold(uiText(R.string.reader_defaults), ::back) { ReaderSettings(vm) }
         SettingsPage.UPDATES -> UpdateSettingsPage(vm, ::back)
+        SettingsPage.RECOMMENDATIONS -> RecommendationSettings(vm, ::back)
         SettingsPage.NETWORK -> SettingsScaffold(uiText(R.string.network_title), ::back) { FuyuNetworkSettings() }
         SettingsPage.DOWNLOADS -> FuyuDownloads(vm, ::back)
         SettingsPage.STORAGE -> SettingsScaffold(uiText(R.string.fuyu_storage), ::back) { StorageSettings(vm) }
@@ -81,20 +82,24 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, bottomBar: @
 
 /** Adapted from Sakura's settings hub. */
 @Composable
-private fun SettingsHub(bottomBar: @Composable () -> Unit, onShowOnboarding: () -> Unit, open: (SettingsPage) -> Unit) {
+private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> Unit, vm: MangaViewModel, onShowOnboarding: () -> Unit, open: (SettingsPage) -> Unit) {
     val context = LocalContext.current
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val categoryCount = categories.categories.count { !it.system }
     val enabled = remember(context) { context.getSharedPreferences("fuyu_diagnostics", 0).getBoolean("enabled", true) }
     @OptIn(ExperimentalMaterial3Api::class)
-    Scaffold(topBar = { TopAppBar(title = { Text(uiText(R.string.home_settings)) }) }, bottomBar = bottomBar) { pad ->
+    root {
+    Scaffold(topBar = { TopAppBar(title = { Text(uiText(R.string.home_settings)) }) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
             HubItem(Icons.Default.Tune, uiText(R.string.onboarding_title), uiText(R.string.onboarding_summary), onShowOnboarding)
             SectionTitle(uiText(R.string.ui_395))
             HubItem(Icons.Default.Palette, uiText(R.string.settings_appearance), uiText(R.string.settings_appearance_summary)) { open(SettingsPage.APPEARANCE) }
-            HubItem(Icons.AutoMirrored.Filled.Label, uiText(R.string.library_categories), uiText(R.string.settings_library_summary)) { open(SettingsPage.LIBRARY) }
+            HubItem(Icons.AutoMirrored.Filled.Label, uiText(R.string.library_categories), uiText(R.string.settings_category_count, categoryCount)) { open(SettingsPage.LIBRARY) }
             Spacer(Modifier.height(8.dp))
             SectionTitle(uiText(R.string.ui_392))
             HubItem(Icons.AutoMirrored.Filled.MenuBook, uiText(R.string.reader_defaults), uiText(R.string.settings_reader_summary)) { open(SettingsPage.READER) }
             HubItem(Icons.Default.Update, uiText(R.string.update_settings), uiText(R.string.update_schedule)) { open(SettingsPage.UPDATES) }
+            HubItem(Icons.Default.Newspaper, uiText(R.string.fuyu_recommendations), uiText(R.string.settings_recommendation_summary)) { open(SettingsPage.RECOMMENDATIONS) }
             Spacer(Modifier.height(8.dp))
             SectionTitle(uiText(R.string.ui_398))
             HubItem(Icons.Default.Wifi, uiText(R.string.network_title), uiText(R.string.settings_network_summary)) { open(SettingsPage.NETWORK) }
@@ -108,6 +113,7 @@ private fun SettingsHub(bottomBar: @Composable () -> Unit, onShowOnboarding: () 
             Spacer(Modifier.height(8.dp))
             HubItem(Icons.Default.Info, uiText(R.string.ui_403), uiText(R.string.ui_404)) { open(SettingsPage.ABOUT) }
         }
+    }
     }
 }
 
@@ -186,6 +192,7 @@ private fun StorageSettings(vm: MangaViewModel) {
     ListItem(headlineContent = { Text(uiText(R.string.fuyu_downloads)) },
         supportingContent = { Text(android.text.format.Formatter.formatFileSize(LocalContext.current, downloadBytes)) },
         leadingContent = { SettingsIcon(Icons.Default.Download) })
+    DownloadInventory(vm)
     SectionTitle(uiText(R.string.fuyu_cache))
     ListItem(headlineContent = { Text(uiText(R.string.fuyu_cache)) },
         supportingContent = { Text(size?.let { android.text.format.Formatter.formatFileSize(LocalContext.current, it) } ?: "…") },

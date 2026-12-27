@@ -125,4 +125,28 @@
     <string name="onboarding_description">Выберите источники и настройте чтение. Эти параметры можно изменить позже в настройках.</string>
     <string name="onboarding_sources">Закрепите нужные источники</string>
     <string name="onboarding_updates">Проверять обновления автоматически</string>
+    <string name="title_continue">Продолжить: %1$s</string>
+    <string name="image_save">Сохранить изображение</string>
+    <string name="image_saved">Изображение сохранено</string>
+    <string name="image_save_failed">Не удалось сохранить изображение</string>
+    <plurals name="chapter_count">
+        <item quantity="one">%d глава</item>
+        <item quantity="few">%d главы</item>
+        <item quantity="many">%d глав</item>
+        <item quantity="other">%d главы</item>
+    </plurals>
+    <string name="settings_category_count">Категорий: %1$d</string>
+    <string name="settings_recommendation_summary">Источники и подборки рекомендаций</string>
+    <string name="search_hint">Поиск по названию или ссылке</string>
+    <string name="search_results">Результаты поиска</string>
+    <string name="search_local_suggestions">В библиотеке и истории</string>
+    <string name="search_reuse">Использовать запрос</string>
+    <string name="fuyu_download_queue_title">Очередь загрузок</string>
+    <string name="download_queue_empty">Очередь пуста</string>
+    <string name="download_clear_history">Очистить историю загрузок</string>
+    <string name="download_clear_history_hint">Скачанные файлы останутся на устройстве.</string>
+    <string name="source_language_groups">Источники по языкам (%1$d)</string>
+    <string name="onboarding_storage_hint">Выберите место для новых загрузок. Существующие файлы можно перенести позже в настройках хранилища.</string>
+    <string name="onboarding_choose_folder">Выбрать папку</string>
+    <string name="onboarding_storage_error">Не удалось выбрать папку.</string>
 </resources>

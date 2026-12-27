@@ -27,6 +27,22 @@ class MangaPreferencesTest {
         assertEquals(listOf(d), chapterSequence(listOf(a, b, c, d), d))
     }
 
+    @Test fun resumeRequiresAnExistingChapterInTheSelectedBranchAndTranslation() {
+        val source = object : MangaSource { override val name = "test" }
+        fun chapter(id: Long, branch: String?, translator: String?) =
+            MangaChapter(id, "Chapter $id", id.toFloat(), 0, "/$id", translator, 0, branch, source)
+        val a = chapter(1, "main", "A")
+        val b = chapter(2, "main", null)
+        val c = chapter(3, "other", "A")
+        val chapters = listOf(a, b, c)
+        assertEquals(a, resumeChapter(chapters, MangaPosition(1, 7), "main", "A", true))
+        assertEquals(b, resumeChapter(chapters, MangaPosition(2, 0), "main", "", true))
+        assertNull(resumeChapter(chapters, MangaPosition(2, 0), "main", "A", true))
+        assertNull(resumeChapter(chapters, MangaPosition(3, 0), "main", "A", false))
+        assertNull(resumeChapter(chapters, MangaPosition(99, 0), "main", "A", false))
+        assertNull(resumeChapter(chapters, null, "main", "A", false))
+    }
+
     @Test fun sanitizesCredentialsAndQueryStrings() {
         val clean = sanitizeDiagnostic("https://example.org/a?token=secret\nAuthorization: Bearer abc")
         assertFalse(clean.contains("secret"))

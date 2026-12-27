@@ -20,9 +20,15 @@ import kotlinx.coroutines.CancellationException
 import org.koitharu.kotatsu.parsers.model.MangaListFilterCapabilities
 import org.koitharu.kotatsu.parsers.model.MangaListFilterOptions
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
+import org.koitharu.kotatsu.parsers.model.SortOrder
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.clickable
+import dev.fuyu.app.manga.catalogSortLabel
 
 @Composable
-internal fun CatalogFiltersDialog(source: ParserMangaSource, vm: MangaViewModel, initial: CatalogPreferences,
+internal fun CatalogFiltersDialog(source: ParserMangaSource, vm: MangaViewModel, initial: CatalogPreferences, orders: List<SortOrder>,
     onDismiss: () -> Unit, onApply: (CatalogPreferences) -> Unit) {
     var draft by remember(source) { mutableStateOf(initial) }
     var options by remember(source) { mutableStateOf<Pair<MangaListFilterOptions, MangaListFilterCapabilities>?>(null) }
@@ -37,6 +43,12 @@ internal fun CatalogFiltersDialog(source: ParserMangaSource, vm: MangaViewModel,
     fun toggle(set: Set<String>, key: String) = if (key in set) set - key else set + key
     FuyuAlertDialog(onDismissRequest = onDismiss, title = { Text(uiText(R.string.library_sort_filter)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (orders.size > 1) {
+                Text(uiText(R.string.library_sort), style = MaterialTheme.typography.titleSmall)
+                orders.forEach { order ->
+                    SettingsRadioRow(catalogSortLabel(order), draft.order == order.name) { draft = draft.copy(order = order.name) }
+                }
+            }
             val current = options
             when {
                 failed -> TextButton(onClick = { attempt++ }) { Text(uiText(R.string.catalog_retry)) }
@@ -50,14 +62,20 @@ internal fun CatalogFiltersDialog(source: ParserMangaSource, vm: MangaViewModel,
                             val key = tag.key
                             val included = key in draft.tags
                             val excluded = key in draft.excludedTags
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = included, onCheckedChange = {
-                                    draft = draft.copy(tags = toggle(draft.tags, key), excludedTags = draft.excludedTags - key)
-                                })
-                                Text(tag.title, Modifier.weight(1f))
-                                if (caps.isTagsExclusionSupported) TextButton(onClick = {
-                                    draft = draft.copy(excludedTags = toggle(draft.excludedTags, key), tags = draft.tags - key)
-                                }) { Text(uiText(if (excluded) R.string.catalog_excluded else R.string.catalog_exclude)) }
+                            Row(Modifier.fillMaxWidth().clickable {
+                                draft = when {
+                                    included && caps.isTagsExclusionSupported -> draft.copy(tags = draft.tags - key, excludedTags = draft.excludedTags + key)
+                                    excluded -> draft.copy(excludedTags = draft.excludedTags - key)
+                                    else -> draft.copy(tags = toggle(draft.tags, key), excludedTags = draft.excludedTags - key)
+                                }
+                            }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                when {
+                                    included && caps.isTagsExclusionSupported -> Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                    excluded -> Icon(Icons.Default.Close, null, tint = MaterialTheme.colorScheme.error)
+                                    caps.isTagsExclusionSupported -> Checkbox(checked = false, onCheckedChange = null)
+                                    else -> Checkbox(checked = included, onCheckedChange = null)
+                                }
+                                Text(tag.title, Modifier.padding(start = 12.dp))
                             }
                         }
                     }

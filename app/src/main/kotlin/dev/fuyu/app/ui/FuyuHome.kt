@@ -2,6 +2,9 @@
 package dev.fuyu.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
@@ -12,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
@@ -82,7 +86,7 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
         title = { Text(uiText(R.string.link_unresolved)) },
         confirmButton = { TextButton(onClick = { linkError = false }) { Text(uiText(R.string.action_close)) } })
     if (onboarding) {
-        FuyuOnboarding(vm) {
+        FuyuOnboarding(theme, vm) {
             context.getSharedPreferences("fuyu_onboarding", 0).edit().putBoolean("finished", true).apply()
             onboarding = false
         }
@@ -103,24 +107,24 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
         }
         return
     }
-    val navigation: @Composable () -> Unit = { MainTabs(tab, theme, ::select) }
+    val root: @Composable (content: @Composable () -> Unit) -> Unit = { content -> MainTabs(tab, theme, ::select, content) }
     holder.SaveableStateProvider(tab) {
         when (tab) {
-            "history" -> FuyuHistory(vm, navigation, onSources = { select("plugins") }, onGlobalSearch = { overlay = "search" })
-            "library" -> FuyuLibrary(vm, navigation, onSources = { select("plugins") }, onBookmarks = { overlay = "bookmarks" })
-            "feed" -> FuyuFeed(vm, discovery, navigation, updateRequest = updateRequest, onSearch = { overlay = "search" },
+            "history" -> FuyuHistory(vm, root, onSources = { select("plugins") }, onGlobalSearch = { overlay = "search" })
+            "library" -> FuyuLibrary(vm, root, onSources = { select("plugins") }, onBookmarks = { overlay = "bookmarks" })
+            "feed" -> FuyuFeed(vm, discovery, root, updateRequest = updateRequest, onSearch = { overlay = "search" },
                 onSearchTitle = { initialSearch = it; overlay = "search" })
-            "plugins" -> FuyuSources(vm, navigation, onGlobalSearch = { overlay = "search" })
-            else -> FuyuSettings(theme, vm, navigation, onShowOnboarding = { onboarding = true })
+            "plugins" -> FuyuSources(vm, root, onGlobalSearch = { overlay = "search" })
+            else -> FuyuSettings(theme, vm, root, onShowOnboarding = { onboarding = true })
         }
     }
 }
 
 /** Root navigation follows Sakura's configurable five-tab layout. */
 @Composable
-private fun MainTabs(selected: String, prefs: AppThemePrefs, onSelect: (String) -> Unit) {
+private fun MainTabs(selected: String, prefs: AppThemePrefs, onSelect: (String) -> Unit, content: @Composable () -> Unit) {
     val order by prefs.tabs.collectAsStateWithLifecycle()
-    NavigationBar {
+    Scaffold(bottomBar = { NavigationBar {
         order.forEach { route ->
             val (icon, label) = when (route) {
                 "history" -> Icons.Default.History to R.string.ui_109
@@ -132,5 +136,7 @@ private fun MainTabs(selected: String, prefs: AppThemePrefs, onSelect: (String) 
             NavigationBarItem(selected = selected == route, onClick = { onSelect(route) },
                 icon = { Icon(icon, null) }, label = { Text(uiText(label)) })
         }
+    } }) { padding ->
+        Box(Modifier.padding(padding).consumeWindowInsets(padding)) { content() }
     }
 }

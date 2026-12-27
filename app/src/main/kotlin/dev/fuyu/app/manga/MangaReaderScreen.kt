@@ -1,14 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material3.Slider
@@ -224,22 +237,29 @@ internal fun MangaReaderScreen(
                 PagedReader(session, initial, state.mode, state.crop, vm::selectPage, ::tap, onOpenWeb, seek)
             }
         }
-        if (controls) {
+        AnimatedVisibility(
+            visible = controls, enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it }, modifier = Modifier.align(Alignment.TopCenter),
+        ) {
             androidx.compose.material3.TopAppBar(
                 title = {
                     Column {
-                        Text(chapterLabel(session.chapter), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(displayTitle, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(chapterLabel(session.chapter), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
-                modifier = Modifier.align(Alignment.TopCenter),
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.manga_back)) } },
                 actions = { IconButton(onClick = { sheet = "settings" }) {
                     Icon(Icons.Default.MoreVert, uiText(R.string.manga_reader_settings))
                 } },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        }
+        AnimatedVisibility(
+            visible = controls, enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it }, modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Row(Modifier.fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .then(Modifier.navigationBarsPadding()).padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -261,59 +281,105 @@ internal fun MangaReaderScreen(
                 IconButton(onClick = { sheet = "chapters" }) {
                     Icon(Icons.AutoMirrored.Filled.List, uiText(R.string.fuyu_chapters_count, session.manga.chapters.orEmpty().size))
                 }
+                if (session.manga.publicUrl.startsWith("https://") || session.manga.publicUrl.startsWith("http://")) {
+                    IconButton(onClick = { onOpenWeb(session.manga.publicUrl) }) {
+                        Icon(Icons.Default.Public, uiText(R.string.manga_open_site))
+                    }
+                }
             }
-        } else {
+        }
+        if (!controls) {
             dev.fuyu.app.ui.reader.ReaderInfoBar(
                 uiText(R.string.manga_page_count, state.pageIndex + 1, session.pages.size),
                 Modifier.align(Alignment.TopStart)
             )
         }
     }
-    if (sheet.isNotEmpty()) {
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { sheet = "" },
-            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            if (sheet == "settings") {
-                Text(uiText(R.string.manga_reader_settings), Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                MangaReaderMode.entries.forEach { mode ->
-                    dev.fuyu.app.ui.settings.SettingsRadioRow(modeLabel(mode), state.mode == mode) { vm.setMode(mode); sheet = "" }
+    if (sheet == "chapters") {
+        val chapters = chapterSequence(session.manga.chapters.orEmpty(), session.chapter).asReversed()
+        val current = chapters.indexOfFirst { it.id == session.chapter.id }
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { sheet = "" },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            dragHandle = { ReaderSheetHandle() },
+        ) {
+            dev.fuyu.app.ui.ApplyDialogSystemBars(
+                navigationBackground = androidx.compose.material3.BottomSheetDefaults.ContainerColor,
+                statusBackground = Color.Black,
+            )
+            val list = rememberLazyListState(initialFirstVisibleItemIndex = (current - 3).coerceAtLeast(0))
+            LazyColumn(state = list, modifier = Modifier.fillMaxHeight(0.7f)) {
+                itemsIndexed(chapters, key = { _, chapter -> chapter.id }) { index, chapter ->
+                    androidx.compose.material3.ListItem(
+                        headlineContent = { Text(chapterLabel(chapter), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.clickable {
+                            sheet = ""
+                            if (index != current) vm.openChapter(chapter)
+                        },
+                        colors = if (index == current) androidx.compose.material3.ListItemDefaults.colors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer
+                        ) else androidx.compose.material3.ListItemDefaults.colors(),
+                    )
                 }
-                androidx.compose.material3.ListItem(headlineContent = { Text(uiText(R.string.manga_trim)) },
-                    trailingContent = { androidx.compose.material3.Switch(checked = state.crop, onCheckedChange = { vm.toggleCrop() }) })
-                androidx.compose.material3.TextButton(onClick = { vm.resetTitleReader() }) {
-                    Text(uiText(R.string.settings_reset))
-                }
-                androidx.compose.material3.ListItem(headlineContent = { Text(uiText(R.string.fuyu_bookmarks)) },
-                    trailingContent = { Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, null) },
-                    modifier = Modifier.clickable { vm.toggleBookmark(session.manga, session.chapter); sheet = "" })
-                if (state.mode == MangaReaderMode.WEBTOON) {
-                    dev.fuyu.app.ui.ReaderSwitch(R.string.reader_auto_scroll, autoScroll) { autoScroll = it; sheet = "" }
-                    val readerPrefs by vm.readerPreferences.collectAsStateWithLifecycle()
-                    Text(uiText(R.string.reader_auto_speed), Modifier.padding(horizontal = 16.dp))
-                    Slider(readerPrefs.autoSpeed, { vm.setReaderPreferences(readerPrefs.copy(autoSpeed = it)) },
-                        valueRange = 10f..300f, modifier = Modifier.padding(horizontal = 16.dp))
-                }
-                ReaderOptionsSection(vm)
-                if (session.manga.publicUrl.startsWith("https://") || session.manga.publicUrl.startsWith("http://")) {
-                    androidx.compose.material3.TextButton(onClick = { sheet = ""; onOpenWeb(session.manga.publicUrl) }) {
-                        Text(uiText(R.string.manga_open_site))
+            }
+        }
+    } else if (sheet.isNotEmpty()) {
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { sheet = "" },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            dragHandle = { ReaderSheetHandle() },
+        ) {
+            dev.fuyu.app.ui.ApplyDialogSystemBars(
+                navigationBackground = androidx.compose.material3.BottomSheetDefaults.ContainerColor,
+                statusBackground = Color.Black,
+            )
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 4.dp)) {
+                when (sheet) {
+                    "settings" -> {
+                        ReaderMenuRow(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            uiText(R.string.fuyu_bookmarks)) { vm.toggleBookmark(session.manga, session.chapter); sheet = "" }
+                        ReaderMenuRow(Icons.Default.Tune, uiText(R.string.fuyu_reader_mode)) { sheet = "modes" }
+                        ReaderMenuRow(Icons.Default.Crop, uiText(R.string.manga_trim)) { vm.toggleCrop(); sheet = "" }
+                        if (state.mode == MangaReaderMode.WEBTOON) ReaderMenuRow(Icons.Default.Timer, uiText(R.string.reader_auto_scroll)) {
+                            autoScroll = !autoScroll; sheet = ""
+                        }
+                        ReaderMenuRow(Icons.Default.Settings, uiText(R.string.manga_reader_settings)) { sheet = "options" }
+                        ReaderMenuRow(Icons.Default.RestartAlt, uiText(R.string.settings_reset)) { vm.resetTitleReader(); sheet = "" }
                     }
-                }
-                }
-            } else {
-                val chapters = chapterSequence(session.manga.chapters.orEmpty(), session.chapter)
-                Text(uiText(R.string.fuyu_chapters_count, chapters.size), Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
-                androidx.compose.foundation.lazy.LazyColumn {
-                    items(chapters.size, key = { chapters[chapters.lastIndex - it].id }) { index ->
-                        val chapter = chapters.asReversed()[index]
-                        androidx.compose.material3.ListItem(headlineContent = { Text(chapterLabel(chapter)) },
-                            modifier = Modifier.clickable { sheet = ""; vm.openChapter(chapter) },
-                            colors = androidx.compose.material3.ListItemDefaults.colors(
-                                containerColor = if (chapter.id == session.chapter.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent))
+                    "modes" -> MangaReaderMode.entries.forEach { mode ->
+                        dev.fuyu.app.ui.settings.SettingsRadioRow(modeLabel(mode), state.mode == mode) {
+                            vm.setMode(mode); sheet = ""
+                        }
+                    }
+                    "options" -> {
+                        dev.fuyu.app.ui.ReaderSwitch(R.string.reader_auto_scroll, autoScroll) { autoScroll = it; sheet = "" }
+                        Text(uiText(R.string.reader_auto_speed), Modifier.padding(horizontal = 16.dp))
+                        Slider(prefs.autoSpeed, { vm.setReaderPreferences(prefs.copy(autoSpeed = it)) },
+                            valueRange = 10f..300f, modifier = Modifier.padding(horizontal = 16.dp))
+                        ReaderOptionsSection(vm)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReaderSheetHandle() {
+    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(32.dp).height(4.dp)
+            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape))
+    }
+}
+
+@Composable
+private fun ReaderMenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String,
+    enabled: Boolean = true, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, modifier = Modifier.alpha(if (enabled) 1f else 0.4f))
+        Spacer(Modifier.width(16.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alpha(if (enabled) 1f else 0.4f))
     }
 }
 

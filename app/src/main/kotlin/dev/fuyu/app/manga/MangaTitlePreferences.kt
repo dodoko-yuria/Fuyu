@@ -25,6 +25,16 @@ internal fun translatorCounts(chapters: List<MangaChapter>): List<Pair<String, I
         .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
         .map { it.key to it.value }
 
+/** A stale position or a position from another selected translation cannot be resumed here. */
+internal fun resumeChapter(
+    chapters: List<MangaChapter>, position: MangaPosition?, branch: String, translator: String?, multipleTranslators: Boolean,
+): MangaChapter? = position?.let { saved ->
+    chapters.firstOrNull {
+        it.id == saved.chapterId && chapterBranch(it) == branch &&
+            (!multipleTranslators || chapterTranslator(it) == translator)
+    }
+}
+
 internal fun chapterSequence(chapters: List<MangaChapter>, chapter: MangaChapter): List<MangaChapter> {
     val branch = chapters.filter { chapterBranch(it) == chapterBranch(chapter) }
     return if (translatorCounts(branch).size > 1) branch.filter { chapterTranslator(it) == chapterTranslator(chapter) } else branch

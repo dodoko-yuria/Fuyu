@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
+import dev.fuyu.app.manga.MangaStage
 import dev.fuyu.app.manga.MangaViewModel
 import dev.fuyu.app.manga.ShelfEntry
 import dev.fuyu.app.ui.library.LibraryAppearanceDialog
@@ -39,7 +40,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FuyuHistory(vm: MangaViewModel, bottomBar: @Composable () -> Unit, onSources: () -> Unit, onGlobalSearch: () -> Unit) {
+internal fun FuyuHistory(vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit, onSources: () -> Unit, onGlobalSearch: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("fuyu_library_view", 0) }
     val all by vm.entries.collectAsStateWithLifecycle()
@@ -51,6 +52,9 @@ internal fun FuyuHistory(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
     var sort by rememberSaveable { mutableIntStateOf(prefs.getInt("history_sort", 0).coerceIn(0, 2)) }
     var membership by rememberSaveable { mutableIntStateOf(prefs.getInt("history_membership", 0).coerceIn(0, 2)) }
     var readFilter by rememberSaveable { mutableIntStateOf(prefs.getInt("history_read_filter", 0).coerceIn(0, 2)) }
+    var downloadFilter by rememberSaveable { mutableIntStateOf(prefs.getInt("history_download_filter", 0).coerceIn(0, 2)) }
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val downloaded = remember(downloads) { downloads.mapTo(hashSetOf()) { it.entry.key } }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var actionsOpen by remember { mutableStateOf(false) }
     var assignOpen by remember { mutableStateOf(false) }
@@ -60,9 +64,10 @@ internal fun FuyuHistory(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val missing = uiText(R.string.saved_source_missing)
-    val filtered = remember(all, membership, readFilter) {
+    val filtered = remember(all, membership, readFilter, downloadFilter, downloaded) {
         all.filter { it.lastRead > 0 && (membership == 0 || it.favorite == (membership == 1)) &&
-            (readFilter == 0 || if (readFilter == 1) it.finished else it.unread > 0) }
+            (readFilter == 0 || if (readFilter == 1) it.finished else it.unread > 0) &&
+            (downloadFilter == 0 || (it.key in downloaded) == (downloadFilter == 1)) }
     }
     val groups = remember(filtered, sort) {
         if (sort == 2) listOf(0L to filtered.sortedBy { it.title.lowercase(Locale.ROOT) })
@@ -71,6 +76,7 @@ internal fun FuyuHistory(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
     }
     LaunchedEffect(filtered) { selected = selected.intersect(filtered.mapTo(hashSetOf()) { it.key }) }
     BackHandler(enabled = selecting) { selected = emptySet() }
+    root {
     Scaffold(
         snackbarHost = { FuyuSnackbarHost(snackbar) },
         topBar = {
@@ -82,6 +88,19 @@ internal fun FuyuHistory(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
                     Box {
                         IconButton(onClick = { actionsOpen = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
                         DropdownMenu(actionsOpen, { actionsOpen = false }) {
+                            val single = all.firstOrNull { it.key == selected.singleOrNull() }
+                            DropdownMenuItem(text = { Text(uiText(R.string.edit_manga)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                enabled = single != null, onClick = {
+                                    actionsOpen = false
+                                    single?.let { if (!vm.openSavedAction(it, MangaStage.EDIT)) scope.launch { snackbar.showSnackbar(missing) } }
+                                    selected = emptySet()
+                                })
+                            DropdownMenuItem(text = { Text(uiText(R.string.migration_title)) }, leadingIcon = { Icon(Icons.Default.SwapHoriz, null) },
+                                enabled = single?.favorite == true, onClick = {
+                                    actionsOpen = false
+                                    single?.let { if (!vm.openSavedAction(it, MangaStage.MIGRATE)) scope.launch { snackbar.showSnackbar(missing) } }
+                                    selected = emptySet()
+                                })
                             DropdownMenuItem(text = { Text(uiText(R.string.library_download_title)) }, leadingIcon = { Icon(Icons.Default.Download, null) },
                                 onClick = { actionsOpen = false; downloadDialog = true })
                             DropdownMenuItem(text = { Text(uiText(R.string.category_assign)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
@@ -107,7 +126,6 @@ internal fun FuyuHistory(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
                 }
             })
         },
-        bottomBar = bottomBar,
         floatingActionButton = {
             val last = all.filter { it.lastRead > 0 }.maxByOrNull { it.lastRead }
             if (last != null && !selecting) FloatingActionButton(onClick = {
@@ -141,19 +159,22 @@ internal fun FuyuHistory(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
             }
         }
     }
+    }
     if (sortDialog) {
         var order by rememberSaveable { mutableIntStateOf(sort) }
         var members by rememberSaveable { mutableIntStateOf(membership) }
         var read by rememberSaveable { mutableIntStateOf(readFilter) }
+        var downloadedDraft by rememberSaveable { mutableIntStateOf(downloadFilter) }
         SortFilterDialog(onDismiss = { sortDialog = false }, onConfirm = {
-            sort = order; membership = members; readFilter = read
+            sort = order; membership = members; readFilter = read; downloadFilter = downloadedDraft
             prefs.edit().putInt("history_sort", sort).putInt("history_membership", membership)
-                .putInt("history_read_filter", readFilter).apply()
+                .putInt("history_read_filter", readFilter).putInt("history_download_filter", downloadFilter).apply()
             sortDialog = false
         }) {
             SortFilterRows(listOf(R.string.history_newest, R.string.history_oldest, R.string.history_title), order) { order = it }
             TriStateFilter(R.string.history_in_library, R.string.history_out_library, members) { members = it }
-            TriStateFilter(R.string.filter_finished, R.string.filter_unread, read) { read = it }
+            TriStateFilter(R.string.title_read_filter, R.string.title_unread_filter, read) { read = it }
+            TriStateFilter(R.string.fuyu_downloaded, R.string.fuyu_not_downloaded, downloadedDraft) { downloadedDraft = it }
         }
     }
     if (appearance) LibraryAppearanceDialog(columns, listMode,

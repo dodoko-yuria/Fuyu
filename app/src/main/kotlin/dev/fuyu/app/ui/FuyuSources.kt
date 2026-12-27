@@ -69,7 +69,7 @@ internal fun SourceIcon(source: ParserMangaSource?, vm: MangaViewModel, modifier
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun FuyuSources(vm: MangaViewModel, bottomBar: @Composable () -> Unit, onGlobalSearch: () -> Unit) {
+internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit, onGlobalSearch: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("fuyu_sources", 0) }
     var pinned by remember { mutableStateOf(prefs.getStringSet("pinned", emptySet()).orEmpty().toSet()) }
@@ -93,12 +93,13 @@ internal fun FuyuSources(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
     val groups = shown.filterNot { it.name in pinned }.groupBy { it.locale }.entries
         .sortedWith(compareBy({ sourceRank(it.key) }, { sourceLanguage(it.key) }))
     fun open(source: ParserMangaSource) = vm.openSource(source)
+    root {
     Scaffold(topBar = {
         TopAppBar(title = { Text(uiText(R.string.home_sources)) }, actions = {
             IconButton(onClick = onGlobalSearch) { Icon(Icons.Default.Search, uiText(R.string.fuyu_global_search)) }
             IconButton(onClick = { languages = true }) { Icon(Icons.Default.FilterList, uiText(R.string.ui_296)) }
         })
-    }, bottomBar = bottomBar) { pad ->
+    }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item {
                 OutlinedTextField(query, { query = it }, singleLine = true,
@@ -106,7 +107,7 @@ internal fun FuyuSources(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
             }
             if (favorites.isNotEmpty()) item { SectionTitle(uiText(R.string.fuyu_pinned_sources, favorites.size)) }
             items(favorites, key = { "p:${it.name}" }) { source -> SourceRow(source, vm, true, { open(source) }, { pin(source) }) }
-            item { SectionTitle(uiText(R.string.ui_304, groups.sumOf { it.value.size })) }
+            item { SectionTitle(uiText(R.string.source_language_groups, groups.sumOf { it.value.size })) }
             if (hidden.isNotEmpty()) item {
                 Text(uiText(R.string.ui_305, hidden.size), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
             }
@@ -123,6 +124,7 @@ internal fun FuyuSources(vm: MangaViewModel, bottomBar: @Composable () -> Unit, 
                 if (isOpen) items(list, key = { "s:${it.name}" }) { source -> SourceRow(source, vm, false, { open(source) }, { pin(source) }) }
             }
         }
+    }
     }
     if (languages) {
         var draft by remember { mutableStateOf(hidden) }
@@ -159,7 +161,7 @@ private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, pinned: Boo
     ListItem(
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(source.title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(source.title, Modifier.weight(1f, fill = false))
                 if (pinned) Icon(Icons.Default.PushPin, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             }
         },

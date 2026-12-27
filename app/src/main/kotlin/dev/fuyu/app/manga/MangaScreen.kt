@@ -53,13 +53,16 @@ internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: Ma
 internal fun MangaCover(manga: Manga, loader: ImageLoader, modifier: Modifier, large: Boolean = false, scale: ContentScale = ContentScale.Crop) {
     val context = LocalContext.current
     val url = if (large) manga.largeCoverUrl ?: manga.coverUrl else manga.coverUrl
-    val request = remember(context, url, manga.source.name) {
-        ImageRequest.Builder(context).data(url)
-            .httpHeaders(NetworkHeaders.Builder().set(MANGA_SOURCE_HEADER, manga.source.name).build())
-            .build()
-    }
+    val request = remember(context, url, manga.source.name) { mangaCoverRequest(context, manga, large) }
     AsyncImage(model = request, imageLoader = loader, contentDescription = manga.title,
         contentScale = scale, modifier = modifier)
+}
+
+internal fun mangaCoverRequest(context: android.content.Context, manga: Manga, large: Boolean): ImageRequest {
+    val url = if (large) manga.largeCoverUrl ?: manga.coverUrl else manga.coverUrl
+    return ImageRequest.Builder(context).data(url)
+        .httpHeaders(NetworkHeaders.Builder().set(MANGA_SOURCE_HEADER, manga.source.name).build())
+        .build()
 }
 
 internal fun chapterLabel(chapter: MangaChapter): String =

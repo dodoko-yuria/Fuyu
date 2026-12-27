@@ -8,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -20,6 +22,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
+import dev.fuyu.app.UiLanguage
+import dev.fuyu.app.data.AppThemePrefs
+import dev.fuyu.app.data.THEME_SYSTEM
+import dev.fuyu.app.data.THEME_LIGHT
+import dev.fuyu.app.data.THEME_DARK
+import dev.fuyu.app.data.THEME_AMOLED
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.fuyu.app.manga.MangaReaderMode
 import dev.fuyu.app.manga.modeLabel
 import dev.fuyu.app.manga.MangaViewModel
@@ -36,7 +48,7 @@ internal fun shouldShowOnboarding(context: Context): Boolean {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FuyuOnboarding(vm: MangaViewModel, onFinish: () -> Unit) {
+internal fun FuyuOnboarding(theme: AppThemePrefs, vm: MangaViewModel, onFinish: () -> Unit) {
     val context = LocalContext.current
     val pinnedPrefs = remember(context) { context.getSharedPreferences("fuyu_sources", Context.MODE_PRIVATE) }
     val reader by vm.state.collectAsStateWithLifecycle()
@@ -47,6 +59,22 @@ internal fun FuyuOnboarding(vm: MangaViewModel, onFinish: () -> Unit) {
     var mode by remember { mutableStateOf(reader.mode) }
     var schedule by remember { mutableStateOf(updates.updateHours != 0) }
     var scheduleChanged by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val themeMode by theme.mode.collectAsStateWithLifecycle()
+    var working by remember { mutableStateOf(false) }
+    var storageError by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) scope.launch {
+            working = true
+            storageError = false
+            try {
+                withContext(Dispatchers.IO) { vm.setDownloadStorage(uri) }
+                step = 1
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { storageError = true }
+            finally { working = false }
+        }
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun finish() {
         pinnedPrefs.edit().putStringSet("pinned", pinned).apply()
@@ -55,12 +83,43 @@ internal fun FuyuOnboarding(vm: MangaViewModel, onFinish: () -> Unit) {
         onFinish()
     }
     BackHandler { if (step > 0) step-- else onFinish() }
+    if (step == 0) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().padding(24.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(uiText(R.string.onboarding_welcome), style = MaterialTheme.typography.headlineMedium)
+                Text(uiText(R.string.onboarding_description))
+                Text(uiText(R.string.language_title), style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("system" to uiText(R.string.language_system), "ru" to "Русский", "en" to "English").forEach { (id, label) ->
+                        FilterChip(selected = UiLanguage.selected(context) == id,
+                            onClick = { UiLanguage.select(context, id) }, label = { Text(label) })
+                    }
+                }
+                Text(uiText(R.string.ui_405), style = MaterialTheme.typography.titleMedium)
+                listOf(THEME_SYSTEM to R.string.ui_406, THEME_LIGHT to R.string.ui_407,
+                    THEME_DARK to R.string.ui_408, THEME_AMOLED to R.string.ui_409).forEach { (id, label) ->
+                    FilterChip(selected = themeMode == id, onClick = { theme.setMode(id) }, label = { Text(uiText(label)) })
+                }
+                Text(uiText(R.string.onboarding_storage_hint))
+                Button(enabled = !working, onClick = {
+                    try { vm.setDownloadStorage(null); step = 1 }
+                    catch (_: Exception) { storageError = true }
+                }) { Text(uiText(R.string.storage_internal)) }
+                Button(enabled = !working, onClick = { picker.launch(null) }) { Text(uiText(R.string.onboarding_choose_folder)) }
+                if (working) CircularProgressIndicator()
+                if (storageError) Text(uiText(R.string.onboarding_storage_error), color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = !working, onClick = onFinish) { Text(uiText(R.string.onboarding_skip)) }
+            }
+        }
+        return
+    }
     Scaffold(topBar = {
         TopAppBar(title = { Text(uiText(R.string.onboarding_title)) }, navigationIcon = {
             IconButton(onClick = { if (step > 0) step-- else onFinish() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back))
             }
-        }, actions = { TextButton(onClick = onFinish) { Text(uiText(R.string.onboarding_skip)) } })
+        }, actions = { TextButton(onClick = ::finish) { Text(uiText(R.string.onboarding_skip)) } })
     }, bottomBar = {
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.End) {
             Button(onClick = { if (step < 2) step++ else finish() }) {
@@ -69,10 +128,6 @@ internal fun FuyuOnboarding(vm: MangaViewModel, onFinish: () -> Unit) {
         }
     }) { pad ->
         when (step) {
-            0 -> Column(Modifier.padding(pad).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(uiText(R.string.onboarding_welcome), style = MaterialTheme.typography.headlineMedium)
-                Text(uiText(R.string.onboarding_description), style = MaterialTheme.typography.bodyLarge)
-            }
             1 -> Column(Modifier.padding(pad).padding(horizontal = 16.dp)) {
                 Text(uiText(R.string.onboarding_sources), style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(query, { query = it }, label = { Text(uiText(R.string.action_search)) },
@@ -90,7 +145,7 @@ internal fun FuyuOnboarding(vm: MangaViewModel, onFinish: () -> Unit) {
                         }
                 }
             }
-            else -> Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            else -> Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(uiText(R.string.fuyu_reader_mode), style = MaterialTheme.typography.titleLarge)
                 MangaReaderMode.entries.forEach { option ->
                     SettingsRadioRow(modeLabel(option), mode == option) { mode = option }

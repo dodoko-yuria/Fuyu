@@ -4,6 +4,8 @@ package dev.fuyu.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -18,6 +20,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,6 +35,7 @@ import dev.fuyu.app.uiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -47,28 +55,30 @@ internal class DiscoveryCache {
     var searchFailed by mutableIntStateOf(0)
     var searchKey: Pair<String, List<String>>? = null
     var searchComplete = false
+    var searchGeneration = 0
 
     fun clearSearch() {
+        searchGeneration++
         searchResults.clear(); searchOffsets.clear(); searchErrors.clear(); searchLoading.clear(); searchDone = 0; searchFailed = 0; searchKey = null; searchComplete = false
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FuyuFeed(vm: MangaViewModel, cache: DiscoveryCache, bottomBar: @Composable () -> Unit,
+internal fun FuyuFeed(vm: MangaViewModel, cache: DiscoveryCache, root: @Composable (content: @Composable () -> Unit) -> Unit,
     updateRequest: Int = 0, onSearch: () -> Unit, onSearchTitle: (String) -> Unit) {
     val events by vm.updates.collectAsStateWithLifecycle()
     val entries by vm.entries.collectAsStateWithLifecycle()
     val busy by vm.checking.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var updateSettings by rememberSaveable { mutableStateOf(false) }
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var handledUpdate by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(updateRequest) {
-        if (updateRequest > handledUpdate) { tab = 0; expanded = false; handledUpdate = updateRequest }
+        if (updateRequest > handledUpdate) { tab = 0; expanded = null; handledUpdate = updateRequest }
     }
     var loading by remember { mutableStateOf(false) }
-    var reload by remember { mutableIntStateOf(0) }
+    var reload by remember { mutableIntStateOf(1) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
     var recommendationSettings by rememberSaveable { mutableStateOf(false) }
@@ -77,10 +87,12 @@ internal fun FuyuFeed(vm: MangaViewModel, cache: DiscoveryCache, bottomBar: @Com
         return
     }
     if (updateSettings) { UpdateSettingsPage(vm) { updateSettings = false }; return }
-    BackHandler(enabled = expanded) { expanded = false }
+    BackHandler(enabled = expanded != null) { expanded = null }
+    fun switchTab(next: Int) { tab = next; expanded = null }
+    root {
     Scaffold(topBar = {
         TopAppBar(title = { Text(uiText(R.string.fuyu_feed)) }, navigationIcon = {
-            if (expanded) IconButton(onClick = { expanded = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
+            if (expanded != null) IconButton(onClick = { expanded = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
         }, actions = {
             IconButton(onClick = { if (tab == 0) vm.checkUpdates() else reload++ }, enabled = !busy && !loading) {
                 Icon(Icons.Default.Refresh, uiText(R.string.ui_171))
@@ -93,11 +105,11 @@ internal fun FuyuFeed(vm: MangaViewModel, cache: DiscoveryCache, bottomBar: @Com
                 IconButton(onClick = onSearch) { Icon(Icons.Default.Search, uiText(R.string.fuyu_global_search)) }
             }
         })
-    }, bottomBar = bottomBar, snackbarHost = { FuyuSnackbarHost(snackbar) }) { pad ->
+    }, snackbarHost = { FuyuSnackbarHost(snackbar) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (!expanded) TabRow(selectedTabIndex = tab) {
-                Tab(tab == 0, onClick = { tab = 0 }, text = { Text(uiText(R.string.fuyu_updates)) })
-                Tab(tab == 1, onClick = { tab = 1 }, text = { Text(uiText(R.string.fuyu_recommendations)) })
+            TabRow(selectedTabIndex = tab, divider = {}) {
+                Tab(tab == 0, onClick = { switchTab(0) }, text = { Text(uiText(R.string.fuyu_updates)) })
+                Tab(tab == 1, onClick = { switchTab(1) }, text = { Text(uiText(R.string.fuyu_recommendations)) })
             }
             if (busy || loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (tab == 0) {
@@ -110,8 +122,8 @@ internal fun FuyuFeed(vm: MangaViewModel, cache: DiscoveryCache, bottomBar: @Com
                         }
                     }
                     if (visible.isNotEmpty()) {
-                        item { FeedHeader(uiText(R.string.fuyu_recent_updates), if (!expanded) ({ expanded = true }) else null) }
-                        if (!expanded) item {
+                        item { FeedHeader(uiText(R.string.fuyu_recent_updates), if (expanded == null) ({ expanded = "updates" }) else null) }
+                        if (expanded == null) item {
                             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(visible.take(12), key = { it.first.key }) { (_, entry) ->
                                     FeedShelfCard(entry, vm, Modifier.width(110.dp))
@@ -123,16 +135,35 @@ internal fun FuyuFeed(vm: MangaViewModel, cache: DiscoveryCache, bottomBar: @Com
                                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
-                        if (expanded) item {
+                        if (expanded == null) {
+                            val days = visible.groupBy { eventDay(it.first.time) }
+                            days.forEach { (day, rows) ->
+                                item(key = "day:$day") { FeedHeader(day) }
+                                items(rows, key = { "event:" + it.first.key }) { (event, entry) ->
+                                    ListItem(headlineContent = { Text(entry.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                        supportingContent = { Text(uiText(R.string.fuyu_chapters_count, event.count),
+                                            color = MaterialTheme.colorScheme.primary) },
+                                        leadingContent = { ShelfCover(entry, vm, Modifier.width(48.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp))) },
+                                        modifier = Modifier.clickable { vm.openSaved(entry) })
+                                }
+                            }
+                        } else item {
                             TextButton(onClick = vm::clearUpdates, modifier = Modifier.padding(horizontal = 16.dp)) { Text(uiText(R.string.action_delete)) }
                         }
                     }
                 }
             } else {
-                RecommendationContent(vm, cache, reload, expanded, { expanded = true }, { loading = it }, onSearchTitle)
+                RecommendationContent(vm, cache, reload, expanded, { expanded = it }, { loading = it }, onSearchTitle)
             }
         }
     }
+    }
+
+}
+
+private fun eventDay(time: Long): String {
+    val locale = java.util.Locale.getDefault()
+    return java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale).format(java.util.Date(time))
 }
 
 @Composable
@@ -162,7 +193,7 @@ internal fun DiscoveryCard(manga: Manga, vm: MangaViewModel, modifier: Modifier)
     }
 }
 
-/** Search runs only after submission, with bounded parallel requests and cancellation on leaving. */
+/** The draft stays separate from the submitted query and its cached results. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initialQuery: String? = null, onBack: () -> Unit) {
@@ -174,109 +205,226 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
             vm.sources.filter { sourceRank(it.locale) == 1 }.take(3).map { it.name }
         })) }
     var history by remember { mutableStateOf(prefs.getString("history", "").orEmpty().split('\n').filter { it.isNotBlank() }) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
+    var linkTerm by rememberSaveable { mutableStateOf("") }
+    var editing by rememberSaveable { mutableStateOf(true) }
+    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var run by rememberSaveable { mutableIntStateOf(0) }
     var chooser by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     var linkError by remember { mutableStateOf(false) }
+    var linkBusy by remember { mutableStateOf(false) }
+    var linkJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scope = rememberCoroutineScope()
-    fun submit(value: String = query) {
-        val term = value.trim().take(500)
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val entries by vm.entries.collectAsStateWithLifecycle()
+    fun beginEditing() {
+        linkJob?.cancel()
+        linkBusy = false
+        editing = true
+    }
+    fun submit(value: String = input) {
+        val term = value.trim().take(2048)
         if (term.isBlank()) return
-        query = term
+        linkJob?.cancel()
+        input = term
+        editing = false
+        expanded = null
+        focusManager.clearFocus()
         history = (listOf(term) + history.filterNot { it.equals(term, true) }).take(30)
         prefs.edit().putString("history", history.joinToString("\n")).apply()
         if (term.startsWith("https://", true) || term.startsWith("http://", true)) {
-            scope.launch {
-                try { val manga = vm.resolveLink(term); if (manga != null) vm.openExternal(manga) else linkError = true }
-                catch (e: CancellationException) { throw e }
+            linkTerm = term
+            linkBusy = true
+            linkJob = scope.launch {
+                try {
+                    val manga = vm.resolveLink(term)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (manga != null) vm.openExternal(manga) else linkError = true
+                } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { linkError = true }
+                finally { linkBusy = false }
             }
-        } else if (selected.isNotEmpty()) { submitted = term; run++ }
+        } else {
+            linkTerm = ""
+            submitted = term
+            run++
+        }
     }
-    LaunchedEffect(initialQuery) { initialQuery?.let { submit(it) } }
-    val currentSources = remember(run) { vm.sources.filter { it.name in selected } }
-    suspend fun load(source: org.koitharu.kotatsu.parsers.model.ParserMangaSource, append: Boolean) {
+    fun back() {
+        when {
+            expanded != null -> expanded = null
+            editing && (submitted.isNotBlank() || linkTerm.isNotBlank()) -> {
+                editing = false
+                input = linkTerm.ifBlank { submitted }
+                focusManager.clearFocus()
+            }
+            else -> { linkJob?.cancel(); onBack() }
+        }
+    }
+    BackHandler(enabled = expanded != null || (editing && (submitted.isNotBlank() || linkTerm.isNotBlank()))) { back() }
+    LaunchedEffect(initialQuery) {
+        if (!initialQuery.isNullOrBlank() && submitted.isBlank() && linkTerm.isBlank()) submit(initialQuery)
+    }
+    val sources = remember(run, selected) { vm.sources.filter { it.name in selected } }
+    suspend fun load(source: ParserMangaSource, append: Boolean, term: String, generation: Int) {
         val id = source.name
-        if (cache.searchLoading[id] == true) return
+        if (generation != cache.searchGeneration || cache.searchLoading[id] == true) return
         cache.searchLoading[id] = true
         cache.searchErrors.remove(id)
         val offset = if (append) cache.searchOffsets[id] ?: 0 else 0
         try {
-            val page = vm.searchPage(source, submitted, offset)
+            val page = vm.searchPage(source, term, offset)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (generation != cache.searchGeneration) return
             val old = if (append) cache.searchResults[id].orEmpty() else emptyList()
-            val normalized = submitted.lowercase(java.util.Locale.ROOT)
-            cache.searchResults[id] = (old + page).distinctBy { it.id }.sortedWith(
+            val normalized = term.lowercase(java.util.Locale.ROOT)
+            val result = (old + page).distinctBy { it.id }.sortedWith(
                 compareBy<Manga> { when {
                     it.title.equals(normalized, true) -> 0
                     it.title.startsWith(normalized, true) -> 1
                     it.title.contains(normalized, true) -> 2
                     else -> 3
                 } }.thenBy { it.title.lowercase(java.util.Locale.ROOT) })
-            cache.searchOffsets[id] = if (cache.searchResults[id].orEmpty().size == old.size) -1 else offset + page.size
+            cache.searchResults[id] = result
+            cache.searchOffsets[id] = if (result.size == old.size) -1 else offset + page.size
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { cache.searchErrors[id] = true; cache.searchOffsets[id] = offset }
-        finally { cache.searchLoading.remove(id) }
+        catch (_: Exception) {
+            if (generation == cache.searchGeneration) { cache.searchErrors[id] = true; cache.searchOffsets[id] = offset }
+        } finally {
+            if (generation == cache.searchGeneration) cache.searchLoading.remove(id)
+        }
     }
     LaunchedEffect(run) {
         if (run == 0 || submitted.isBlank()) return@LaunchedEffect
-        val key = submitted to currentSources.map { it.name }
+        val term = submitted
+        val key = term to sources.map { it.name }
         if (cache.searchKey == key && cache.searchComplete) return@LaunchedEffect
         cache.clearSearch()
+        val generation = cache.searchGeneration
         cache.searchKey = key
         val semaphore = Semaphore(4)
         coroutineScope {
-            currentSources.forEach { source -> launch {
-                semaphore.withPermit { load(source, false); cache.searchDone++ }
+            sources.forEach { source -> launch {
+                semaphore.withPermit {
+                    load(source, false, term, generation)
+                    if (generation == cache.searchGeneration) cache.searchDone++
+                }
             } }
         }
-        cache.searchComplete = true
+        if (generation == cache.searchGeneration) cache.searchComplete = true
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(uiText(R.string.fuyu_global_search)) }, navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
-        }, actions = { IconButton(onClick = { chooser = true }) { Icon(Icons.Default.FilterList, uiText(R.string.home_sources)) } })
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                OutlinedTextField(query, { query = it }, singleLine = true, label = { Text(uiText(R.string.action_search)) },
-                    trailingIcon = { IconButton(onClick = { submit() }) { Icon(Icons.Default.Search, uiText(R.string.action_search)) } },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }))
-            }
-            if (run == 0 && history.isNotEmpty()) {
-                item { FeedHeader(uiText(R.string.search_recent)) }
-                items(history) { term -> ListItem(headlineContent = { Text(term) }, modifier = Modifier.clickable { submit(term) }) }
-                item { TextButton(onClick = { history = emptyList(); prefs.edit().remove("history").apply() }) {
-                    Text(uiText(R.string.search_clear_history)) } }
-            }
-            if (run > 0 && cache.searchDone < currentSources.size) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            if (run > 0) currentSources.forEach { source ->
-                val results = cache.searchResults[source.name].orEmpty()
-                val failed = cache.searchErrors[source.name] == true
-                val loading = cache.searchLoading[source.name] == true
-                if (results.isNotEmpty() || failed || loading) {
-                    item(key = "h:${source.name}") {
-                        FeedHeader(source.title, if (!loading && (failed || (cache.searchOffsets[source.name] ?: -1) >= 0))
-                            ({ scope.launch { load(source, !failed && results.isNotEmpty()) }; Unit }) else null)
-                    }
-                    if (results.isNotEmpty()) item(key = "r:${source.name}") {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(results, key = { it.id }) { manga -> DiscoveryCard(manga, vm, Modifier.width(110.dp)) }
-                        }
-                    }
-                    item(key = "more:${source.name}") {
-                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        else if (failed || (cache.searchOffsets[source.name] ?: -1) >= 0)
-                            TextButton(onClick = { scope.launch { load(source, results.isNotEmpty()) } }) {
-                                Text(uiText(if (failed) R.string.catalog_retry else R.string.search_more))
-                            }
+        TopAppBar(
+            title = {
+                if (editing) TextField(
+                    value = input, onValueChange = { input = it.take(2048) }, singleLine = true,
+                    placeholder = { Text(uiText(R.string.search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
+                    colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                ) else Column(Modifier.clickable { beginEditing() }) {
+                    Text(expanded?.let { id -> sources.find { it.name == id }?.title } ?: linkTerm.ifBlank { submitted },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(uiText(R.string.search_results), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            navigationIcon = { IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
+            actions = {
+                if (editing) {
+                    if (input.isNotBlank()) IconButton(onClick = { input = "" }) { Icon(Icons.Default.Close, uiText(R.string.ui_107)) }
+                    IconButton(onClick = { submit() }, enabled = input.isNotBlank()) { Icon(Icons.Default.Search, uiText(R.string.action_search)) }
+                } else IconButton(onClick = { beginEditing() }) { Icon(Icons.Default.Search, uiText(R.string.action_search)) }
+                IconButton(onClick = { chooser = true }) { Icon(Icons.Default.FilterList, uiText(R.string.home_sources)) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text(uiText(R.string.search_clear_history)) }, enabled = history.isNotEmpty(),
+                            onClick = { history = emptyList(); prefs.edit().remove("history").apply(); menu = false })
                     }
                 }
+            },
+        )
+    }) { pad ->
+        if (editing) {
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            val term = input.trim().take(500)
+            val suggestions = remember(entries, term) {
+                if (term.isBlank()) emptyList() else entries.filter { it.title.contains(term, true) }
+                    .sortedWith(compareByDescending<ShelfEntry> { it.favorite }.thenByDescending { it.lastRead }).take(8)
             }
-            if (run > 0 && cache.searchDone == currentSources.size && cache.searchResults.values.all { it.isEmpty() } && cache.searchErrors.isEmpty())
-                item { Text(uiText(R.string.library_no_results), Modifier.padding(16.dp)) }
+            val recent = remember(history, term) { history.filter { term.isBlank() || it.contains(term, true) } }
+            LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+                if (suggestions.isNotEmpty()) item { SectionTitle(uiText(R.string.search_local_suggestions)) }
+                items(suggestions, key = { "local:" + it.key }) { entry ->
+                    ListItem(
+                        headlineContent = { Text(entry.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(uiText(if (entry.favorite) R.string.ui_205 else R.string.ui_109)) },
+                        leadingContent = { ShelfCover(entry, vm, Modifier.width(36.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp))) },
+                        trailingContent = { IconButton(onClick = { input = entry.title }) { Icon(Icons.Default.NorthWest, uiText(R.string.search_reuse)) } },
+                        modifier = Modifier.clickable { if (!vm.openSaved(entry)) linkError = true },
+                    )
+                }
+                items(recent, key = { "recent:" + it }) { term ->
+                    ListItem(headlineContent = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingContent = { Icon(Icons.Default.History, null) },
+                        trailingContent = { IconButton(onClick = { input = term }) { Icon(Icons.Default.NorthWest, uiText(R.string.search_reuse)) } },
+                        modifier = Modifier.clickable { submit(term) })
+                }
+            }
+        } else if (linkTerm.isNotBlank()) {
+            Column(Modifier.padding(pad).fillMaxSize().padding(16.dp)) {
+                if (linkBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (linkError) TextButton(onClick = { submit(linkTerm) }) { Text(uiText(R.string.catalog_retry)) }
+            }
+        } else {
+            val selectedSource = expanded?.let { id -> sources.find { it.name == id } }
+            LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (cache.searchDone < sources.size) item {
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val progress = cache.searchDone.toFloat() / sources.size.coerceAtLeast(1)
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        Text("${cache.searchDone} / ${sources.size}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                val groups = if (selectedSource == null) sources.filter {
+                    cache.searchResults[it.name].orEmpty().isNotEmpty() || cache.searchErrors[it.name] == true ||
+                        cache.searchLoading[it.name] == true
+                } else listOf(selectedSource)
+                groups.forEach { source ->
+                    val results = cache.searchResults[source.name].orEmpty()
+                    val failed = cache.searchErrors[source.name] == true
+                    val loading = cache.searchLoading[source.name] == true
+                    item(key = "h:${source.name}") {
+                        FeedHeader(source.title, if (selectedSource == null && results.isNotEmpty()) ({ expanded = source.name }) else null)
+                    }
+                    if (selectedSource == null && results.isNotEmpty()) item(key = "r:${source.name}") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(results.take(12), key = { it.id }) { manga -> DiscoveryCard(manga, vm, Modifier.width(110.dp)) }
+                        }
+                    }
+                    if (selectedSource != null) items(results.chunked(3), key = { "row:" + it.first().id }) { row ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { manga -> DiscoveryCard(manga, vm, Modifier.weight(1f)) }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    if (loading) item(key = "p:${source.name}") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
+                    else if (failed || (selectedSource != null && (cache.searchOffsets[source.name] ?: -1) >= 0)) item(key = "m:${source.name}") {
+                        TextButton(onClick = { scope.launch { load(source, results.isNotEmpty(), submitted, cache.searchGeneration) } },
+                            modifier = Modifier.padding(horizontal = 16.dp)) {
+                            Text(uiText(if (failed) R.string.catalog_retry else R.string.search_more))
+                        }
+                    }
+                }
+                if (cache.searchDone == sources.size && cache.searchResults.values.all { it.isEmpty() } && cache.searchErrors.isEmpty())
+                    item { Text(uiText(R.string.library_no_results), Modifier.padding(16.dp)) }
+            }
         }
     }
     if (linkError) FuyuAlertDialog(onDismissRequest = { linkError = false }, title = { Text(uiText(R.string.link_unresolved)) },
@@ -289,13 +437,18 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
                 TopAppBar(title = { Text(uiText(R.string.home_sources)) }, navigationIcon = {
                     IconButton(onClick = { chooser = false }) { Icon(Icons.Default.Close, uiText(R.string.action_close)) }
                 }, actions = { TextButton(onClick = {
-                    selected = ArrayList(draft); prefs.edit().putStringSet("sources", draft).apply(); chooser = false
+                    if (selected.toSet() != draft) {
+                        selected = ArrayList(draft)
+                        prefs.edit().putStringSet("sources", draft).apply()
+                        if (submitted.isNotBlank()) { expanded = null; run++ }
+                    }
+                    chooser = false
                 }) { Text(uiText(R.string.action_apply)) } })
             }) { pad ->
                 LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-                    vm.sources.groupBy { it.locale }.entries.sortedBy { sourceRank(it.key) }.forEach { (lang, sources) ->
+                    vm.sources.groupBy { it.locale }.entries.sortedBy { sourceRank(it.key) }.forEach { (lang, list) ->
                         item { SectionTitle(sourceLanguage(lang)) }
-                        items(sources, key = { it.name }) { source ->
+                        items(list, key = { it.name }) { source ->
                             FuyuCheckRow(source.title, source.name in draft) { checked ->
                                 draft = if (checked) draft + source.name else draft - source.name
                             }

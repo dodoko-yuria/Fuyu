@@ -125,4 +125,26 @@
     <string name="onboarding_description">Choose sources and reading options. You can change them later in Settings.</string>
     <string name="onboarding_sources">Pin your preferred sources</string>
     <string name="onboarding_updates">Check for updates automatically</string>
+    <string name="title_continue">Continue: %1$s</string>
+    <string name="image_save">Save image</string>
+    <string name="image_saved">Image saved</string>
+    <string name="image_save_failed">Could not save image</string>
+    <plurals name="chapter_count">
+        <item quantity="one">%d chapter</item>
+        <item quantity="other">%d chapters</item>
+    </plurals>
+    <string name="settings_category_count">Categories: %1$d</string>
+    <string name="settings_recommendation_summary">Recommendation sources and collections</string>
+    <string name="search_hint">Search title or link</string>
+    <string name="search_results">Search results</string>
+    <string name="search_local_suggestions">Library and history</string>
+    <string name="search_reuse">Reuse query</string>
+    <string name="fuyu_download_queue_title">Download queue</string>
+    <string name="download_queue_empty">The queue is empty</string>
+    <string name="download_clear_history">Clear download history</string>
+    <string name="download_clear_history_hint">Downloaded files will remain on the device.</string>
+    <string name="source_language_groups">Sources by language (%1$d)</string>
+    <string name="onboarding_storage_hint">Choose where new downloads are stored. Existing files can be moved later in storage settings.</string>
+    <string name="onboarding_choose_folder">Choose folder</string>
+    <string name="onboarding_storage_error">Could not select the folder.</string>
 </resources>

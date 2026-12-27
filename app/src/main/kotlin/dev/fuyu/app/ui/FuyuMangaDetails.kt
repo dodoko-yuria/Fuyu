@@ -25,10 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
+import dev.fuyu.app.UiLanguage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
 import dev.fuyu.app.manga.*
@@ -49,6 +49,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
     val entries by vm.entries.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
@@ -61,7 +62,9 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     var options by remember(manga.source.name, manga.id) { mutableStateOf(initial) }
     fun updateOptions(value: TitlePreferences) {
         options = value
-        vm.saveTitlePreferences(raw, value)
+        // Reader preferences may have changed since this screen was opened.
+        val current = vm.titlePreferences(raw)
+        vm.saveTitlePreferences(raw, value.copy(readerMode = current.readerMode, crop = current.crop))
     }
     val branches = all.map(::chapterBranch).distinct()
     val activeBranch = options.branch?.takeIf { it in branches } ?: branches.firstOrNull().orEmpty()
@@ -69,8 +72,9 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     val translators = translatorCounts(inBranch)
     val activeTranslator = options.translator?.takeIf { value -> translators.any { it.first == value } }
         ?: translators.firstOrNull()?.first.orEmpty()
+    val resume = resumeChapter(all, vm.position(raw), activeBranch, activeTranslator, translators.size > 1)
     val downloadedIds = downloads.filter { it.entry.key == mangaKey(manga.source.name, manga.id) }.mapTo(hashSetOf()) { it.chapterId }
-    var expanded by rememberSaveable(manga.id) { mutableStateOf(false) }
+    var expanded by rememberSaveable(manga.source.name, manga.id) { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -78,7 +82,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     var assign by remember { mutableStateOf(false) }
     var cover by remember { mutableStateOf(false) }
     var removeDownload by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var selected by remember(manga.id) { mutableStateOf(emptySet<Long>()) }
+    var selected by remember(manga.source.name, manga.id) { mutableStateOf(emptySet<Long>()) }
     var anchor by remember { mutableStateOf<Long?>(null) }
     val selecting = selected.isNotEmpty()
     fun matches(id: Long, values: Set<Long>, mode: Int) = mode == 0 || (id in values) == (mode == 1)
@@ -111,7 +115,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                 } },
                 actions = {
                     if (!searchOpen) {
-                        IconButton(onClick = { vm.toggleFavorite(raw); if (!favorite) assign = true }) {
+                        IconButton(onClick = { vm.toggleFavorite(raw); if (!favorite && categories.categories.any { !it.system }) assign = true }) {
                             Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 uiText(if (favorite) R.string.favorite_remove else R.string.favorite_add))
                         }
@@ -120,20 +124,20 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem(text = { Text(uiText(R.string.ui_171)) }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
                                     enabled = !s.loading, onClick = { menu = false; vm.refreshDetails() })
+                                if (favorite) DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
+                                    onClick = { menu = false; assign = true })
                                 DropdownMenuItem(text = { Text(uiText(R.string.edit_manga)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
                                     enabled = !s.loading && s.error == null, onClick = { menu = false; vm.openEditor() })
                                 if (favorite) DropdownMenuItem(text = { Text(uiText(R.string.migration_title)) },
                                     leadingIcon = { Icon(Icons.Default.SwapHoriz, null) }, enabled = !s.loading && s.error == null,
                                     onClick = { menu = false; vm.openMigration() })
-                                if (favorite) DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
-                                    onClick = { menu = false; assign = true })
+                                if (manga.publicUrl.startsWith("https://") || manga.publicUrl.startsWith("http://")) DropdownMenuItem(
+                                    text = { Text(uiText(R.string.manga_open_site)) }, leadingIcon = { Icon(Icons.Default.OpenInBrowser, null) },
+                                    onClick = { menu = false; onOpenWeb(manga.publicUrl) })
                                 DropdownMenuItem(text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
                                     onClick = { menu = false; searchOpen = true })
                                 DropdownMenuItem(text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) },
                                     onClick = { menu = false; filters = true })
-                                if (manga.publicUrl.startsWith("https://") || manga.publicUrl.startsWith("http://")) DropdownMenuItem(
-                                    text = { Text(uiText(R.string.manga_open_site)) }, leadingIcon = { Icon(Icons.Default.OpenInBrowser, null) },
-                                    onClick = { menu = false; onOpenWeb(manga.publicUrl) })
                             }
                         }
                     }
@@ -141,23 +145,24 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             )
         },
         bottomBar = {
-            if (selecting) Surface(color = MaterialTheme.colorScheme.background) {
+            if (selecting) {
                 val allRead = selected.all { it in read }
                 val allMarked = selected.all { it in marked }
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+                    .navigationBarsPadding().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     IconButton(onClick = {
                         all.filter { it.id in selected && ((it.id in marked) == allMarked) }.forEach { vm.toggleBookmark(raw, it) }
                         selected = emptySet(); anchor = null
                     }) { Icon(if (allMarked) Icons.Default.BookmarkRemove else Icons.Default.BookmarkAdd, uiText(R.string.fuyu_bookmarks)) }
-                    if (selected.any { it in downloadedIds }) IconButton(onClick = {
-                        removeDownload = selected.filter { it in downloadedIds }.mapTo(hashSetOf()) { mangaKey(manga.source.name, manga.id, it) }
-                    }) { Icon(Icons.Default.Delete, uiText(R.string.title_remove_downloads)) }
-                    IconButton(onClick = { vm.downloadChapters(raw, all.filter { it.id in selected }); selected = emptySet(); anchor = null }) {
-                        Icon(Icons.Default.Download, uiText(R.string.library_download_title))
-                    }
                     IconButton(onClick = { vm.setChaptersRead(raw, selected, !allRead); selected = emptySet(); anchor = null }) {
                         Icon(if (allRead) Icons.Default.RemoveDone else Icons.Default.DoneAll, uiText(if (allRead) R.string.ui_211 else R.string.ui_210))
                     }
+                    IconButton(onClick = { vm.downloadChapters(raw, all.filter { it.id in selected }); selected = emptySet(); anchor = null }) {
+                        Icon(Icons.Default.Download, uiText(R.string.library_download_title))
+                    }
+                    IconButton(enabled = selected.any { it in downloadedIds }, onClick = {
+                        removeDownload = selected.filter { it in downloadedIds }.mapTo(hashSetOf()) { mangaKey(manga.source.name, manga.id, it) }
+                    }) { Icon(Icons.Default.Delete, uiText(R.string.title_remove_downloads)) }
                 }
             }
         },
@@ -166,6 +171,13 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             if (s.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             s.error?.let { error -> item { MangaError(error, vm::retry, onOpenWeb) } }
             item { MangaHeader(manga, vm, expanded, { expanded = !expanded }, { cover = true }) }
+            resume?.let { chapter ->
+                item {
+                    Button(onClick = { vm.openChapter(chapter) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Text(uiText(R.string.title_continue, chapterLabel(chapter)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             if (branches.size > 1) item {
                 Column(Modifier.padding(top = 8.dp)) {
                     Text(uiText(R.string.title_branch), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -185,7 +197,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                         translators.forEach { (name, count) ->
                             FilterChip(selected = name == activeTranslator, onClick = {
                                 updateOptions(options.copy(branch = activeBranch, translator = name)); selected = emptySet(); anchor = null
-                            }, label = { Text("${name.ifBlank { uiText(R.string.title_unknown_translator) }} · $count") })
+                            }, label = { Text("${name.ifBlank { uiText(R.string.title_unknown_translator) }} – ${UiLanguage.quantity(R.plurals.chapter_count, count, count)}") })
                         }
                     }
                 }
@@ -209,8 +221,10 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                         }
                     },
                     onClick = {
-                        if (selecting) selected = if (chapter.id in selected) selected - chapter.id else selected + chapter.id
-                        else vm.openChapter(chapter)
+                        if (selecting) {
+                            if (chapter.id in selected) selected = selected - chapter.id
+                            else { selected = selected + chapter.id; anchor = chapter.id }
+                        } else vm.openChapter(chapter)
                     }, onLongClick = {
                         val from = anchor?.let { id -> chapters.indexOfFirst { it.id == id } } ?: -1
                         selected = if (selecting && from >= 0 && chapter.id !in selected)
@@ -242,14 +256,10 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             TriStateFilter(R.string.fuyu_bookmarks, R.string.fuyu_not_bookmarked, draft.bookmarked) { draft = draft.copy(bookmarked = it) }
         }
     }
-    if (cover) FuyuDialog(onDismissRequest = { cover = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), systemBarBackground = Color.Black) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            MangaCover(manga, vm.coverLoader, Modifier.fillMaxSize(), large = true, scale = ContentScale.Fit)
-            IconButton(onClick = { cover = false }, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding()) {
-                Icon(Icons.Default.Close, uiText(R.string.action_close), tint = Color.White)
-            }
-        }
+    if (cover) {
+        val context = LocalContext.current
+        val request = remember(context, manga) { mangaCoverRequest(context, manga, large = true) }
+        MangaImageViewer(request, vm.coverLoader) { cover = false }
     }
 }
 

@@ -12,7 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,7 +38,7 @@ import org.koitharu.kotatsu.parsers.model.Manga
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, reload: Int,
-    expanded: Boolean, onExpand: () -> Unit, onLoading: (Boolean) -> Unit, onSearch: (String) -> Unit) {
+    expanded: String?, onExpand: (String) -> Unit, onLoading: (Boolean) -> Unit, onSearch: (String) -> Unit) {
     val context = LocalContext.current
     val options by vm.recommendationOptions.collectAsStateWithLifecycle()
     val entries by vm.entries.collectAsStateWithLifecycle()
@@ -96,28 +97,51 @@ internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, re
         if (local.isEmpty() && external.isEmpty()) item {
             Text(uiText(R.string.fuyu_recommend_hint), Modifier.padding(16.dp))
         }
-        if (local.isNotEmpty()) {
-            item { FeedHeader(uiText(R.string.fuyu_popular_sources), if (!expanded) ({ onExpand() }) else null) }
-            item {
+        if (local.isNotEmpty() && (expanded == null || expanded == "sources")) {
+            item { FeedHeader(uiText(R.string.fuyu_popular_sources), if (expanded == null) ({ onExpand("sources") }) else null) }
+            if (expanded == null) item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(if (expanded) local else local.take(24), key = { mangaKey(it.source.name, it.id) }) { manga ->
+                    items(local.take(12), key = { mangaKey(it.source.name, it.id) }) { manga ->
                         RecommendationCard(manga.title, Modifier.width(110.dp), onClick = { vm.openExternal(manga) },
                             onHide = { vm.hideRecommendation(mangaKey(manga.source.name, manga.id)) }) {
                             MangaCover(manga, vm.coverLoader, Modifier.fillMaxSize())
                         }
                     }
                 }
+            } else items(local.chunked(3), key = { "local:" + mangaKey(it.first().source.name, it.first().id) }) { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { manga ->
+                        RecommendationCard(manga.title, Modifier.weight(1f), { vm.openExternal(manga) },
+                            { vm.hideRecommendation(mangaKey(manga.source.name, manga.id)) }) {
+                            MangaCover(manga, vm.coverLoader, Modifier.fillMaxSize())
+                        }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
         external.groupBy { it.catalog }.forEach { (catalog, list) ->
-            item { FeedHeader(catalog) }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(list, key = { it.key }) { manga ->
-                        RecommendationCard(manga.title, Modifier.width(110.dp), onClick = { onSearch(manga.title) },
-                            onHide = { vm.hideRecommendation(manga.key) }) {
-                            AsyncImage(manga.cover, manga.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val id = "catalog:$catalog"
+            if (expanded == null || expanded == id) {
+                item { FeedHeader(catalog, if (expanded == null) ({ onExpand(id) }) else null) }
+                if (expanded == null) item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(list.take(12), key = { it.key }) { manga ->
+                            RecommendationCard(manga.title, Modifier.width(110.dp), { onSearch(manga.title) },
+                                { vm.hideRecommendation(manga.key) }, catalog) {
+                                AsyncImage(manga.cover, manga.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            }
                         }
+                    }
+                } else items(list.chunked(3), key = { "external:" + it.first().key }) { row ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { manga ->
+                            RecommendationCard(manga.title, Modifier.weight(1f), { onSearch(manga.title) },
+                                { vm.hideRecommendation(manga.key) }, catalog) {
+                                AsyncImage(manga.cover, manga.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -131,20 +155,22 @@ internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, re
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecommendationCard(title: String, modifier: Modifier, onClick: () -> Unit, onHide: () -> Unit,
-    cover: @Composable () -> Unit) {
+    catalog: String? = null, cover: @Composable () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Column(modifier.combinedClickable(onClick = onClick, onLongClick = { menu = true })) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)) {
             cover()
-            Box(Modifier.align(Alignment.TopEnd)) {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.MoreVert, null) }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(uiText(R.string.recommend_hide)) }, onClick = { menu = false; onHide() })
+            Surface(modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), shape = CircleShape) {
+                IconButton(onClick = onHide, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.ThumbDown, uiText(R.string.recommend_hide), Modifier.size(18.dp))
                 }
             }
         }
         Text(title, Modifier.padding(top = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+        if (catalog != null) Text(catalog, style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Adapt Sakura’s root navigation, welcome screen, title actions and full-screen cover viewer.
+- Add resume for the saved chapter in the selected branch and translation.
+- Move global search into the toolbar with local suggestions, source expansion and cached results.
+- Adapt reader controls, chapter sheet and settings menu while retaining manga gestures and modes.
+- Align feed sections and catalog filters; expose recommendation settings from Settings.
+- Separate download queue history from stored files and add history title actions and download filtering.
+
 ## 0.2.1
 
 - Add optional first-run setup for source pinning, reader mode and scheduled updates.
