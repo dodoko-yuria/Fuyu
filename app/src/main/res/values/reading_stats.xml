@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reading_stats_title">Статистика</string>
+    <string name="reading_stats_total">Общее время чтения</string>
+    <string name="reading_stats_duration">%1$d ч %2$d мин</string>
+    <string name="reading_stats_activity">Активность</string>
+    <string name="reading_stats_today">Сегодня</string>
+    <string name="reading_stats_week">Последние 7 дней</string>
+    <string name="reading_stats_month">Последние 30 дней</string>
+    <string name="reading_stats_minutes">%1$d мин</string>
+    <string name="reading_stats_per_title">Время по манге</string>
+    <string name="reading_stats_empty">Нет данных о чтении</string>
+    <string name="reading_stats_merge">Объединить статистику</string>
+    <string name="reading_stats_merge_target">Выберите мангу</string>
+    <string name="reading_stats_merge_confirm">Объединить статистику?</string>
+    <string name="reading_stats_merge_description">Перенести статистику «%1$s» в «%2$s»? Время и активность будут объединены. Сама манга не изменится.</string>
+    <string name="reading_stats_delete">Удалить статистику</string>
+    <string name="reading_stats_delete_title">Удалить статистику?</string>
+    <string name="reading_stats_delete_description">Статистика чтения этой манги будет удалена. Прогресс чтения сохранится.</string>
+    <string name="reading_stats_clear_description">Вся статистика чтения будет удалена. Прогресс чтения сохранится.</string>
+    <string name="reading_stats_error">Не удалось сохранить статистику</string>
+    <string name="reading_stats_search">Поиск</string>
+    <string name="reading_stats_merge_empty">Манга не найдена</string>
+    <string name="reading_stats_menu">Меню</string>
+    <string name="reading_stats_chapters_list">Список глав</string>
+    <string name="reading_storage_usage">Использование хранилища</string>
+    <string name="reading_storage_free">Свободно</string>
+    <string name="reading_storage_unknown">Неизвестно</string>
+    <string name="reading_storage_internal_cache">Кэш хранится во внутренней памяти.</string>
+    <string name="action_share">Поделиться</string>
+    <string name="action_open_browser">Открыть в браузере</string>
+</resources>

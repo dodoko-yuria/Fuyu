@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reading_stats_title">Statistics</string>
+    <string name="reading_stats_total">Total reading time</string>
+    <string name="reading_stats_duration">%1$d h %2$d min</string>
+    <string name="reading_stats_activity">Activity</string>
+    <string name="reading_stats_today">Today</string>
+    <string name="reading_stats_week">Last 7 days</string>
+    <string name="reading_stats_month">Last 30 days</string>
+    <string name="reading_stats_minutes">%1$d min</string>
+    <string name="reading_stats_per_title">Time per manga</string>
+    <string name="reading_stats_empty">No reading data yet</string>
+    <string name="reading_stats_merge">Merge statistics</string>
+    <string name="reading_stats_merge_target">Select manga</string>
+    <string name="reading_stats_merge_confirm">Merge statistics?</string>
+    <string name="reading_stats_merge_description">Move statistics from “%1$s” to “%2$s”? Reading time and activity will be combined. The manga will not change.</string>
+    <string name="reading_stats_delete">Delete statistics</string>
+    <string name="reading_stats_delete_title">Delete statistics?</string>
+    <string name="reading_stats_delete_description">Reading statistics for this manga will be deleted. Reading progress will be kept.</string>
+    <string name="reading_stats_clear_description">All reading statistics will be deleted. Reading progress will be kept.</string>
+    <string name="reading_stats_error">Could not save statistics</string>
+    <string name="reading_stats_search">Search</string>
+    <string name="reading_stats_merge_empty">No manga found</string>
+    <string name="reading_stats_menu">Menu</string>
+    <string name="reading_stats_chapters_list">Chapter list</string>
+    <string name="reading_storage_usage">Storage usage</string>
+    <string name="reading_storage_free">Free space</string>
+    <string name="reading_storage_unknown">Unknown</string>
+    <string name="reading_storage_internal_cache">The cache is stored in internal storage.</string>
+    <string name="action_share">Share</string>
+    <string name="action_open_browser">Open in browser</string>
+</resources>

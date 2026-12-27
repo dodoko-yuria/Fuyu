@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Slider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -259,34 +261,21 @@ internal fun MangaReaderScreen(
             visible = controls, enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it }, modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            Row(Modifier.fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .then(Modifier.navigationBarsPadding()).padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                val previous = vm.adjacentChapter(-1)
-                val next = vm.adjacentChapter(1)
-                IconButton(onClick = { previous?.let(vm::openChapter) }, enabled = previous != null) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, uiText(R.string.manga_previous_chapter))
-                }
-                Slider(value = drag ?: state.pageIndex.toFloat(),
-                    onValueChange = { drag = it },
-                    onValueChangeFinished = {
-                        drag?.let { seek = ReaderSeek(it.toInt().coerceIn(session.pages.indices), (seek?.revision ?: 0) + 1) }
-                        drag = null
-                    }, valueRange = 0f..session.pages.lastIndex.coerceAtLeast(1).toFloat(),
-                    enabled = session.pages.size > 1, modifier = Modifier.weight(1f))
-                IconButton(onClick = { next?.let(vm::openChapter) }, enabled = next != null) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, uiText(R.string.manga_next_chapter))
-                }
-                IconButton(onClick = { sheet = "chapters" }) {
-                    Icon(Icons.AutoMirrored.Filled.List, uiText(R.string.fuyu_chapters_count, session.manga.chapters.orEmpty().size))
-                }
-                if (session.manga.publicUrl.startsWith("https://") || session.manga.publicUrl.startsWith("http://")) {
-                    IconButton(onClick = { onOpenWeb(session.manga.publicUrl) }) {
-                        Icon(Icons.Default.Public, uiText(R.string.manga_open_site))
-                    }
-                }
-            }
+            val previous = vm.adjacentChapter(-1)
+            val next = vm.adjacentChapter(1)
+            ReaderBottomBar(
+                previousEnabled = previous != null, nextEnabled = next != null,
+                chaptersEnabled = session.manga.chapters.orEmpty().isNotEmpty(),
+                siteEnabled = session.manga.publicUrl.startsWith("https://") || session.manga.publicUrl.startsWith("http://"),
+                page = drag ?: state.pageIndex.toFloat(), lastPage = session.pages.lastIndex,
+                onPrevious = { previous?.let(vm::openChapter) }, onNext = { next?.let(vm::openChapter) },
+                onChapters = { sheet = "chapters" }, onSite = { onOpenWeb(session.manga.publicUrl) },
+                onPageChange = { drag = it },
+                onPageChangeFinished = {
+                    drag?.let { seek = ReaderSeek(it.toInt().coerceIn(session.pages.indices), (seek?.revision ?: 0) + 1) }
+                    drag = null
+                },
+            )
         }
         if (!controls) {
             dev.fuyu.app.ui.reader.ReaderInfoBar(
@@ -537,7 +526,9 @@ private fun MangaPageView(
             page == null -> CircularProgressIndicator()
             else -> {
                 val context = LocalContext.current
-                // Decode with bounded dimensions, not an entire chapter or unbounded full-resolution bitmap.
+                var useTiles by remember(page.file, crop, attempt) {
+                    mutableStateOf(page.height > 4096 && page.height > page.width * 2L)
+                }
                 val request = remember(context, page.file, crop, attempt) {
                     ImageRequest.Builder(context).data(page.file)
                         .size(2048, 4096)
@@ -566,26 +557,32 @@ private fun MangaPageView(
                         onTap = { p -> if (width > 0 && height > 0) onTap(p.x / width, p.y / height) },
                         onDoubleTap = { p -> transform(p, Offset.Zero, if (zoom > 1f) 1f / zoom else 2f) },
                     )
-                    AsyncImage(
-                        model = request,
-                        contentDescription = uiText(R.string.manga_page_number, index + 1),
-                        contentScale = ContentScale.Fit,
-                        onSuccess = { success ->
-                            if (continuous && crop) {
-                                val image = success.result.image
-                                if (image.width > 0 && image.height > 0) ratio = image.width.toFloat() / image.height
-                            } else if (continuous) ratio = page.aspectRatio
-                        },
-                        onError = { failure -> error = failure.result.throwable },
-                        modifier = if (continuous) {
-                            Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
-                                .width(maxWidth * continuousZoom).fillMaxHeight()
-                                .offset { IntOffset(continuousLeft.roundToInt(), 0) }
-                        } else Modifier.fillMaxSize().then(gestures).graphicsLayer {
-                            scaleX = zoom; scaleY = zoom
-                            translationX = offset.x; translationY = offset.y
-                        },
-                    )
+                    val imageModifier = if (continuous) {
+                        Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
+                            .width(maxWidth * continuousZoom).fillMaxHeight()
+                            .offset { IntOffset(continuousLeft.roundToInt(), 0) }
+                    } else Modifier.fillMaxSize().then(gestures).graphicsLayer {
+                        scaleX = zoom; scaleY = zoom
+                        translationX = offset.x; translationY = offset.y
+                    }
+                    if (useTiles) {
+                        MangaTiledImage(page, continuous, crop, imageModifier, uiText(R.string.manga_page_number, index + 1),
+                            onRatio = { ratio = it }, onFailure = { useTiles = false })
+                    } else {
+                        AsyncImage(
+                            model = request,
+                            contentDescription = uiText(R.string.manga_page_number, index + 1),
+                            contentScale = ContentScale.Fit,
+                            onSuccess = { success ->
+                                if (continuous && crop) {
+                                    val image = success.result.image
+                                    if (image.width > 0 && image.height > 0) ratio = image.width.toFloat() / image.height
+                                } else if (continuous) ratio = page.aspectRatio
+                            },
+                            onError = { failure -> error = failure.result.throwable },
+                            modifier = imageModifier,
+                        )
+                    }
                 }
             }
         }

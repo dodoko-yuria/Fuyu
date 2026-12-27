@@ -106,7 +106,8 @@ internal class MangaBackup(
                         else -> error("Unknown position key")
                     }
                 }
-                "fuyu_reading_stats" -> mapOf("entries" to string("entries").also { raw ->
+                "fuyu_reading_stats" -> buildMap<String, Any> {
+                    put("entries", string("entries").also { raw ->
                     val stats = JSONObject(raw)
                     for (key in stats.keys()) {
                         val item = stats.getJSONObject(key)
@@ -114,7 +115,18 @@ internal class MangaBackup(
                         require(item.getString("key").matches(Regex("[0-9a-f]{64}")))
                         require(item.getLong("millis") >= 0 && item.getInt("chapters") >= 0)
                     }
-                })
+                    })
+                    if (section.has("completed")) put("completed", string("completed").also { raw ->
+                        val identities = JSONObject(raw)
+                        val keyPattern = Regex("[0-9a-f]{64}")
+                        val tokenPattern = Regex("[0-9a-f]{64}:-?[0-9]+")
+                        for (key in identities.keys()) {
+                            require(key.matches(keyPattern))
+                            val ids = identities.getJSONArray(key)
+                            for (i in 0 until ids.length()) require(ids.getString(i).matches(tokenPattern))
+                        }
+                    })
+                }
                 "fuyu_recommendation_preferences" -> mapOf("settings" to string("settings").also { JSONObject(it) })
                 "fuyu_reader_preferences" -> mapOf("settings" to string("settings").also { JSONObject(it) })
                 "fuyu_title_preferences", "fuyu_catalog_preferences" -> buildMap<String, Any> {

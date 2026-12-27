@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2
+
+- Port Sakura’s statistics screen with a calendar, cover rows and actions to merge or delete reading statistics.
+- Restore visible reader toolbar icons and preserve chapter navigation across reader modes.
+- Decode long manga pages in regions to preserve detail while limiting bitmap memory.
+- Align cover loading, storage usage, source browser and log controls with Sakura.
+- Preserve existing reading statistics and keep completed-chapter counts independent of manual read flags.
+
 ## 0.3.1
 
 - Correct category management, assignment dialogs and network settings to match Sakura's components.

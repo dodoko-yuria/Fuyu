@@ -12,10 +12,17 @@ internal class MangaTrimTransformation : Transformation() {
     override val cacheKey: String = "fuyu-manga-trim-v1"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
-        // Work only on the decoded, downsampled bitmap. Do not remove more than 20% per edge.
+        val bounds = mangaTrimBounds(input)
+        return if (bounds.left == 0 && bounds.top == 0 && bounds.right == input.width && bounds.bottom == input.height) input
+        else Bitmap.createBitmap(input, bounds.left, bounds.top, bounds.width(), bounds.height())
+    }
+}
+
+/** Find uniform borders on a bounded bitmap, preserving edges when the guard is reached. */
+internal fun mangaTrimBounds(input: Bitmap): android.graphics.Rect {
         val w = input.width
         val h = input.height
-        if (w < 10 || h < 10) return input
+        if (w < 10 || h < 10) return android.graphics.Rect(0, 0, w, h)
         fun similar(a: Int, b: Int): Boolean =
             abs(Color.red(a) - Color.red(b)) <= 20 &&
                 abs(Color.green(a) - Color.green(b)) <= 20 &&
@@ -34,12 +41,9 @@ internal class MangaTrimTransformation : Transformation() {
         while (r < w / 5 && col(w - 1 - r)) r++
         while (t < h / 5 && row(t)) t++
         while (b < h / 5 && row(h - 1 - b)) b++
-        // If a uniform edge reaches the guard, leave it alone rather than chopping artwork.
         if (l == w / 5) l = 0
         if (r == w / 5) r = 0
         if (t == h / 5) t = 0
         if (b == h / 5) b = 0
-        return if (l + r + t + b == 0) input
-        else Bitmap.createBitmap(input, l, t, w - l - r, h - t - b)
-    }
+        return android.graphics.Rect(l, t, w - r, h - b)
 }

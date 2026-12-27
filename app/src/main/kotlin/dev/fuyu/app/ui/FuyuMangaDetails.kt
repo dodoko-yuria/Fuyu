@@ -273,7 +273,8 @@ private fun MangaHeader(n: Manga, vm: MangaViewModel, expanded: Boolean, onToggl
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.width(110.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MangaCover(n, vm.coverLoader, Modifier.width(110.dp).height(165.dp)
-                    .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onCover), large = true)
+                    .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable(enabled = !n.coverUrl.isNullOrBlank() || !n.largeCoverUrl.isNullOrBlank(), onClick = onCover), large = true)
                 val source = remember(n.source.name) {
                     n.source as? ParserMangaSource ?: vm.sources.find { it.name == n.source.name }
                 }

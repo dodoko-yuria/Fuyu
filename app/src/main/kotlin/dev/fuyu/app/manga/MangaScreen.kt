@@ -3,6 +3,7 @@ package dev.fuyu.app.manga
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,13 +55,25 @@ internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: Ma
     }
 }
 
+/** Sakura's cover surface and loading state, using the Fuyu source-aware loader. */
+@Composable
+internal fun CoverImage(model: Any?, loader: ImageLoader, modifier: Modifier, description: String? = null) {
+    var loading by remember(model) { mutableStateOf(model != null) }
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        AsyncImage(model = model, imageLoader = loader, contentDescription = description,
+            contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize(),
+            onLoading = { loading = true }, onSuccess = { loading = false }, onError = { loading = false })
+        if (loading && model != null) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+    }
+}
+
 @Composable
 internal fun MangaCover(manga: Manga, loader: ImageLoader, modifier: Modifier, large: Boolean = false, scale: ContentScale = ContentScale.Crop) {
     val context = LocalContext.current
     val url = if (large) manga.largeCoverUrl ?: manga.coverUrl else manga.coverUrl
-    val request = remember(context, url, manga.source.name) { mangaCoverRequest(context, manga, large) }
-    AsyncImage(model = request, imageLoader = loader, contentDescription = manga.title,
-        contentScale = scale, modifier = modifier)
+    val request = remember(context, url, manga.source.name, large) { mangaCoverRequest(context, manga, large) }
+    if (scale == ContentScale.Crop) CoverImage(if (url.isNullOrBlank()) null else request, loader, modifier, manga.title)
+    else AsyncImage(model = request, imageLoader = loader, contentDescription = manga.title, contentScale = scale, modifier = modifier)
 }
 
 internal fun mangaCoverRequest(context: android.content.Context, manga: Manga, large: Boolean): ImageRequest {

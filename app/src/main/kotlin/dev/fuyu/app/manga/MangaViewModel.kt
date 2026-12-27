@@ -603,20 +603,31 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
 
     val readingStats = repository.readingStats.entries
     fun recordReadingTime(manga: Manga, millis: Long) = repository.readingStats.record(manga, millis)
-    fun clearReadingStats() = repository.readingStats.clear()
+    suspend fun clearReadingStats() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        repository.readingStats.clear()
+    }
+    suspend fun forgetReadingStats(key: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        repository.readingStats.forget(key)
+    }
+    suspend fun mergeReadingStats(from: String, to: String, title: String) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val shelf = repository.shelf.entries.value.associateBy { it.key }
+            repository.readingStats.merge(from, to, title, shelf[from]?.completedChapters.orEmpty(), shelf[to]?.completedChapters.orEmpty())
+        }
 
     fun selectPage(index: Int) {
         val state = _state.value
         val session = state.session ?: return
         if (index !in session.pages.indices) return
+        if (index == session.pages.lastIndex) {
+            val key = mangaKey(session.manga.source.name, session.manga.id)
+            val entry = repository.shelf.entries.value.find { it.key == key }
+            repository.readingStats.recordCompleted(key, session.manga.title, session.chapter.id, entry?.completedChapters.orEmpty())
+        }
         if (index == state.pageIndex &&
             repository.positions.get(session.manga.source.name, session.manga.id) == MangaPosition(session.chapter.id, index)
         ) return
         repository.positions.save(session.manga.source.name, session.manga.id, session.chapter.id, index)
-        if (index == session.pages.lastIndex) {
-            val entry = repository.shelf.entries.value.find { it.key == mangaKey(session.manga.source.name, session.manga.id) }
-            if (session.chapter.id !in entry?.completedChapters.orEmpty()) repository.readingStats.record(session.manga, 0, chapter = true)
-        }
         repository.shelf.markRead(session.manga, session.chapter.id, index == session.pages.lastIndex)
         _state.update { it.copy(pageIndex = index) }
     }
@@ -626,8 +637,9 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         val entry = repository.shelf.entries.value.find {
             it.source == session.manga.source.name && it.id == session.manga.id
         }
+        val key = mangaKey(session.manga.source.name, session.manga.id)
+        repository.readingStats.recordCompleted(key, session.manga.title, session.chapter.id, entry?.completedChapters.orEmpty())
         if (session.chapter.id !in entry?.completedChapters.orEmpty()) {
-            repository.readingStats.record(session.manga, 0, chapter = true)
             repository.shelf.markRead(session.manga, session.chapter.id, completed = true)
         }
     }

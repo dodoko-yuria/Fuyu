@@ -1,85 +1,87 @@
 # Перенос интерфейса Sakura в Fuyu
 
-Эталон Sakura `708ecdffb9128dcf175a404e3097f60f70d9fa89`. Повторно проверен Fuyu `3a2396ed20d0a6136503cd946edf2cffa7a317ec`. Отчёт описывает изменения версии 0.3.1 и оставшиеся различия.
+Эталон Sakura `708ecdffb9128dcf175a404e3097f60f70d9fa89`. Исходная версия Fuyu `bc2d4fa0b96cd6a63d77ef1c01f2a505743feec8`, тег `v0.3.1`. При подготовке проверены обе ветки main. Исходники Sakura получены через авторизованный GitHub, содержимое 76 файлов UI сверено с Git blob SHA указанной ревизии. Sakura осталась без изменений.
 
-Пути Sakura указаны относительно `app/src/main/kotlin/dev/sakura/app/ui/`, пути Fuyu относительно `app/src/main/kotlin/dev/fuyu/app/`. В таблицах проверка «К» означает сравнение исходного кода, «С» означает сборку. Эти проверки не подтверждают визуальное совпадение на устройстве.
+Пути S отсчитываются от `app/src/main/kotlin/dev/sakura/app/ui/`, пути F от `app/src/main/kotlin/dev/fuyu/app/`. В таблицах указаны исходная функция, действующая функция Fuyu, маршрут и причины оставшихся различий. Сравнение исходников и сборка подтверждают структуру кода. Визуальная проверка на устройстве остаётся отдельной задачей.
 
-## A. Оболочка и первый запуск
+## Общие компоненты
 
-| Sakura | Fuyu | Расхождение и исправление | Отличие Fuyu | Проверка |
-|---|---|---|---|---|
-| `Nav.kt / SakuraNav, MainTabs` | `ui/FuyuHome.kt / FuyuHome, MainTabs` | Сверены порядок вкладок, вложенные экраны, сохранение состояния и потребление отступов | Маршруты и входящие ссылки используют навигацию Fuyu | К, С |
-| `settings/WelcomeGate.kt / WelcomeGate` | `ui/FuyuOnboarding.kt / FuyuOnboarding, shouldShowOnboarding` | Мастер сохранён для первого запуска. Удалён повторный вход из настроек и его обработчики | Выбор источников, режима читалки и места загрузки использует параметры Fuyu. Флаг завершения не сбрасывается | К, С |
-| `settings/SettingsScreen.kt / SettingsScreen` | `ui/FuyuSettings.kt / SettingsHub` | Убраны пункт быстрой настройки и связанный зазор | Остальные группы сохранены | К, С |
+`tools/audit_sakura_ui.py /путь/к/Sakura` сравнивает десять общих компонентов после замены имён пакетов и бренда. Для ревизии выше совпали `ReaderInfoBar`, `SortFilterDialog`, `ToolbarSearch`, `WindowSystemBars`, `SakuraCheckRow`, `SakuraTonalButton`, `SakuraSnackbar`, `SettingsScaffold`, `SettingsOptionDialog` и `MainTabOrderDialog`. Скрипт выводит только результат сравнения и пути.
 
-## B. Страница тайтла
+## Статистика
 
-| Sakura | Fuyu | Расхождение и исправление | Отличие Fuyu | Проверка |
-|---|---|---|---|---|
-| `novel/NovelScreen.kt / NovelScreen, Header` | `ui/FuyuMangaDetails.kt / FuyuMangaDetails, MangaHeader` | Сверены шапка, меню, обложка, значок источника и однострочная подпись. Назначение категорий в меню недоступно вне библиотеки | Обложка и метаданные приходят из парсера. Ветки и переводы остаются доступны | К, С |
-| `novel/NovelScreen.kt / ChapterRow, SelectionTopBar, SelectionBottomBar` | `ui/FuyuMangaDetails.kt / ChapterRow, FuyuMangaDetails` | Сверены состояния загрузки, отметки, выделение и сброс выбора при смене фильтров | Загрузки содержат страницы манги. Удаление подтверждается отдельно | К, С |
-| `novel/Translators.kt` | `manga/MangaTitlePreferences.kt`, `ui/FuyuMangaDetails.kt` | Сохраняются сортировка, фильтры, ветка и перевод для каждого тайтла. Состояние прокрутки сохраняется при возврате из читалки | Фильтруются ID глав и группы переводчиков парсера | К, С, Т |
-| `ImageViewer.kt / ImageViewer` | `ui/MangaImageViewer.kt / MangaImageViewer` | Сверены полноэкранный просмотр, жесты и сохранение обложки | Используются запрос и заголовки источника Fuyu | К, С |
-| `edit/EditNovelScreen.kt / EditNovelScreen` | `ui/FuyuEditManga.kt / FuyuEditManga` | Сверены редактирование полей, сброс и выбор обложки | Изменения хранятся отдельно от снимка парсера | К, С |
-| `novel/SourceMigrationScreen.kt / SourceMigrationScreen, matchChapters` | `ui/FuyuMigrationScreen.kt / FuyuMigrationScreen, MigrationTranslators` | Добавлен отдельный выбор переводчика для обеих сторон перед сопоставлением | Сопоставление учитывает ветку и группу перевода манги | К, С, Т |
+| S | F и маршрут | Перенос и различия |
+|---|---|---|
+| `settings/ReadingStatsPage.kt / ReadingStatsPage` | `ui/FuyuSettings.kt / FuyuSettings → STATS` → `ui/settings/ReadingStatsPage.kt / ReadingStatsPage` | Удалены старые `StatisticsSettings` и `StatRow`. Одна панель и одна прокрутка через `SettingsScaffold`. Общее время, число глав и три периода показаны одновременно. Календарь с переходами по месяцам и подсветкой активности сохраняет месяц при пересоздании. Будущий месяц недоступен. |
+| `StatisticsNovelRow` | `StatisticsTitleRow` | Строка с обложкой 48 × 72 dp, радиусом 6 dp, названием и временем. Используется общий `CoverImage`, в том числе при отсутствии обложки. Название и обложка берутся из текущих правок полки. Для удалённой с полки манги сохраняются время и последнее известное название. |
+| `StatisticsActionDialog`, `StatisticsActionRow`, `StatisticsMergePicker` | Одноимённые функции в `ui/settings/ReadingStatsPage.kt` | Действия строки открывают выбор цели с поиском, подтверждение объединения и удаление. Самослияние исключено. Объединение переносит дневные суммы. Удаление меняет только статистику. В меню панели сохранена очистка всей статистики с подтверждением. |
+| `data/ReadingStats.kt` | `manga/MangaReadingStats.kt`, `MangaViewModel.kt` | Сохраняется формат дневных записей v0.3.1. Миллисекунды суммируются до округления. Периоды включают локальную текущую дату, будущие даты исключены. Главы учитываются при достижении конца, повторное достижение не увеличивает счётчик. Ручные отметки полки не создают события. Для старых счётчиков без идентификаторов известные отмеченные главы используются при первом обращении как консервативная защита от повторного счёта. Различить старые ручные отметки и прочтения невозможно. При объединении идентификатор включает ключ исходника. Резервные копии поддерживают старый формат и новые идентификаторы. |
+| Подпись миграции Sakura | `ReadingStatsPage` | В v0.3.1 дневные записи уже существуют. Подпись о переносе старого общего времени не показывается. Точное число просмотренных страниц в статистике не хранится и не выводится. |
 
-## C. Библиотека и категории
+## Читалка
 
-| Sakura | Fuyu | Расхождение и исправление | Отличие Fuyu | Проверка |
-|---|---|---|---|---|
-| `library/LibraryScreen.kt / LibraryScreen, LibraryCard` | `ui/FuyuLibrary.kt / FuyuLibrary, LibraryCard` | Сверены сетка, список, вкладки и действия выделения. Изменения вида отслеживаются между библиотекой и историей | Счётчики относятся к главам манги | К, С |
-| `history/HistoryScreen.kt / HistoryScreen, HistoryCard` | `ui/FuyuHistory.kt / FuyuHistory, HistoryCard` | Добавлено наблюдение за настройками сетки и списка, сохранены группы по дням | Фильтр загрузок использует фактические скачанные главы | К, С |
-| `library/CategoryDialogs.kt / CategoryManageScreen, CategoryPage, CategoryVisibility, CategoryCoverStack` | `ui/CategoryScreens.kt / CategoryManageScreen, CategoryPage, CategoryCoverStack` | Отдельный заголовок управления, «Нет категории», «Пусто» или «Манга: N». Убрана вторая иконка скрытия системной категории, карандаш контурный. Фон обложки расположен под прозрачной заливкой | Системная категория сохраняет ID. Последнюю видимую категорию скрыть нельзя. Стопка использует реальные обложки и закрепления | К, С |
-| `library/CategoryOrderList.kt / CategoryOrderList`, `CategoryDialogs.kt / CategoryEditDialog, CategoryAssignDialog, BulkCategoryDialog` | `ui/CategoryOrderList.kt`, `ui/CategoryScreens.kt`, `ui/FuyuLibrary.kt / BulkCategoryDialog` | Сверены перестановка, создание, удаление и назначение. Диалоги используют общую оболочку Fuyu. Массовое назначение сохраняет смешанное состояние и применяет только выбранные изменения | Назначаются ключи манги. Обложки учитывают пользовательские правки | К, С |
-| `library/LibraryAppearanceDialog.kt, LibraryActionDialogs.kt, BookmarksScreen.kt` | `ui/library/LibraryAppearanceDialog.kt`, `ui/FuyuLibrary.kt`, `ui/FuyuBookmarks.kt`, `ui/FuyuDownloads.kt` | Сверены выбор вида, подтверждение удаления, пакетные загрузки и закладки | Операции выполняются над главами и файлами Fuyu | К, С |
+| S | F и маршрут | Перенос и различия |
+|---|---|---|
+| `reader/ReaderScreen.kt / ReaderScreen` | `manga/MangaReaderScreen.kt / MangaReaderScreen` → `ReaderBottomBar.kt / ReaderBottomBar` | Нижняя панель использует `LocalContentColor` из темы, фон `surfaceContainer`, системные отступы и порядок действий Sakura. Предыдущая и следующая главы отключаются независимо. Ползунок, список глав и сайт связаны с действиями Fuyu. Ссылка на сайт видна при наличии HTTP(S) URL. |
+| Верхняя панель и шторки `ReaderScreen`, `SheetHandle`, `MenuRow` | `MangaReaderScreen`, `ReaderSheetHandle`, `ReaderMenuRow` | Панель и обе шторки используют данные главы, ветки и переводчика Fuyu. Список прокручивается к текущей главе. Текстовая озвучка и перевод не переносятся. Режимы LTR, RTL, VERTICAL и WEBTOON сохранены. |
+| `reader/ReaderInfoBar.kt / ReaderInfoBar` | `ui/reader/ReaderInfoBar.kt` | Совпадение после нормализации имён пакетов подтверждено скриптом. |
+| Просмотр страниц манги | `manga/MangaImageTiles.kt`, `MangaTrimTransformation.kt`, `MangaReaderScreen.kt` | Ограничение запроса 2048 × 4096 могло уменьшать ширину длинных страниц при масштабировании FIT. Для длинных страниц добавлено декодирование участками с ограничением размера текстуры и числа одновременных декодирований. В WEBTOON декодируются видимые участки. Обрезка определяется по ограниченному превью. При неподдерживаемом формате или ориентации используется Coil. Качество исходного ответа конкретного источника без файла страницы проверить не удалось. |
 
-Для стопки сохранены размеры 68 × 88 dp, карточки 48 × 70 dp, радиус 5 dp и смещения 9 и 7 dp. Проверка 0, 1, 2 и 3+ тайтлов на двух устройствах остаётся открытой. Русские и английские подписи вынесены в отдельные ресурсы.
+## Навигация и тайтл
 
-## D. Источники и поиск
+| S | F и маршрут | Перенос и различия |
+|---|---|---|
+| `Nav.kt / SakuraNav, MainTabs` | `ui/FuyuHome.kt / FuyuHome, MainTabs` → `manga/MangaScreen.kt` | Пять вкладок, порядок из настроек, возврат из вложенных экранов и однократное потребление отступов. Fuyu использует состояние маршрута MangaViewModel. |
+| `settings/WelcomeGate.kt / WelcomeGate` | `ui/FuyuOnboarding.kt / FuyuOnboarding` → `FuyuHome` | Мастер первого запуска использует источники и режимы манги. Повторный запуск в настройках отсутствует. |
+| `novel/NovelScreen.kt / NovelScreen, Header` | `ui/FuyuMangaDetails.kt / FuyuMangaDetails, MangaHeader` → `MangaScreen / DETAILS` | Шапка, меню, обложка, однострочное имя источника, раскрытие описания. Действие продолжения появляется только при подходящей сохранённой позиции в ветке и переводе. Метаданные получает парсер манги. |
+| `ChapterRow, SelectionTopBar, SelectionBottomBar` в `novel/NovelScreen.kt` | `FuyuMangaDetails / ChapterRow`, выделение в `FuyuMangaDetails` | Состояния загрузки, закладки и прочтения, действия выделения и подтверждение удаления. Счётчики и ключи относятся к главам манги. Перевод текста отсутствует. |
+| `novel/Translators.kt`, диалог сортировки | `manga/MangaTitlePreferences.kt`, `FuyuMangaDetails`, `ui/SortFilterDialog.kt` | Выбор ветки и переводчика, фильтры и порядок сохраняются для тайтла. Ключи и группы берутся из глав парсера. |
+| `ImageViewer.kt / ImageViewer` | `ui/MangaImageViewer.kt / MangaImageViewer` → нажатие обложки | Полноэкранный просмотр и жесты. Запрос обложки использует заголовки источника Fuyu. |
+| `edit/EditNovelScreen.kt / EditNovelScreen, ActionRow` | `ui/FuyuEditManga.kt / FuyuEditManga, EditAction, EditField` → `EDIT` | Поля, сбросы и выбор обложки. Данные пользовательских правок хранятся отдельно от результата парсера. |
+| `novel/SourceMigrationScreen.kt / SourceMigrationScreen` | `ui/FuyuMigrationScreen.kt / FuyuMigrationScreen, MigrationBranches, MigrationTranslators` → `MIGRATE` | Поиск и выбор обеих сторон. Ветки и переводчики нужны для сопоставления глав манги. |
 
-| Sakura | Fuyu | Расхождение и исправление | Отличие Fuyu | Проверка |
-|---|---|---|---|---|
-| `plugins/PluginsScreen.kt / PluginsScreen, SourceIcon` | `ui/FuyuSources.kt / FuyuSources, SourceRow, SourceIcon`, `ui/FuyuSourceSettings.kt` | Сверены группы языков, закрепление и настройки источника | Встроенные парсеры используют свои ConfigKey. Установка расширений LNReader отсутствует | К, С |
-| `browse/BrowseScreen.kt / BrowseScreen`, `browse/FiltersDialog.kt / FiltersDialog` | `ui/FuyuCatalog.kt / FuyuCatalog`, `ui/FuyuCatalogFilters.kt / CatalogFiltersDialog` | Сверены сетка, сортировка, включение и исключение тегов, загрузка вариантов и повтор при ошибке | Фильтры и порядок ограничены возможностями конкретного парсера и сохраняются по источнику | К, С, Т |
-| `search/GlobalSearchScreen.kt / GlobalSearchScreen, SearchSection` | `ui/FuyuDiscovery.kt / FuyuGlobalSearch` | Сверены поиск, секции результатов, история и обработка ошибок | Локальные совпадения и запросы используют ключи Fuyu | К, С |
-| `feed/FeedScreen.kt / FeedScreen, FeedHeader` | `ui/FuyuDiscovery.kt / FuyuFeed, FeedHeader`, `ui/FuyuRecommendations.kt` | Сверены вкладки, карточки и раскрытие подборок | Обновления глав и рекомендации используют данные Fuyu | К, С |
-| `WebViewScreen.kt / WebViewScreen`, `ChallengeScreen.kt` | `ui/SourceBrowser.kt / SourceBrowser`, `manga/MangaScreen.kt / MangaError` | Сверены панели браузера, повтор и переход на сайт | При закрытии браузера перепроверяется сеанс источника | К, С |
+## Библиотека и история
 
-## E. Читалка
+| S | F и маршрут | Перенос и различия |
+|---|---|---|
+| `library/LibraryScreen.kt / LibraryScreen, LibraryCard` | `ui/FuyuLibrary.kt / FuyuLibrary, LibraryCard` → вкладка библиотеки | Категории, сетка и список, бейджи, выделение и меню. Прогресс рассчитывается по главам. |
+| `history/HistoryScreen.kt / HistoryScreen, HistoryCard` | `ui/FuyuHistory.kt / FuyuHistory, HistoryCard` → вкладка истории | Группы по локальным дням, фильтры и действия выделения. Даты и прогресс из полки Fuyu. |
+| `library/BookmarksScreen.kt / BookmarksScreen` | `ui/FuyuBookmarks.kt / FuyuBookmarks` → меню библиотеки | Закладки глав используют ключи манги. |
+| `library/CategoryDialogs.kt / CategoryManageScreen, CategoryPage, CategoryCoverStack` | `ui/CategoryScreens.kt / CategoryManageScreen, CategoryPage, CategoryCoverStack` → настройки библиотеки | Управление категориями, видимость и стопка обложек. Системная категория сохраняет ID. |
+| `library/CategoryOrderList.kt / CategoryOrderList` | `ui/CategoryOrderList.kt / CategoryOrderList` → управление категориями | Перестановка категорий использует порядок Fuyu. |
+| `CategoryEditDialog, CategoryAssignDialog, BulkCategoryDialog` | `CategoryScreens.kt / CategoryEditDialog, CategoryAssignDialog`, `FuyuLibrary.kt / BulkCategoryDialog` | Создание, редактирование и назначение, в том числе смешанное состояние выделения. |
+| `library/LibraryAppearanceDialog.kt, LibraryActionDialogs.kt` | `ui/library/LibraryAppearanceDialog.kt`, `FuyuLibrary.kt`, `FuyuDownloads.kt / BatchDownloadDialog` | Выбор вида и подтверждения удаления или загрузки работают с файлами глав Fuyu. |
 
-| Sakura | Fuyu | Расхождение и исправление | Отличие Fuyu | Проверка |
-|---|---|---|---|---|
-| `reader/ReaderScreen.kt / ReaderScreen` | `manga/MangaReaderScreen.kt / MangaReaderScreen, PagedReader, WebtoonReader` | Сверены панели, ползунок и переходы. В Webtoon масштаб изменяет выбранную страницу, соседние сохраняют размер | LTR, RTL и вертикальное перелистывание используют постраничный просмотр. Webtoon использует непрерывный список | К, С |
-| `reader/ReaderScreen.kt / SheetHandle, MenuRow` | `manga/MangaReaderScreen.kt / ReaderSheetHandle, ReaderMenuRow` | Сверены обе шторки, выделение текущей главы, прокрутка к ней и возврат | Список учитывает ветку и переводчика. Действия управляют закладками и страницами | К, С, Т |
-| `settings/TapLayoutSection.kt / TapLayoutSection` | `ui/FuyuReaderOptions.kt / ReaderOptionsSection` | Сетка зон приведена к форме Sakura. Нельзя отключить последнюю зону открытия меню | Действия перелистывают страницы и главы | К, С |
+## Источники, поиск и лента
 
-## F. Вложенные настройки
+| S | F и маршрут | Перенос и различия |
+|---|---|---|
+| `plugins/PluginsScreen.kt / PluginsScreen, SourceIcon` | `ui/FuyuSources.kt / FuyuSources, SourceRow, SourceIcon` → вкладка источников | Группы языков, закрепление, значки. Настройки открывают `FuyuSourceSettings.kt / SourceSettingsDialog` и используют реальные ConfigKey встроенных парсеров. Установка JS-плагинов отсутствует. |
+| `browse/BrowseScreen.kt / BrowseScreen, NovelCard` | `ui/FuyuCatalog.kt / FuyuCatalog, CatalogCard` → `CATALOG` | Панель, поле поиска, адаптивная сетка 110 dp, карточки и догрузка. Ошибки и повтор используют состояние парсера. |
+| `browse/FiltersDialog.kt / FiltersDialog` | `ui/FuyuCatalogFilters.kt / CatalogFiltersDialog` → фильтр каталога | Порядок и теги ограничены поддержкой конкретного источника. |
+| `search/GlobalSearchScreen.kt / GlobalSearchScreen, SearchSection` | `ui/FuyuDiscovery.kt / FuyuGlobalSearch` → поиск из истории или источников | Поле в панели, результаты по источникам, история и повтор. Используются парсеры Fuyu. |
+| `feed/FeedScreen.kt / FeedScreen, FeedHeader, UpdateCard, CatalogCard` | `ui/FuyuDiscovery.kt / FuyuFeed, FeedHeader, FeedShelfCard, DiscoveryCard` → вкладка ленты | Вкладки, раскрытие подборок и обновления глав. Данные и управление обновлениями принадлежат Fuyu. |
+| `feed/FeedSettings.kt / UpdateSettingsPage, RecommendationSettingsPage` | `ui/FuyuUpdateSettings.kt / UpdateSettingsPage`, `ui/FuyuRecommendations.kt / RecommendationSettings, RecommendationContent` | Настройки расписания и рекомендаций. Используются ограничения источников и параметры Fuyu. |
+| `WebViewScreen.kt / WebViewScreen`, `ChallengeScreen.kt` | `ui/SourceBrowser.kt / SourceBrowser` → действие открытия сайта или проверки источника | Панель с адресом, обновлением и открытием браузера, прогресс и возврат по истории. Сеанс передаётся через общий WebView CookieManager. Отдельное сохранение JS-хранилища LNReader не требуется встроенным парсерам. |
 
-| Sakura | Fuyu | Расхождение и исправление | Отличие Fuyu | Проверка |
-|---|---|---|---|---|
-| `settings/SettingsScreen.kt / SettingsScreen, HubItem`, `SettingsScaffold.kt` | `ui/FuyuSettings.kt / SettingsHub`, `ui/settings/SettingsScaffold.kt` | Удалён повторный запуск мастера, сохранены группы и вложенная навигация | Настройки относятся к манге | К, С |
-| `settings/AppearanceSection.kt / AppearanceSection`, `SettingsPages.kt` | `ui/settings/AppearanceSection.kt`, `ui/settings/ColorPickerDialog.kt` | Сверены выбор темы, цветов и диалоги | Используются темы Fuyu | К, С |
-| `settings/ReaderAppearanceScreen.kt`, `TapLayoutSection.kt` | `ui/FuyuSettings.kt / ReaderSettings`, `ui/FuyuReaderOptions.kt` | Добавлены значки строк и защита зоны меню | Вместо шрифтов и оформления текста доступны режимы изображений, обрезка и яркость | К, С |
-| `settings/NetworkPage.kt / NetworkPage, NetworkChoice, CertificateSetting` | `ui/FuyuNetworkSettings.kt / FuyuNetworkSettings`, `ui/settings/SettingsOptionDialog.kt / SettingsRadioDialog` | Диалоги прокси и cookies используют FuyuAlertDialog, выбор DNS использует общий диалог радиокнопок | Очистка cookies инвалидирует снимки тайтлов | К, С |
-| `settings/DownloadsPage.kt / DownloadsPage, DownloadQueuePage`, `StorageUsage.kt / StorageUsageSummary` | `ui/FuyuDownloads.kt`, `ui/FuyuSettings.kt / StorageSettings` | Сверены очередь, история операций, очистка и выбор хранилища. Новый кэш входит в размер и очистку | Очистка кэша сохраняет загрузки, библиотеку, прогресс и обложки | К, С, Т |
-| `settings/ReadingStatsPage.kt / ReadingStatsPage` | `ui/FuyuSettings.kt / StatisticsSettings` | Сверены периоды, сводка и разбивка по дням | Статистика использует главы и время чтения манги | К, С |
-| `settings/BackupSection.kt / BackupSection` | `ui/FuyuSettings.kt / BackupSettings` | Сверены выбор групп, импорт, экспорт и подтверждение | Формат и группы принадлежат Fuyu | К, С |
-| `settings/AppLogScreen.kt`, `CrashLogScreen.kt`, `AboutScreen.kt / AboutPage` | `ui/FuyuSettings.kt / LogSettings, LogPage, CrashPage, AboutSettings` | Сверены переходы и отображение журналов и сведений | Источники записей и сведения о приложении относятся к Fuyu | К, С |
+## Настройки и служебные страницы
 
-## Снимки тайтлов
+| S | F и маршрут | Перенос и различия |
+|---|---|---|
+| `settings/SettingsScreen.kt / SettingsScreen, HubItem, SectionTitle` | `ui/FuyuSettings.kt / SettingsHub, HubItem, SectionTitle` → вкладка настроек | Группы, значки, подписи и отдельные страницы. Настройки перевода текста отсутствуют. |
+| `AppearanceSection.kt / AppearanceSection, AccentDot, AppearanceChoice` | `ui/settings/AppearanceSection.kt`, `ColorPickerDialog.kt` → APPEARANCE | Выбор темы, цвета и диалоги. Хранилище темы Fuyu. |
+| `ReaderAppearanceScreen.kt`, `TapLayoutSection.kt / TapLayoutSection` | `ui/FuyuSettings.kt / ReaderSettings`, `ui/FuyuReaderOptions.kt / ReaderOptionsSection` → READER | Режимы изображений, яркость, обрезка и зоны касания. Настройки шрифта и текстового движка не применимы. Сохраняется хотя бы одна зона меню. |
+| `NetworkPage.kt / NetworkPage, NetworkChoice, CertificateSetting` | `ui/FuyuNetworkSettings.kt / FuyuNetworkSettings` → NETWORK | Прокси, DNS, сертификат и очистка cookies. Очистка инвалидирует снимки тайтлов. |
+| `DownloadsPage.kt / DownloadsPage, DownloadQueuePage, OperationGroups` | `ui/FuyuSettings.kt / StorageSettings`, `ui/FuyuDownloads.kt / FuyuDownloads, DownloadInventory` → STORAGE или DOWNLOADS | Папка, очередь, история операций, просмотр и удаление скачанного. Содержимое хранится по страницам манги. |
+| `StorageUsage.kt / StorageUsageSummary` | `ui/settings/StorageUsage.kt / StorageUsageSummary` → STORAGE | Полоса и легенда по загрузкам, кэшу и свободному месту. При смешанных папках полоса скрыта, поскольку суммарные данные относятся к разным носителям. Для неизвестного внешнего носителя свободное место не выдумывается. |
+| `BackupSection.kt / BackupSection` | `ui/FuyuSettings.kt / BackupSettings` → BACKUP | Выбор групп, импорт, экспорт и подтверждение. Формат копии и группы относятся к Fuyu. |
+| `AppLogScreen.kt / AppLogScreen`, `NetworkLogScreen.kt / NetworkLogScreen` | `FuyuSettings.kt / LogSettings, LogPage` → LOGS → APP_LOG или NETWORK_LOG | Действия копирования, отправки и очистки находятся в верхней панели. Записи моноширинные. Структурированные уровни и HTTP-поля Sakura не отображаются, поскольку текущий журнал Fuyu их не хранит. |
+| `CrashLogScreen.kt / CrashLogScreen` | `FuyuSettings.kt / CrashPage` → CRASH | Копирование и очистка в верхней панели, подтверждение и моноширинный текст. Fuyu хранит последний сбой. |
+| `AboutScreen.kt / AboutPage` | `FuyuSettings.kt / AboutSettings` → ABOUT | Значок, версия, описание, благодарности и уведомление о правах используют бренд и зависимости Fuyu. При Material You применяется монохромный значок. |
 
-`manga/MangaDetailsCache.kt` хранит полные результаты парсера в памяти и на диске по источнику и ID. Свежесть составляет 30 минут. Устаревший снимок показывается сразу, обновление выполняется в фоне. Явное обновление и плановая проверка обходят срок свежести. Одновременные запросы объединяются, отмена последнего ожидающего останавливает запрос. Ошибка и неполный ответ не продлевают срок и не заменяют полный снимок.
+## Проверки и ограничения
 
-Снимок содержит версию формата, время получения, метаданные и главы с URL, ID, веткой, переводчиком и датой. Отпечаток сеанса учитывает домен, настройки и cookies. Значения cookies и настроек в снимок не записываются. Очевидные секреты в URL исключают запись на диск. Источник восстанавливается из действующего списка парсеров. Запись атомарная, общий бюджет 32 МиБ, отдельный снимок ограничен 8 МиБ. Повреждённые записи удаляются.
-
-Локальные правки, прогресс, закладки и загрузки накладываются отдельно. При отсутствии сети используется снимок, затем резервные сведения загрузок. Наличие списка глав не гарантирует доступность изображений офлайн.
-
-## Значок и проверки
-
-Передний план значка уменьшен с 78 до 74 процентов. Пересозданы адаптивные, монохромные и обычные ресурсы. Фон и размеры значков интерфейса источников не менялись. Круглая, скруглённая и тематическая маски просмотрены локально.
-
-Проверки включают `:app:testDebugUnitTest` и `:app:assembleDebug`. Тесты кэша используют управляемое время и поддельную загрузку, проверяют перезапуск, срок, объединение, отмену, смену сеанса, повреждение, очистку и ограничения размера.
-
-## Остаётся проверить на устройстве
-
-Эмулятор и подключённое устройство при проверке отсутствовали. Парные скриншоты при одинаковой плотности, языке и теме AMOLED не получены. Не проверены визуально системные отступы, шторки, клавиатура и Back, категории с 0–3+ тайтлами, все режимы жестов, первый запуск и обновление поверх 0.3.0, работа сайтов с авторизацией и загрузка изображений. Полная визуальная идентичность Sakura не подтверждена. Текстовый движок, озвучка и перевод текста не переносятся.
+- `:app:testDebugUnitTest` и `:app:assembleDebug` завершились успешно. Прошли 38 JVM-тестов. Тесты статистики охватывают пустые данные, границы 1, 7 и 30 дней, смену года, високосный февраль, несколько источников с одинаковым названием, повторные записи, объединение и удаление. Отдельно проверяется план декодирования длинных страниц.
+- В `app/src/androidTest` добавлены проверки действующего маршрута статистики, календаря, доступности кнопок панели и чтения сохранённых записей v0.3.1. Их выполнение требует устройства или эмулятора. Попытка компиляции `:app:compileDebugAndroidTestKotlin --offline` остановилась из-за отсутствующих в локальном кэше AndroidX Test и Compose Test. Компиляция и запуск этих тестов пока не подтверждены.
+- Подключённых Android-устройств и эмулятора при подготовке не было. Скриншоты двух приложений, контраст значков на AMOLED, системные отступы, физические жесты, декодирование на конкретном устройстве и обновление установленного APK визуально не проверены.
+- Ранее установленная политика кэша тайтлов на 30 минут сохранена. Текстовый движок Sakura, EPUB, озвучка, перевод текста и установка JS-плагинов остаются вне интерфейса Fuyu.
