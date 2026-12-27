@@ -123,6 +123,8 @@ internal fun MangaReaderScreen(
     onOpenWeb: (String) -> Unit,
 ) {
     val session = state.session ?: return
+    val sheetContainer = if (MaterialTheme.colorScheme.background == Color.Black) Color.Black
+        else androidx.compose.material3.BottomSheetDefaults.ContainerColor
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(session, lifecycle, state.incognito) {
         if (state.incognito) return@LaunchedEffect
@@ -397,11 +399,12 @@ internal fun MangaReaderScreen(
         val current = remember(chapters, session.chapter) { chapters.indexOfFirst { it.id == session.chapter.id } }
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { sheet = "" },
+            containerColor = sheetContainer,
             sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
             dragHandle = { ReaderSheetHandle() },
         ) {
             dev.fuyu.app.ui.ApplyDialogSystemBars(
-                navigationBackground = androidx.compose.material3.BottomSheetDefaults.ContainerColor,
+                navigationBackground = sheetContainer,
                 statusBackground = Color.Black,
             )
             val list = rememberLazyListState(initialFirstVisibleItemIndex = (current - 3).coerceAtLeast(0))
@@ -428,10 +431,11 @@ internal fun MangaReaderScreen(
                 else -> ""
             } },
             sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = sheetContainer,
             dragHandle = { ReaderSheetHandle() },
         ) {
             dev.fuyu.app.ui.ApplyDialogSystemBars(
-                navigationBackground = androidx.compose.material3.BottomSheetDefaults.ContainerColor,
+                navigationBackground = sheetContainer,
                 statusBackground = Color.Black,
             )
             Column(Modifier.fillMaxWidth().testTag("reader-menu-sheet")
