@@ -269,7 +269,8 @@ class ReaderPerformanceUiTest {
                     is Int -> putInt(k, v)
                     is Long -> putLong(k, v)
                     is Float -> putFloat(k, v)
-                    @Suppress("UNCHECKED_CAST") is Set<*> -> putStringSet(k, v as Set<String>)
+                    is Set<*> -> putStringSet(k, v.filterIsInstance<String>().toSet())
+                    else -> Unit
                 } }
             }.commit()
             dirs.forEach { it.deleteRecursively() }
