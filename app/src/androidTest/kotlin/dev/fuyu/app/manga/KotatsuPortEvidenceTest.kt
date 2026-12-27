@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -154,7 +155,12 @@ class KotatsuPortEvidenceTest {
                 compose.waitUntil(15_000) { vm.state.value.session != null }
                 compose.onNodeWithContentDescription(uiText(R.string.manga_reader_settings)).performClick()
                 capture("04-reader-menu")
-                compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                // The modal sheet has its own window and back dispatcher.
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                compose.waitUntil(15_000) {
+                    compose.onAllNodesWithTag("reader-menu-sheet", useUnmergedTree = true)
+                        .fetchSemanticsNodes().isEmpty()
+                }
                 val first = compose.onNodeWithTag("webtoon-page-0")
                 compose.waitUntil(15_000) {
                     runCatching { first.fetchSemanticsNode().size.height > 100 }.getOrDefault(false)

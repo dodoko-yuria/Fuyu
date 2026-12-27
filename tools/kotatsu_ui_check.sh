@@ -48,9 +48,10 @@ for variant in ru-light en-amoled; do
     adb pull /sdcard/fuyu-webtoon.mp4 evidence/kotatsu/webtoon.mp4
     test -s evidence/kotatsu/webtoon.mp4
   fi
+  # Preserve partial screenshots if the instrumentation assertion fails.
+  adb pull "$remote/kotatsu-evidence/$variant" "evidence/kotatsu/" || true
   test "$test_result" = 0
   grep -Fq 'OK (1 test)' "evidence/kotatsu/$variant.txt"
   ! grep -q 'FAILURES!!!' "evidence/kotatsu/$variant.txt"
-  adb pull "$remote/kotatsu-evidence/$variant" evidence/kotatsu/
   test "$(find "evidence/kotatsu/$variant" -name '*.png' | wc -l)" -ge 7
 done

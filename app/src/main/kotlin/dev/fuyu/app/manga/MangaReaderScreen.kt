@@ -434,7 +434,8 @@ internal fun MangaReaderScreen(
                 navigationBackground = androidx.compose.material3.BottomSheetDefaults.ContainerColor,
                 statusBackground = Color.Black,
             )
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 4.dp)) {
+            Column(Modifier.fillMaxWidth().testTag("reader-menu-sheet")
+                .verticalScroll(rememberScrollState()).padding(bottom = 4.dp)) {
                 when (sheet) {
                     "settings" -> {
                         ReaderMenuRow(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
