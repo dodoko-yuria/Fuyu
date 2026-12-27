@@ -15,7 +15,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          sudo apt-get update -qq\n          sudo apt-get install -y -qq ffmpeg\n          gh run download 52144521214 -n android-ui-evidence -D evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          gh run download 52144521214 -n android-ui-evidence -D evidence
           mkdir -p review
           for name in legacy-checking fixed-checking details-amoled details-light pending-library; do
             input="$(find evidence -type f -name "$name.png" -print -quit)"
