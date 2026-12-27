@@ -95,8 +95,13 @@ class FullUiAuditTest {
             repeat(6) { if (r == null) { swipe(true); r = bounds(label) } }
             repeat(6) { if (r == null) { swipe(false); r = bounds(label) } }
         }
-        checkNotNull(r) { "Missing visible row $label" }.let { tap(it.exactCenterX(), it.exactCenterY()) }
-        SystemClock.sleep(500)
+        checkNotNull(r) { "Missing visible row $label" }
+        var node = find(label)
+        while (node != null && !node.isClickable) node = node.parent
+        if (node == null || !node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            tap(r!!.exactCenterX(), r!!.exactCenterY())
+        }
+        SystemClock.sleep(700)
     }
 
     private fun capture(name: String) {
@@ -111,6 +116,7 @@ class FullUiAuditTest {
         capture("$name-top")
         repeat(5) { swipe(true) }
         capture("$name-bottom")
+        repeat(5) { swipe(false) }
     }
 
     private fun back() {
@@ -137,7 +143,18 @@ class FullUiAuditTest {
                 R.string.fuyu_storage to "06-storage", R.string.ui_382 to "07-logs", R.string.ui_403 to "09-about",
             )) {
                 click(id)
-                waitFor("page $name") { find(uiText(id)) != null }
+                val marker = when (id) {
+                    R.string.update_settings -> R.string.update_wifi
+                    R.string.fuyu_downloads -> R.string.download_queue_empty
+                    R.string.fuyu_recommendations -> R.string.recommend_personal
+                    R.string.network_title -> R.string.network_proxy
+                    R.string.fuyu_storage -> R.string.storage_location
+                    R.string.ui_382 -> R.string.ui_383
+                    else -> R.string.ui_452
+                }
+                waitFor("page $name") {
+                    if (id == R.string.ui_403) find("Fuyu") != null else find(uiText(marker)) != null
+                }
                 ends(name)
                 if (id == R.string.ui_382) {
                     for ((log, logName) in listOf(R.string.ui_389 to "08-app-log",
