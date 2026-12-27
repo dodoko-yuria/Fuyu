@@ -1,6 +1,10 @@
 name: Release
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - app/build.gradle.kts
 
 permissions:
   contents: read
@@ -10,7 +14,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    name: Check release version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверяем наличие тега версии
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main || {
+            echo "::error::Релизы публикуются только из main"
+            exit 1
+          }
+          version="$(python3 - <<'PYTHON'
+          import re
+          from pathlib import Path
+          versions = re.findall(r'^\s*versionName\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$', Path("app/build.gradle.kts").read_text(), re.M)
+          if len(versions) != 1:
+              raise SystemExit("Expected exactly one numeric versionName")
+          print(versions[0])
+          PYTHON
+          )"
+          tag="v$version"
+          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              echo "::error::Тег $tag уже существует."
+              exit 1
+            fi
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.publish == 'true'
     name: Build and publish signed Release APKs
     runs-on: ubuntu-latest
     permissions:

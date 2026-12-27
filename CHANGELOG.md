@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 - Adapt Sakura's five-tab navigation, library and history cards, category selection, sorting, source grouping, catalog, details and reader controls for manga.
 - Restore shared settings pages, global source search, bookmarks, backup and offline chapter downloads.
