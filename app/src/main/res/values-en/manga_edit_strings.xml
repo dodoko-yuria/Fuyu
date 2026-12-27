@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_manga">Edit manga</string>
+    <string name="edit_save">Save</string>
+    <string name="edit_cover">Cover</string>
+    <string name="edit_choose_cover">Choose cover</string>
+    <string name="edit_default_cover">Source cover</string>
+    <string name="edit_title">Title</string>
+    <string name="edit_authors">Authors</string>
+    <string name="edit_description">Description</string>
+    <string name="edit_status">Status</string>
+    <string name="edit_tags">Genres and tags</string>
+    <string name="edit_reset">Reset field</string>
+    <string name="edit_reset_all">Reset all</string>
+    <string name="edit_hint">Changes are visible only in Fuyu. Reset fields follow the source again.</string>
+    <string name="edit_unknown">Unknown</string>
+    <string name="edit_ongoing">Ongoing</string>
+    <string name="edit_finished">Finished</string>
+    <string name="edit_abandoned">Abandoned</string>
+    <string name="edit_paused">Paused</string>
+    <string name="edit_upcoming">Upcoming</string>
+    <string name="edit_restricted">Restricted</string>
+    <string name="migration_title">Change source</string>
+    <string name="migration_original">Current source</string>
+    <string name="migration_destination">New source</string>
+    <string name="migration_other">Choose another manga</string>
+    <string name="migration_numbers">Match chapter numbers</string>
+    <string name="migration_summary">Matched chapters: %1$d. Chapters with saved data: %2$d.</string>
+    <string name="migration_notice">Reading status, positions, bookmarks and categories are copied for matched chapters. Downloaded files remain with the original manga.</string>
+    <string name="migration_blocked">All chapters with saved data must be matched before moving.</string>
+    <string name="migration_copy">Copy</string>
+    <string name="migration_move">Move</string>
+    <string name="migration_preview">Chapter matches</string>
+    <string name="migration_by_title">By title</string>
+    <string name="migration_by_number">By number</string>
+    <string name="migration_confirm">Confirm action?</string>
+</resources>

@@ -175,10 +175,12 @@ private fun FeedShelfCard(entry: ShelfEntry, vm: MangaViewModel, modifier: Modif
 
 @Composable
 internal fun DiscoveryCard(manga: Manga, vm: MangaViewModel, modifier: Modifier) {
+    val overrides by vm.overrides.collectAsStateWithLifecycle()
+    val display = remember(manga, overrides) { vm.displayManga(manga, overrides) }
     Column(modifier.clickable { vm.openExternal(manga) }) {
-        MangaCover(manga, vm.coverLoader, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))
+        MangaCover(display, vm.coverLoader, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant))
-        ItemTitle(manga.title, Modifier.padding(top = 4.dp), MaterialTheme.typography.bodySmall, 2, TextOverflow.Ellipsis)
+        ItemTitle(display.title, Modifier.padding(top = 4.dp), MaterialTheme.typography.bodySmall, 2, TextOverflow.Ellipsis)
     }
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fuyu.app.R
 import dev.fuyu.app.manga.*
 import dev.fuyu.app.uiText
@@ -101,10 +102,12 @@ internal fun FuyuCatalog(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, 
 /** Adapted from Sakura's BrowseScreen.NovelCard. */
 @Composable
 private fun CatalogCard(n: Manga, vm: MangaViewModel, onClick: () -> Unit) {
+    val overrides by vm.overrides.collectAsStateWithLifecycle()
+    val display = remember(n, overrides) { vm.displayManga(n, overrides) }
     Column(Modifier.clickable(onClick = onClick)) {
-        MangaCover(n, vm.coverLoader, Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+        MangaCover(display, vm.coverLoader, Modifier.fillMaxWidth().aspectRatio(2f / 3f)
             .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
-        ItemTitle(n.title, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+        ItemTitle(display.title, style = MaterialTheme.typography.bodySmall, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
     }
 }

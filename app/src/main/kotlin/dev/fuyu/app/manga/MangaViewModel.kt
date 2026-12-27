@@ -9,6 +9,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
+import android.net.Uri
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withPermit
@@ -19,7 +23,7 @@ import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
 
-internal enum class MangaStage { SOURCES, CATALOG, DETAILS, READER }
+internal enum class MangaStage { SOURCES, CATALOG, DETAILS, READER, EDIT, MIGRATE }
 
 internal data class MangaState(
     val stage: MangaStage = MangaStage.SOURCES,
@@ -44,12 +48,32 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
     val sources get() = repository.sources
     val revision get() = repository.revision
     val coverLoader get() = repository.coverLoader
-    val entries = repository.shelf.entries
+    val overrides = repository.overrides.entries
+    val entries = combine(repository.shelf.entries, overrides) { entries, values ->
+        entries.map { repository.overrides.display(it, values) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, repository.shelf.entries.value.map {
+        repository.overrides.display(it, overrides.value)
+    })
+    fun displayManga(manga: Manga, values: Map<String, MangaOverride>) = repository.overrides.display(manga, values)
+    suspend fun importCover(uri: Uri) = repository.overrides.importCover(uri)
+    fun discardCover(name: String) = repository.overrides.deleteUnused(name)
+    fun saveOverride(manga: Manga, value: MangaOverride) =
+        repository.overrides.save(mangaKey(manga.source.name, manga.id), value)
+    fun openEditor() { _state.update { it.copy(stage = MangaStage.EDIT) } }
+    fun openMigration() { _state.update { it.copy(stage = MangaStage.MIGRATE) } }
     val categories = repository.categories.state
     val backup get() = repository.backup
     val diagnostics get() = repository.diagnostics
     suspend fun cacheSize() = repository.cacheSize()
     suspend fun clearCache() = repository.clearCache()
+    fun finishMigration(manga: Manga) {
+        openedFromShelf = true
+        _state.update { it.copy(stage = MangaStage.DETAILS, manga = manga, error = null, loading = false) }
+    }
+    suspend fun migrationDetails(manga: Manga) = repository.details(manga)
+    fun migrationStatus(from: Manga, to: Manga, matches: List<ChapterMatch>) = repository.migration.status(from, to, matches)
+    suspend fun migrate(from: Manga, to: Manga, matches: List<ChapterMatch>, move: Boolean) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repository.migration.execute(from, to, matches, move) }
     val downloads = repository.downloads.entries
     private val _tasks = MutableStateFlow<Map<String, MangaDownloadTask>>(emptyMap())
     val tasks = _tasks.asStateFlow()
@@ -146,7 +170,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         repository.catalog(source, 0, query, null).manga
 
     fun continueSaved(entry: ShelfEntry): Boolean {
-        val manga = repository.restore(entry) ?: return false
+        val manga = restore(entry) ?: return false
         openedFromShelf = true
         _state.update { it.copy(stage = MangaStage.DETAILS, manga = manga, chapter = null, session = null) }
         perform {
@@ -234,10 +258,11 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
         repository.categories.save(category.id, category.name, sort, category.visible, category.tracking)
     private var openedFromShelf = false
 
-    fun restore(entry: ShelfEntry): Manga? = repository.restore(entry)
+    fun restore(entry: ShelfEntry): Manga? =
+        repository.restore(repository.shelf.entries.value.find { it.key == entry.key } ?: entry)
 
     fun openSaved(entry: ShelfEntry): Boolean {
-        val manga = repository.restore(entry) ?: return false
+        val manga = restore(entry) ?: return false
         openedFromShelf = true
         loadManga(manga)
         return true
@@ -416,6 +441,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
             MangaStage.CATALOG -> fetchCatalog(s.query, append = s.catalog.isNotEmpty())
             MangaStage.DETAILS -> s.manga?.let(::loadManga)
             MangaStage.READER -> s.chapter?.let(::openChapter)
+            MangaStage.EDIT, MangaStage.MIGRATE -> Unit
         }
     }
 
@@ -428,7 +454,7 @@ internal class MangaViewModel(private val repository: MangaRepository) : ViewMod
             MangaStage.SOURCES -> return false
             MangaStage.CATALOG -> MangaStage.SOURCES
             MangaStage.DETAILS -> if (openedFromShelf) MangaStage.SOURCES else MangaStage.CATALOG
-            MangaStage.READER -> MangaStage.DETAILS
+            MangaStage.READER, MangaStage.EDIT, MangaStage.MIGRATE -> MangaStage.DETAILS
         }
         _state.update { it.copy(stage = stage, session = null, chapter = null, loading = false, error = null) }
         return true

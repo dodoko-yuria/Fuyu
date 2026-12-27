@@ -37,6 +37,19 @@ internal class MangaBookmarks(context: Context) {
 
     @Synchronized fun remove(key: String) = save(_entries.value.filterNot { it.key == key })
 
+    @Synchronized fun copyTo(to: Manga, marks: List<MangaBookmark>, mapping: Map<Long, MangaChapter>, removeOriginal: Boolean) {
+        val originalKeys = marks.mapTo(hashSetOf()) { it.key }
+        val copied = marks.mapNotNull { mark -> mapping[mark.chapterId]?.let { chapter ->
+            MangaBookmark(ShelfEntry.from(to, false, 0), chapter.id, chapter.title.orEmpty())
+        } }
+        val next = (copied + _entries.value.filterNot { removeOriginal && it.key in originalKeys }).distinctBy { it.key }
+        val array = JSONArray().apply {
+            next.forEach { put(JSONObject().put("entry", it.entry.json()).put("chapterId", it.chapterId).put("chapterTitle", it.chapterTitle)) }
+        }
+        check(prefs.edit().putString("entries", array.toString()).commit()) { "Could not save bookmarks" }
+        _entries.value = next
+    }
+
     private fun save(entries: List<MangaBookmark>) {
         val array = JSONArray().apply {
             entries.forEach { put(JSONObject().put("entry", it.entry.json()).put("chapterId", it.chapterId).put("chapterTitle", it.chapterTitle)) }

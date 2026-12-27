@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_manga">Изменить мангу</string>
+    <string name="edit_save">Сохранить</string>
+    <string name="edit_cover">Обложка</string>
+    <string name="edit_choose_cover">Выбрать обложку</string>
+    <string name="edit_default_cover">Обложка источника</string>
+    <string name="edit_title">Название</string>
+    <string name="edit_authors">Авторы</string>
+    <string name="edit_description">Описание</string>
+    <string name="edit_status">Статус</string>
+    <string name="edit_tags">Жанры и теги</string>
+    <string name="edit_reset">Сбросить поле</string>
+    <string name="edit_reset_all">Сбросить всё</string>
+    <string name="edit_hint">Изменения видны только в Fuyu. Сброшенные поля будут обновляться из источника.</string>
+    <string name="edit_unknown">Неизвестен</string>
+    <string name="edit_ongoing">Продолжается</string>
+    <string name="edit_finished">Завершён</string>
+    <string name="edit_abandoned">Прекращён</string>
+    <string name="edit_paused">Приостановлен</string>
+    <string name="edit_upcoming">Анонсирован</string>
+    <string name="edit_restricted">Ограничен</string>
+    <string name="migration_title">Сменить источник</string>
+    <string name="migration_original">Текущий источник</string>
+    <string name="migration_destination">Новый источник</string>
+    <string name="migration_other">Выбрать другую мангу</string>
+    <string name="migration_numbers">Сопоставлять по номерам глав</string>
+    <string name="migration_summary">Сопоставлено глав: %1$d. Глав с сохранёнными данными: %2$d.</string>
+    <string name="migration_notice">В новую карточку переносятся прочитанные главы, позиции, закладки и категории для сопоставленных глав. Скачанные файлы остаются у исходной манги.</string>
+    <string name="migration_blocked">Для перемещения нужно сопоставить все главы с сохранёнными данными.</string>
+    <string name="migration_copy">Копировать</string>
+    <string name="migration_move">Переместить</string>
+    <string name="migration_preview">Сопоставление глав</string>
+    <string name="migration_by_title">По названию</string>
+    <string name="migration_by_number">По номеру</string>
+    <string name="migration_confirm">Подтвердить действие?</string>
+</resources>

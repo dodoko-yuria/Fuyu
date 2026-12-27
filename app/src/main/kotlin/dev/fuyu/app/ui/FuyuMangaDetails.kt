@@ -42,7 +42,9 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
-    val manga = s.manga ?: return
+    val raw = s.manga ?: return
+    val overrides by vm.overrides.collectAsStateWithLifecycle()
+    val manga = remember(raw, overrides) { vm.displayManga(raw, overrides) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
     val entries by vm.entries.collectAsStateWithLifecycle()
@@ -99,7 +101,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                 } },
                 actions = {
                     if (!searchOpen) {
-                        IconButton(onClick = { vm.toggleFavorite(manga); if (!favorite) assign = true }) {
+                        IconButton(onClick = { vm.toggleFavorite(raw); if (!favorite) assign = true }) {
                             Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 uiText(if (favorite) R.string.favorite_remove else R.string.favorite_add))
                         }
@@ -108,6 +110,11 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem(text = { Text(uiText(R.string.ui_171)) }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
                                     enabled = !s.loading, onClick = { menu = false; vm.refreshDetails() })
+                                DropdownMenuItem(text = { Text(uiText(R.string.edit_manga)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                    enabled = !s.loading && s.error == null, onClick = { menu = false; vm.openEditor() })
+                                if (favorite) DropdownMenuItem(text = { Text(uiText(R.string.migration_title)) },
+                                    leadingIcon = { Icon(Icons.Default.SwapHoriz, null) }, enabled = !s.loading && s.error == null,
+                                    onClick = { menu = false; vm.openMigration() })
                                 if (favorite) DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
                                     onClick = { menu = false; assign = true })
                                 DropdownMenuItem(text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -129,13 +136,13 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                 val allMarked = selected.all { it in marked }
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     IconButton(onClick = {
-                        all.filter { it.id in selected && ((it.id in marked) == allMarked) }.forEach { vm.toggleBookmark(manga, it) }
+                        all.filter { it.id in selected && ((it.id in marked) == allMarked) }.forEach { vm.toggleBookmark(raw, it) }
                         selected = emptySet(); anchor = null
                     }) { Icon(if (allMarked) Icons.Default.BookmarkRemove else Icons.Default.BookmarkAdd, uiText(R.string.fuyu_bookmarks)) }
-                    IconButton(onClick = { vm.downloadChapters(manga, all.filter { it.id in selected }); selected = emptySet(); anchor = null }) {
+                    IconButton(onClick = { vm.downloadChapters(raw, all.filter { it.id in selected }); selected = emptySet(); anchor = null }) {
                         Icon(Icons.Default.Download, uiText(R.string.library_download_title))
                     }
-                    IconButton(onClick = { vm.setChaptersRead(manga, selected, !allRead); selected = emptySet(); anchor = null }) {
+                    IconButton(onClick = { vm.setChaptersRead(raw, selected, !allRead); selected = emptySet(); anchor = null }) {
                         Icon(if (allRead) Icons.Default.RemoveDone else Icons.Default.DoneAll, uiText(if (allRead) R.string.ui_211 else R.string.ui_210))
                     }
                 }
@@ -180,7 +187,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                         when {
                             task != null -> vm.cancelDownload(downloadKey)
                             isDownloaded -> removeDownload = downloadKey
-                            else -> vm.downloadChapters(manga, listOf(chapter))
+                            else -> vm.downloadChapters(raw, listOf(chapter))
                         }
                     },
                     onClick = {
@@ -192,8 +199,8 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                             selected + chapters.subList(minOf(from, index), maxOf(from, index) + 1).map { it.id }
                         else selected + chapter.id
                         anchor = chapter.id
-                    }, onBookmark = { vm.toggleBookmark(manga, chapter) },
-                    onRead = { vm.setChaptersRead(manga, setOf(chapter.id), chapter.id !in read) })
+                    }, onBookmark = { vm.toggleBookmark(raw, chapter) },
+                    onRead = { vm.setChaptersRead(raw, setOf(chapter.id), chapter.id !in read) })
             }
         }
     }
@@ -236,7 +243,7 @@ private fun MangaHeader(n: Manga, vm: MangaViewModel, expanded: Boolean, onToggl
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SelectionContainer { ItemTitle(n.title, style = MaterialTheme.typography.titleLarge) }
                 if (n.authors.isNotEmpty()) Text(n.authors.joinToString(), style = MaterialTheme.typography.bodyMedium)
-                n.state?.let { Text(it.name, style = MaterialTheme.typography.bodySmall) }
+                n.state?.let { Text(uiText(mangaStatusLabel(it.name)), style = MaterialTheme.typography.bodySmall) }
                 if (n.rating > 0) Text("${(n.rating * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
                 if (n.tags.isNotEmpty()) Text(n.tags.joinToString(" · ") { it.title }, style = MaterialTheme.typography.bodySmall)
             }

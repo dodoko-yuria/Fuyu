@@ -26,12 +26,14 @@ internal class MangaRepository(context: Context) {
             add(OkHttpNetworkFetcherFactory(callFactory = { host.httpClient }))
         }.build()
     }
+    val overrides = MangaOverrides(context)
     val bookmarks = MangaBookmarks(context)
     val updates = MangaUpdates(context)
     val positions = MangaPositions(context)
     val shelf = MangaShelf(context)
     val categories = LibraryCategories(context)
-    val backup = MangaBackup(context, shelf, categories, bookmarks, updates)
+    val migration = MangaMigration(this)
+    val backup = MangaBackup(context, shelf, categories, bookmarks, updates, overrides)
 
     val sources: List<ParserMangaSource> by lazy {
         host.parsers.sources.filter {

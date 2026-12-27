@@ -22,6 +22,7 @@ import dev.fuyu.app.uiText
 @Composable
 internal fun FuyuBookmarks(vm: MangaViewModel, onBack: () -> Unit) {
     val keys by vm.bookmarks.collectAsStateWithLifecycle()
+    val overrides by vm.overrides.collectAsStateWithLifecycle()
     var removing by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -35,7 +36,7 @@ internal fun FuyuBookmarks(vm: MangaViewModel, onBack: () -> Unit) {
             if (keys.isEmpty()) item { Text(uiText(R.string.fuyu_bookmarks_empty), Modifier.padding(16.dp)) }
             items(keys, key = { it.key }) { mark ->
                 ListItem(headlineContent = { Text(mark.chapterTitle.ifBlank { uiText(R.string.manga_chapter, mark.chapterId.toString()) }) },
-                    supportingContent = { Text(mark.entry.title) }, modifier = Modifier.clickable { if (!vm.openBookmark(mark)) scope.launch { snackbar.showSnackbar(missing) } },
+                    supportingContent = { Text(overrides[mark.entry.key]?.title ?: mark.entry.title) }, modifier = Modifier.clickable { if (!vm.openBookmark(mark)) scope.launch { snackbar.showSnackbar(missing) } },
                     trailingContent = { IconButton(onClick = { removing = mark.key }) { Icon(Icons.Default.Delete, uiText(R.string.action_delete)) } })
             }
         }

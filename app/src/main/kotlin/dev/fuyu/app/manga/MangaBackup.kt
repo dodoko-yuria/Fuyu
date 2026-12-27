@@ -12,9 +12,10 @@ internal class MangaBackup(
     private val categories: LibraryCategories,
     private val bookmarks: MangaBookmarks,
     private val updates: MangaUpdates,
+    private val overrides: MangaOverrides,
 ) {
     private val app = context.applicationContext
-    private val names = listOf("fuyu_shelf", "fuyu_library_categories", "fuyu_manga_positions", "fuyu_bookmarks", "fuyu_updates")
+    private val names = listOf("fuyu_shelf", "fuyu_library_categories", "fuyu_manga_positions", "fuyu_bookmarks", "fuyu_updates", "fuyu_overrides")
     private fun prefs(name: String) = app.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     fun export(): String = JSONObject().put("format", 1).put("sections", JSONObject().apply {
@@ -24,7 +25,8 @@ internal class MangaBackup(
                 names[1] -> put("state", "{}")
                 names[4] -> put("events", "[]")
             }
-            prefs(name).all.forEach { (key, value) -> put(key, value) }
+            if (name == names[5]) put("entries", overrides.exportMetadata().toString())
+            else prefs(name).all.forEach { (key, value) -> put(key, value) }
         }) }
     }).toString()
 
@@ -69,7 +71,10 @@ internal class MangaBackup(
                 else -> error("Unknown position key")
             }
         }
-        return mapOf(names[0] to mapOf("entries" to shelfJson), names[1] to mapOf("state" to cats),
+        val metadata = sections.optJSONObject(names[5])?.let {
+            overrides.prepareRestore(JSONObject(it.getString("entries")))
+        } ?: prefs(names[5]).getString("entries", "{}") ?: "{}"
+        return mapOf(names[5] to mapOf("entries" to metadata), names[0] to mapOf("entries" to shelfJson), names[1] to mapOf("state" to cats),
             names[2] to positionValues, names[3] to mapOf("entries" to marks), names[4] to mapOf("events" to events))
     }
 
@@ -97,7 +102,7 @@ internal class MangaBackup(
             names.forEach { runCatching { write(it, previous.getValue(it)) } }
             throw e
         } finally {
-            shelf.reload(); categories.reload(); bookmarks.reload(); updates.reload()
+            shelf.reload(); categories.reload(); bookmarks.reload(); updates.reload(); overrides.reload()
         }
     }
 }

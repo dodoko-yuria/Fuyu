@@ -94,6 +94,8 @@ internal fun MangaReaderScreen(
     var sheet by remember { mutableStateOf("") }
     var seek by remember(session) { mutableStateOf<ReaderSeek?>(null) }
     var drag by remember(session) { mutableStateOf<Float?>(null) }
+    val overrides by vm.overrides.collectAsStateWithLifecycle()
+    val displayTitle = overrides[mangaKey(session.manga.source.name, session.manga.id)]?.title ?: session.manga.title
     val marks by vm.bookmarks.collectAsStateWithLifecycle()
     val bookmarked = marks.any { it.entry.source == session.manga.source.name && it.entry.id == session.manga.id && it.chapterId == session.chapter.id }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -127,7 +129,7 @@ internal fun MangaReaderScreen(
                 title = {
                     Column {
                         Text(chapterLabel(session.chapter), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(session.manga.title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(displayTitle, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 modifier = Modifier.align(Alignment.TopCenter),

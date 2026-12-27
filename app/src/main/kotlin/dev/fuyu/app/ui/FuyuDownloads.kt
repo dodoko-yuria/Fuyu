@@ -59,6 +59,7 @@ internal fun BatchDownloadDialog(onDismiss: () -> Unit, onConfirm: (MangaDownloa
 internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val overrides by vm.overrides.collectAsStateWithLifecycle()
     var removing by remember { mutableStateOf<String?>(null) }
     var expanded by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     Scaffold(topBar = {
@@ -81,7 +82,7 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
             val groups = downloads.groupBy { it.entry.key }
             groups.forEach { (key, group) ->
                 item(key = "group:$key") {
-                    ListItem(headlineContent = { Text(group.first().entry.title) },
+                    ListItem(headlineContent = { Text(overrides[group.first().entry.key]?.title ?: group.first().entry.title) },
                         supportingContent = { Text(uiText(R.string.fuyu_chapters_count, group.size)) },
                         leadingContent = { ShelfCover(group.first().entry, vm, Modifier.size(40.dp, 56.dp)) },
                         modifier = Modifier.clickable { expanded = ArrayList(if (key in expanded) expanded - key else expanded + key) })

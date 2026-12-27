@@ -11,11 +11,12 @@ Android manga reader built with Kotlin and Jetpack Compose.
 - Global search across selected sources
 - Manga library with categories, category tracking, sorting, filters, pinning and grid/list views
 - Reading history, chapter bookmarks and a local library update feed
+- Edit manga metadata and covers, or copy and move reading progress between sources using chapter matches
 - Offline chapter downloads with a cancellable queue and a download manager
 - Left-to-right, right-to-left, vertical and continuous Webtoon reading
 - Zoom, pan, double tap, optional border trimming and chapter navigation
 - Page preloading, bounded disk cache and saved reading positions
-- Backup and restore of library, history, categories, bookmarks and reading positions
+- Backup and restore of library, history, categories, bookmarks, reading positions and text edits
 - Reading statistics, network settings, diagnostics, Material You, AMOLED, Russian and English interfaces
 
 ## Build
@@ -46,8 +47,7 @@ automatic CAPTCHA resolution are not included.
 
 Reading images are cached within the app cache directory. The cache is bounded
 to 256 MiB and 400 files. Explicitly downloaded chapters are stored separately
-in app-private files and survive cache clearing. Reading backups exclude image
-downloads and network credentials. The reader decodes images to bounded dimensions.
+in app-private files and survive cache clearing. Reading backups exclude image downloads, custom cover files and network credentials. The reader decodes images to bounded dimensions.
 
 ## Artwork
 

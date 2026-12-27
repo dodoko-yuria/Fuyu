@@ -30,6 +30,8 @@ internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: Ma
         MangaStage.SOURCES -> Unit
         MangaStage.CATALOG -> dev.fuyu.app.ui.FuyuCatalog(state, vm, ::back, onOpenWeb)
         MangaStage.DETAILS -> dev.fuyu.app.ui.FuyuMangaDetails(state, vm, ::back, onOpenWeb)
+        MangaStage.EDIT -> state.manga?.let { dev.fuyu.app.ui.FuyuEditManga(it, vm, ::back) }
+        MangaStage.MIGRATE -> state.manga?.let { dev.fuyu.app.ui.FuyuMigrationScreen(it, vm, ::back) }
         MangaStage.READER -> {
             if (state.session != null) MangaReaderScreen(state, vm, ::back, onOpenWeb)
             else Scaffold(topBar = {

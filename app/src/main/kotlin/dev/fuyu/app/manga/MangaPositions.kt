@@ -2,6 +2,7 @@
 package dev.fuyu.app.manga
 
 import android.content.Context
+import org.koitharu.kotatsu.parsers.model.Manga
 import java.security.MessageDigest
 
 internal enum class MangaReaderMode { LTR, RTL, VERTICAL, WEBTOON }
@@ -38,6 +39,30 @@ internal class MangaPositions(context: Context) {
             .putLong("last:$key", chapterId)
             .putInt("page:${mangaKey(source, mangaId, chapterId)}", pageIndex.coerceAtLeast(0))
             .apply()
+    }
+
+    fun savedChapters(manga: Manga): Set<Long> = manga.chapters.orEmpty().filter {
+        prefs.contains("page:" + mangaKey(manga.source.name, manga.id, it.id))
+    }.mapTo(hashSetOf()) { it.id }
+
+    fun copyPages(from: Manga, to: Manga, matches: List<ChapterMatch>) {
+        val edit = prefs.edit()
+        for (match in matches) {
+            val old = "page:" + mangaKey(from.source.name, from.id, match.from.id)
+            val new = "page:" + mangaKey(to.source.name, to.id, match.to.id)
+            if (prefs.contains(old)) edit.putInt(new, maxOf(prefs.getInt(old, 0), prefs.getInt(new, 0)))
+        }
+        val last = get(from.source.name, from.id)
+        val targetKey = "last:" + mangaKey(to.source.name, to.id)
+        val mapped = matches.find { it.from.id == last?.chapterId }?.to
+        if (mapped != null && !prefs.contains(targetKey)) edit.putLong(targetKey, mapped.id)
+        check(edit.commit()) { "Could not save reading positions" }
+    }
+
+    fun removePages(from: Manga, matches: List<ChapterMatch>) {
+        val edit = prefs.edit().remove("last:" + mangaKey(from.source.name, from.id))
+        matches.forEach { edit.remove("page:" + mangaKey(from.source.name, from.id, it.from.id)) }
+        check(edit.commit()) { "Could not remove reading positions" }
     }
 
     var mode: MangaReaderMode

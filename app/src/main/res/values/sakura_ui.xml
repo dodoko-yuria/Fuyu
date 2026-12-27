@@ -11,7 +11,7 @@
     <string name="fuyu_backup_replace">Текущая библиотека, история, категории, закладки и позиции чтения будут заменены данными из копии.</string>
     <string name="fuyu_backup_restored">Копия восстановлена</string>
     <string name="fuyu_backup_saved">Копия сохранена</string>
-    <string name="fuyu_backup_summary">Библиотека, история, категории, закладки и позиции чтения</string>
+    <string name="fuyu_backup_summary">Библиотека, история, категории, закладки, позиции и текстовые правки. Пользовательские обложки остаются на устройстве.</string>
     <string name="fuyu_bookmarks">Закладки</string>
     <string name="fuyu_bookmarks_empty">Закладок пока нет</string>
     <string name="fuyu_branches">Ветки</string>

@@ -5,6 +5,8 @@
 - Adapt Sakura's five-tab navigation, library and history cards, category selection, sorting, source grouping, catalog, details and reader controls for manga.
 - Restore shared settings pages, global source search, bookmarks, backup and offline chapter downloads.
 - Add a local update feed, source recommendations, download queue and diagnostic logs.
+- Adapt the metadata editor and source migration screen, including chapter matching and progress transfer.
+- Include text edits in backups while keeping custom cover files on the device.
 
 ## 0.1.1
 

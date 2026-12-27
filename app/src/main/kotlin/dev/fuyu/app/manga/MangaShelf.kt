@@ -135,6 +135,26 @@ internal class MangaShelf(context: Context) {
         update(manga, previous, previous.favorite, previous.lastRead, previous.addedAt)
     }
 
+    /** Merge migrated progress without losing existing destination data. */
+    @Synchronized fun merge(manga: Manga, original: ShelfEntry, read: Set<Long>) {
+        val key = mangaKey(manga.source.name, manga.id)
+        val previous = _entries.value.find { it.key == key }
+        val entry = ShelfEntry.from(manga, true, maxOf(original.lastRead, previous?.lastRead ?: 0)).copy(
+            addedAt = previous?.addedAt?.takeIf { it > 0 } ?: original.addedAt,
+            chapterCount = manga.chapters.orEmpty().distinctBy { it.id }.size,
+            completedChapters = previous?.completedChapters.orEmpty() + read,
+        )
+        persistMigration(_entries.value.filterNot { it.key == key } + entry)
+    }
+
+    @Synchronized fun removeMigrated(key: String) = persistMigration(_entries.value.filterNot { it.key == key })
+
+    private fun persistMigration(next: List<ShelfEntry>) {
+        val json = JSONArray().apply { next.forEach { put(it.json()) } }.toString()
+        check(prefs.edit().putString("entries", json).commit()) { "Could not save library" }
+        _entries.value = next
+    }
+
     private fun update(
         manga: Manga, previous: ShelfEntry?, favorite: Boolean, lastRead: Long, addedAt: Long,
         completedChapters: Set<Long> = previous?.completedChapters.orEmpty(),

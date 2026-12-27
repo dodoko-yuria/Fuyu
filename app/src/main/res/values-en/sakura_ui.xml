@@ -11,7 +11,7 @@
     <string name="fuyu_backup_replace">The current library, history, categories, bookmarks and reading positions will be replaced with the backup.</string>
     <string name="fuyu_backup_restored">Backup restored</string>
     <string name="fuyu_backup_saved">Backup saved</string>
-    <string name="fuyu_backup_summary">Library, history, categories, bookmarks and reading positions</string>
+    <string name="fuyu_backup_summary">Library, history, categories, bookmarks, positions and text edits. Custom covers stay on the device.</string>
     <string name="fuyu_bookmarks">Bookmarks</string>
     <string name="fuyu_bookmarks_empty">No bookmarks yet</string>
     <string name="fuyu_branches">Branches</string>
