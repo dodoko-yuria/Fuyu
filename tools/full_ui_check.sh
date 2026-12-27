@@ -9,7 +9,15 @@ restore_display() {
   if [[ "$original_font" == "null" ]]; then adb shell settings delete system font_scale || true
   else adb shell settings put system font_scale "$original_font" || true; fi
 }
-trap 'restore_display; adb logcat -d -s AndroidRuntime:E > evidence/runtime.log 2>&1 || true' EXIT
+finish_evidence() {
+  local result=$?
+  restore_display
+  adb logcat -d -s AndroidRuntime:E > evidence/runtime.log 2>&1 || true
+  if (( result != 0 )); then
+    adb pull /sdcard/Android/data/dev.fuyu.app/files/full-ui-evidence evidence/failed-screens || true
+  fi
+}
+trap finish_evidence EXIT
 adb shell settings put secure immersive_mode_confirmations confirmed
 bash ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin \
   :app:assembleDebugAndroidTest --stacktrace | tee evidence/build.log

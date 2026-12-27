@@ -146,8 +146,8 @@ class FullUiAuditTest {
             if (candidate && id == R.string.fuyu_downloads) {
                 val count = context.resources.getIdentifier("port_chapter_count", "string", context.packageName)
                 val label = uiText(count, 4)
-                repeat(6) { if (compose.onAllNodesWithText(label).fetchSemanticsNodes().isEmpty()) swipe(true) }
-                compose.onNodeWithText(label).performClick()
+                repeat(6) { if (compose.onAllNodesWithText(label, substring = true).fetchSemanticsNodes().isEmpty()) swipe(true) }
+                compose.onNodeWithText(label, substring = true).performClick()
                 capture("03-downloads-expanded")
             }
             if (candidate && name == "02-updates") {
