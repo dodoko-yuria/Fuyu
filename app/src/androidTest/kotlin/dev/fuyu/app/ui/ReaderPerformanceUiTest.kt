@@ -181,6 +181,12 @@ class ReaderPerformanceUiTest {
             url = "/reader-fixture", publicUrl = "https://example.invalid/fixture", rating = -1f,
             contentRating = null, coverUrl = null, largeCoverUrl = null, tags = emptySet(), state = null,
             authors = emptySet(), description = "Local fixture", chapters = chapters, source = source)
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        requireNotNull(context.getSystemService(android.view.WindowManager::class.java)).defaultDisplay.getRealMetrics(metrics)
+        val scale = min(1f, 1600f / max(metrics.widthPixels, metrics.heightPixels))
+        val width = (metrics.widthPixels * scale).toInt().coerceAtLeast(1)
+        val height = (metrics.heightPixels * scale).toInt().coerceAtLeast(1)
         val dirs = mutableListOf<File>()
         try {
             val entries = JSONArray(oldEntries ?: "[]")
@@ -193,19 +199,19 @@ class ReaderPerformanceUiTest {
                 val pages = JSONArray()
                 for (i in 0..2) {
                     val id = i + 1
-                    val bitmap = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
+                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                     bitmap.eraseColor(if (i == 0) Color.BLACK else Color.WHITE)
                     if (i == 2) {
                         val canvas = android.graphics.Canvas(bitmap)
                         val paint = Paint()
                         for (row in 0 until 16) for (col in 0 until 9) {
                             paint.color = if ((row + col) % 2 == 0) Color.BLACK else Color.rgb(240, 180, 90)
-                            canvas.drawRect(col*80f, row*80f, (col+1)*80f, (row+1)*80f, paint)
+                            canvas.drawRect(col*width/9f, row*height/16f, (col+1)*width/9f, (row+1)*height/16f, paint)
                         }
                     } else {
                         val canvas = android.graphics.Canvas(bitmap)
                         val paint = Paint().apply { color = if (i == 0) Color.WHITE else Color.BLACK }
-                        canvas.drawRect(300f, 580f, 420f, 700f, paint)
+                        canvas.drawRect(width*.416f, height*.453f, width*.584f, height*.547f, paint)
                     }
                     File(dir, "$id.img").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     bitmap.recycle()
