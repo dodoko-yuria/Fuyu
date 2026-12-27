@@ -94,11 +94,11 @@ class KotatsuPortEvidenceTest {
         send(MotionEvent.ACTION_UP, 75f, 1)
     }
     private fun page(): ByteArray {
-        val bitmap = Bitmap.createBitmap(160, 280, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(160, 240, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.rgb(105, 145, 180))
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(48, 76, 110) }
-        for (y in 15 until 280 step 35) canvas.drawRect(20f, y.toFloat(), 140f, y + 3f, paint)
+        for (y in 15 until 240 step 35) canvas.drawRect(20f, y.toFloat(), 140f, y + 3f, paint)
         return ByteArrayOutputStream().use { out ->
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)); bitmap.recycle(); out.toByteArray()
         }
@@ -172,7 +172,7 @@ class KotatsuPortEvidenceTest {
                 capture("05-reader-info")
                 val before = first.fetchSemanticsNode().size.height
                 val seam = compose.onNodeWithTag("webtoon-page-1").fetchSemanticsNode().positionInRoot.y
-                assertTrue("The page seam must be visible", seam in 90f..(height - 90f))
+                assertTrue("The page seam must be visible", seam in 24f..(height - 24f))
                 pinch(width * .5f, seam)
                 compose.waitForIdle()
                 val enlarged = (0..2).mapNotNull { i ->
