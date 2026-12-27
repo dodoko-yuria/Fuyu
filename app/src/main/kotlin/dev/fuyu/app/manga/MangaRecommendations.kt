@@ -68,7 +68,11 @@ internal class MangaRecommendationPreferences(context: Context) {
 
 /** Public catalogs are contacted only when explicitly enabled. Title queries require a separate opt-in. */
 internal class MangaRecommendations(client: OkHttpClient) {
-    private val http = client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
+    // External catalogs must never receive source cookies or authentication interceptors.
+    private val http = client.newBuilder().cookieJar(CookieJar.NO_COOKIES)
+        .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
+        .apply { interceptors().clear(); networkInterceptors().clear() }
+        .followRedirects(false).callTimeout(20, TimeUnit.SECONDS).build()
     private fun string(o: JSONObject?, key: String) = o?.takeUnless { it.isNull(key) }?.optString(key)?.trim()
         ?.takeIf { it.isNotBlank() && it != "null" }
     private fun objects(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).mapNotNull(a::optJSONObject)
@@ -149,7 +153,10 @@ internal class MangaRecommendations(client: OkHttpClient) {
                         if (!options.adult && (info.isNull("adult") || info.optBoolean("adult"))) continue
                         val title = string(record, "title") ?: continue
                         val cover = string(record.optJSONObject("image")?.optJSONObject("url"), "thumb")?.takeIf { it.startsWith("https://") }
-                        result += ExternalManga("mangaupdates:$id", catalog, title, cover, emptySet())
+                        val genres = objects(info.optJSONArray("genres")).mapNotNull { string(it, "genre") }
+                            .map(::normalizedGenre).toSet()
+                        if (options.excludedGenres.isNotEmpty() && genres.isEmpty()) continue
+                        result += ExternalManga("mangaupdates:$id", catalog, title, cover, genres)
                     }
                 }
                 result.distinctBy { it.key }

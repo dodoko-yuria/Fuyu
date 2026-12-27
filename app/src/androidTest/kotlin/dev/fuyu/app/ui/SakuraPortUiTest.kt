@@ -26,11 +26,11 @@ class SakuraPortUiTest {
         val vm = MangaViewModel(MangaRepository(context))
         val theme = AppThemePrefs(context)
         compose.setContent { MaterialTheme { FuyuSettings(theme, vm) { content -> content() } } }
-        compose.onNodeWithText(uiText(R.string.fuyu_statistics)).performScrollTo().performClick()
+        compose.onNodeWithText(uiText(R.string.port_stats)).performScrollTo().performClick()
         compose.onNodeWithTag("reading-stats-calendar").assertExists()
         compose.onNodeWithText(uiText(R.string.reading_stats_today)).performScrollTo().assertExists()
         compose.onNodeWithContentDescription(uiText(R.string.ui_092)).performClick()
-        compose.onNodeWithText(uiText(R.string.fuyu_statistics)).assertExists()
+        compose.onNodeWithText(uiText(R.string.port_stats)).assertExists()
     }
 
     @Test fun readerActionsRemainAvailableAtChapterBoundaries() {

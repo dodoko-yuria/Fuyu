@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.fuyu.app.R
+import dev.fuyu.app.manga.MangaViewModel
 import dev.fuyu.app.manga.copyLimited
 import dev.fuyu.app.network.SourceDns
 import dev.fuyu.app.network.SourceNetwork
@@ -31,7 +32,7 @@ import java.io.ByteArrayOutputStream
 
 /** Network settings use the same list rows and choice dialogs as the other settings pages. */
 @Composable
-internal fun FuyuNetworkSettings(onCookiesCleared: () -> Unit) {
+internal fun FuyuNetworkSettings(vm: MangaViewModel, onCookiesCleared: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { SourceNetwork(context).prefs }
     val scope = rememberCoroutineScope()
@@ -61,26 +62,33 @@ internal fun FuyuNetworkSettings(onCookiesCleared: () -> Unit) {
         }
     }
 
+    NetworkPolicySettings(vm)
+    Spacer(Modifier.height(8.dp))
     SectionTitle(uiText(R.string.fuyu_network_connection))
     NetworkSettingRow(Icons.Default.Public, R.string.network_proxy,
         if (proxy.isBlank()) uiText(R.string.network_off) else "$proxy:$port") { dialog = "proxy" }
     NetworkSettingRow(Icons.Default.Dns, R.string.network_dns, dnsLabel(dns)) { dialog = "dns" }
+    Text(uiText(R.string.port_network_restart), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(8.dp))
     SectionTitle(uiText(R.string.fuyu_network_troubleshoot))
-    ListItem(headlineContent = { Text(uiText(R.string.network_certificate)) },
-        leadingContent = { SettingsIcon(Icons.Default.VerifiedUser) },
-        supportingContent = { Text(uiText(if (certificateError) R.string.network_cert_error else R.string.network_cert_hint)) },
-        trailingContent = {
-            Switch(checked = hasCertificate, onCheckedChange = { enabled ->
-                if (enabled) certificatePicker.launch(arrayOf("*/*"))
-                else {
-                    prefs.edit().remove("sourceCertificate").apply()
-                    hasCertificate = false
-                    certificateError = false
-                }
-            })
-        })
+    SettingsToggle(Icons.Default.VerifiedUser, uiText(R.string.network_certificate),
+        uiText(if (certificateError) R.string.network_cert_error else R.string.network_cert_hint), hasCertificate) { enabled ->
+        if (enabled) certificatePicker.launch(arrayOf("*/*"))
+        else dialog = "certificate_reset"
+    }
     NetworkSettingRow(Icons.Default.Cookie, R.string.network_clear_cookies, null) { dialog = "cookies" }
+
+    if (dialog == "certificate_reset") FuyuAlertDialog(onDismissRequest = { dialog = "" },
+        title = { Text(uiText(R.string.network_certificate)) },
+        text = { Text(uiText(R.string.settings_reset)) },
+        confirmButton = { TextButton(onClick = {
+            prefs.edit().remove("sourceCertificate").apply()
+            hasCertificate = false
+            certificateError = false
+            dialog = ""
+        }) { Text(uiText(R.string.settings_reset)) } },
+        dismissButton = { TextButton(onClick = { dialog = "" }) { Text(uiText(R.string.action_cancel)) } })
 
     if (dialog == "cookies") FuyuAlertDialog(onDismissRequest = { dialog = "" },
         title = { Text(uiText(R.string.network_clear_cookies)) },

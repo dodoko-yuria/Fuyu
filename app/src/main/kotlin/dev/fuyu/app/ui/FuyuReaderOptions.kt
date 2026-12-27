@@ -56,7 +56,6 @@ internal fun ReaderSwitch(label: Int, checked: Boolean, change: (Boolean) -> Uni
 internal fun ReaderOptionsSection(vm: MangaViewModel) {
     val prefs by vm.readerPreferences.collectAsStateWithLifecycle()
     var zone by remember { mutableStateOf<Int?>(null) }
-    var network by remember { mutableStateOf(false) }
     ReaderSwitch(R.string.reader_volume_keys, prefs.volume) { vm.setReaderPreferences(prefs.copy(volume = it)) }
     ReaderSwitch(R.string.reader_keep_awake, prefs.awake) { vm.setReaderPreferences(prefs.copy(awake = it)) }
     ReaderSwitch(R.string.reader_lock_orientation, prefs.lockOrientation) { vm.setReaderPreferences(prefs.copy(lockOrientation = it)) }
@@ -102,10 +101,6 @@ internal fun ReaderOptionsSection(vm: MangaViewModel) {
             }
         }
     }
-    TextButton(onClick = { network = !network }, modifier = Modifier.padding(horizontal = 16.dp)) {
-        Text(uiText(if (network) R.string.reader_hide_network else R.string.reader_network))
-    }
-    if (network) NetworkPolicySettings(vm)
 }
 
 @Composable
@@ -113,10 +108,11 @@ internal fun NetworkPolicySettings(vm: MangaViewModel) {
     val prefs by vm.readerPreferences.collectAsStateWithLifecycle()
     var policy by remember { mutableStateOf("") }
     val policies = listOf(R.string.network_policy_ask, R.string.network_policy_always, R.string.network_policy_unmetered, R.string.network_policy_never)
+    SectionTitle(uiText(R.string.port_mobile_data))
     ListItem(headlineContent = { Text(uiText(R.string.download_network_policy)) },
-        supportingContent = { Text(uiText(policies[prefs.downloads.ordinal])) }, modifier = Modifier.clickable { policy = "downloads" })
-    ListItem(headlineContent = { Text(uiText(R.string.preload_network_policy)) },
-        supportingContent = { Text(uiText(policies[prefs.preload.ordinal])) }, modifier = Modifier.clickable { policy = "preload" })
+        leadingContent = { SettingsIcon(Icons.Default.Download) }, supportingContent = { Text(uiText(policies[prefs.downloads.ordinal])) }, modifier = Modifier.clickable { policy = "downloads" })
+    ListItem(headlineContent = { Text(uiText(R.string.port_preload_hint)) },
+        leadingContent = { SettingsIcon(Icons.Default.Cached) }, supportingContent = { Text(uiText(policies[prefs.preload.ordinal])) }, modifier = Modifier.clickable { policy = "preload" })
     if (policy.isNotEmpty()) {
         val current = if (policy == "downloads") prefs.downloads else prefs.preload
         FuyuAlertDialog(onDismissRequest = { policy = "" }, title = { Text(uiText(if (policy == "downloads") R.string.download_network_policy else R.string.preload_network_policy)) },

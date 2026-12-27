@@ -99,6 +99,38 @@ internal class MangaExternalStorage(context: Context) {
         } finally { temp.delete() }
     }
 
+    /** Open the original document, bypassing the disposable image cache. */
+    fun open(folder: String, name: String): java.io.InputStream? {
+        require(name == "manifest.json" || name.matches(Regex("-?[0-9]+\\.img")))
+        val document = child(Uri.parse(folder), name) ?: return null
+        return resolver.openInputStream(document)
+    }
+
+    fun names(folder: String): Set<String> {
+        val uri = Uri.parse(folder)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getDocumentId(uri))
+        val cursor = resolver.query(children, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?: throw IOException("Cannot read chapter folder")
+        return cursor.use { buildSet { while (it.moveToNext()) add(it.getString(0).orEmpty()) } }
+    }
+
+    /** List only chapter directories in the selected tree. */
+    fun chapterFolders(treeString: String): List<String> {
+        val tree = Uri.parse(treeString)
+        val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(root))
+        val cursor = resolver.query(children, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE),
+            null, null, null) ?: throw IOException("Cannot read download folder")
+        return cursor.use {
+            buildList {
+                while (it.moveToNext()) {
+                    if (it.getString(1).orEmpty().startsWith("Fuyu-") && it.getString(2) == Document.MIME_TYPE_DIR)
+                        add(DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(0)).toString())
+                }
+            }
+        }
+    }
+
     fun delete(folder: String) {
         check(DocumentsContract.deleteDocument(resolver, Uri.parse(folder))) { "Cannot remove chapter folder" }
     }

@@ -30,13 +30,17 @@ import java.util.concurrent.TimeUnit
 
 internal data class UpdateCheckResult(val updated: Int, val failed: Int)
 
+internal fun eligibleForUpdate(entry: ShelfEntry, prefs: ReaderPreferences): Boolean =
+    (!prefs.skipRead || entry.chapterCount == 0 || entry.completedChapters.size < entry.chapterCount) &&
+        (!prefs.skipCompleted || entry.publicationState != org.koitharu.kotatsu.parsers.model.MangaState.FINISHED.name)
+
 internal suspend fun MangaRepository.checkLibraryUpdates(p: ReaderPreferences): UpdateCheckResult = coroutineScope {
     val slots = Semaphore(3)
     val entries = shelf.entries.value.filter { entry ->
         entry.favorite && categories.state.value.shouldTrack(entry.key) &&
             entry.source !in p.excludedSources &&
             categories.state.value.membership(entry.key).none { it in p.excludedCategories } &&
-            (!p.skipRead || entry.chapterCount == 0 || entry.completedChapters.size < entry.chapterCount)
+            eligibleForUpdate(entry, p)
     }
     val results = entries.map { entry -> async(Dispatchers.IO) {
         slots.withPermit {
@@ -49,9 +53,15 @@ internal suspend fun MangaRepository.checkLibraryUpdates(p: ReaderPreferences): 
                 // Scheduled checks must always ask the source for new chapters.
                 val details = details(manga, force = true)
                 val count = details.chapters.orEmpty().distinctBy { it.id }.size
+                if (p.skipCompleted && details.state == org.koitharu.kotatsu.parsers.model.MangaState.FINISHED) {
+                    if (p.updateMetadata) shelf.refresh(details)
+                    shelf.updateCount(entry.key, count, details.state?.name)
+                    return@withPermit 0
+                }
                 val added = if (entry.chapterCount > 0) (count - entry.chapterCount).coerceAtLeast(0) else 0
                 if (added > 0) updates.add(entry.key, added)
-                if (p.updateMetadata) shelf.refresh(details) else shelf.updateCount(entry.key, count)
+                if (p.updateMetadata) shelf.refresh(details)
+                shelf.updateCount(entry.key, count, details.state?.name)
                 if (added > 0) 1 else 0
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { -1 }
@@ -78,7 +88,7 @@ internal object MangaUpdateScheduler {
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             if (prefs.updateUnmetered) request.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
             builder.setRequiredNetwork(request.build())
-        } else builder.setRequiredNetworkType(if (prefs.updateUnmetered || prefs.updateWifi)
+        } else builder.setRequiredNetworkType(if (prefs.updateUnmetered)
             JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
         if (id == PERIODIC) builder.setPeriodic(TimeUnit.HOURS.toMillis(prefs.updateHours.toLong()))
         else builder.setMinimumLatency(1000)
@@ -95,7 +105,9 @@ class MangaUpdateJob : JobService() {
             try {
                 val repository = GlobalContext.get().get<MangaRepository>()
                 val prefs = repository.readerPreferences.get()
-                if (prefs.updateHours != 0) {
+                if (prefs.updateHours != 0 && !networkAllowed(prefs)) {
+                    retry = true
+                } else if (prefs.updateHours != 0) {
                     val result = repository.checkLibraryUpdates(prefs)
                     retry = result.failed > 0 && result.updated == 0
                     if (result.updated > 0 && prefs.updateNotifications) notifyUpdates(result.updated)
@@ -105,6 +117,14 @@ class MangaUpdateJob : JobService() {
             finally { if (isActive) jobFinished(params, retry) }
         }
         return true
+    }
+    private fun networkAllowed(prefs: ReaderPreferences): Boolean {
+        val manager = getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            (!prefs.updateWifi || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) &&
+            (!prefs.updateUnmetered || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
     }
     private fun notifyUpdates(count: Int) {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return

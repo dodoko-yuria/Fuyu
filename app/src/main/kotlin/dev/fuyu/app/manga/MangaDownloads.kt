@@ -15,7 +15,8 @@ import java.util.UUID
 
 internal enum class MangaDownloadMode { UNREAD, ALL, MISSING, CUSTOM }
 
-internal data class MangaDownloadTask(val key: String, val title: String, val chapter: String, val done: Int, val total: Int)
+internal data class MangaDownloadTask(val key: String, val entry: ShelfEntry, val chapter: String, val done: Int, val total: Int,
+    val chapterId: Long, val waitingForNetwork: Boolean = false)
 
 internal data class MangaDownload(
     val entry: ShelfEntry, val chapterId: Long, val chapterUrl: String,
@@ -43,7 +44,7 @@ internal class MangaDownloads(context: Context) {
         val array = JSONArray(prefs.getString("entries", "[]"))
         (0 until array.length()).mapNotNull { i ->
             runCatching { MangaDownload.from(array.getJSONObject(i)) }.getOrNull()
-        }.filter { it.externalFolder != null || File(directory, "${it.key}/manifest.json").isFile }.distinctBy { it.key }
+        }.distinctBy { it.key }
     }.getOrDefault(emptyList())
     private val _entries = MutableStateFlow(load())
     val entries = _entries.asStateFlow()
@@ -128,7 +129,7 @@ internal class MangaDownloads(context: Context) {
                 }
                 val entry = MangaDownload(ShelfEntry.from(manga, false, 0), chapter.id, chapter.url,
                     chapter.title?.takeIf { it.isNotBlank() } ?: chapter.numberString().orEmpty(), pages.size, bytes, System.currentTimeMillis())
-                val manifest = JSONObject().put("chapters", chapters).put("pages", pageData)
+                val manifest = JSONObject().put("download", entry.json()).put("chapters", chapters).put("pages", pageData)
                     .put("description", manga.description.orEmpty()).put("sourceSession", session)
                 File(staging, "manifest.json").writeText(manifest.toString())
                 val tree = external.tree
@@ -184,6 +185,89 @@ internal class MangaDownloads(context: Context) {
         failed
     }
 
+
+    /** Count only chapters whose manifest and page files are currently accessible. */
+    suspend fun availableCount(items: List<MangaDownload>): Int = withContext(Dispatchers.IO) {
+        var count = 0
+        for (item in items) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val available = runCatching {
+                val input = if (item.externalFolder == null)
+                    File(directory, item.key + "/manifest.json").inputStream()
+                else external.open(item.externalFolder, "manifest.json") ?: return@runCatching false
+                val out = java.io.ByteArrayOutputStream()
+                input.use { copyLimited(it, out, 4L * 1024 * 1024) { true } }
+                val pages = JSONObject(out.toString("UTF-8")).getJSONArray("pages")
+                if (pages.length() != item.pages || pages.length() !in 1..20000) return@runCatching false
+                val names = item.externalFolder?.let(external::names)
+                (0 until pages.length()).all { i ->
+                    val name = pages.getJSONObject(i).getLong("id").toString() + ".img"
+                    if (names != null) name in names || names.any { it.startsWith(name + ".") }
+                    else File(directory, item.key + "/" + name).let { it.isFile && it.length() > 0 }
+                }
+            }.getOrDefault(false)
+            if (available) count++
+        }
+        count
+    }
+
+    data class Verification(val available: Int, val unavailable: Int, val restored: Int, val folderUnavailable: Boolean)
+
+    /**
+     * Verify indexed chapters and recover only self-describing manifests. Old orphan
+     * folders have no title or source identity and are deliberately left untouched.
+     */
+    suspend fun verifyIndex(): Verification = withContext(Dispatchers.IO) {
+        fun openLocal(folder: File, name: String) = File(folder, name).takeIf { it.isFile }?.inputStream()
+        fun inspect(open: (String) -> java.io.InputStream?): JSONObject? {
+            val bytes = java.io.ByteArrayOutputStream()
+            val manifest = open("manifest.json") ?: return null
+            manifest.use { copyLimited(it, bytes, 4L * 1024 * 1024) { true } }
+            val json = JSONObject(bytes.toString("UTF-8"))
+            val pages = json.getJSONArray("pages")
+            if (pages.length() !in 1..20000) return null
+            for (i in 0 until pages.length()) {
+                val name = "${pages.getJSONObject(i).getLong("id")}.img"
+                if (open(name)?.use { it.read() >= 0 } != true) return null
+            }
+            return json
+        }
+        var available = 0
+        var unavailable = 0
+        val snapshot = _entries.value.toList()
+        for (item in snapshot) {
+            val valid = runCatching {
+                val json = if (item.externalFolder != null) inspect { external.open(item.externalFolder, it) }
+                    else inspect { openLocal(File(directory, item.key), it) }
+                json != null && json.getJSONArray("pages").length() == item.pages
+            }.getOrDefault(false)
+            if (valid) available++ else unavailable++
+        }
+        val candidates = mutableListOf<MangaDownload>()
+        fun recover(folder: String?, local: File?) {
+            val manifest = if (folder != null) inspect { external.open(folder, it) }
+                else inspect { openLocal(requireNotNull(local), it) }
+            val entry = manifest?.optJSONObject("download")?.let { MangaDownload.from(it) } ?: return
+            if (entry.pages != manifest.getJSONArray("pages").length()) return
+            if (local != null && local.name != entry.key) return
+            candidates += entry.copy(externalFolder = folder)
+        }
+        directory.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.forEach {
+            runCatching { recover(null, it) }
+        }
+        var folderUnavailable = false
+        external.tree?.let { tree ->
+            val folders = try { external.chapterFolders(tree) } catch (_: Exception) { folderUnavailable = true; emptyList() }
+            folders.forEach { runCatching { recover(it, null) } }
+        }
+        val restored = synchronized(this@MangaDownloads) {
+            val current = _entries.value
+            val additions = candidates.distinctBy { it.key }.filter { candidate -> current.none { it.key == candidate.key } }
+            if (additions.isNotEmpty()) save(current + additions)
+            additions.size
+        }
+        Verification(available + restored, unavailable, restored, folderUnavailable)
+    }
 
     suspend fun remove(key: String) = withContext(Dispatchers.IO) {
         synchronized(this@MangaDownloads) {

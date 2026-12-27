@@ -47,8 +47,11 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ShelfCover(entry: ShelfEntry, vm: MangaViewModel, modifier: Modifier) {
     val manga = remember(entry) { vm.restore(entry) }
-    if (manga != null) dev.fuyu.app.manga.MangaCover(
-        manga.copy(title = entry.title, coverUrl = entry.cover, largeCoverUrl = entry.largeCover), vm.coverLoader, modifier)
+    val overrides by vm.overrides.collectAsStateWithLifecycle()
+    if (manga != null) {
+        val base = manga.copy(title = entry.title, coverUrl = entry.cover, largeCoverUrl = entry.largeCover)
+        dev.fuyu.app.manga.MangaCover(remember(base, overrides) { vm.displayManga(base, overrides) }, vm.coverLoader, modifier)
+    }
     else Spacer(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
 }
 

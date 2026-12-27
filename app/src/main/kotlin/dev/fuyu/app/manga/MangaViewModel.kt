@@ -107,6 +107,7 @@ internal class MangaViewModel(
     val categories = repository.categories.state
     val backup get() = repository.backup
     val diagnostics get() = repository.diagnostics
+    suspend fun cacheUsage() = repository.cacheUsage()
     suspend fun cacheSize() = repository.cacheSize()
     suspend fun clearCache() = repository.clearCache()
     fun invalidateDetails() = repository.invalidateDetails()
@@ -119,6 +120,8 @@ internal class MangaViewModel(
     suspend fun migrate(from: Manga, to: Manga, matches: List<ChapterMatch>, move: Boolean) =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repository.migration.execute(from, to, matches, move) }
     val downloads = repository.downloads.entries
+    suspend fun availableDownloadCount(items: List<MangaDownload>) = repository.downloads.availableCount(items)
+    suspend fun verifyDownloads() = repository.downloads.verifyIndex()
     fun downloadStorage() = repository.downloads.external.tree
     fun setDownloadStorage(uri: Uri?) = repository.downloads.external.setTree(uri)
     private val _movingDownloads = MutableStateFlow(false)
@@ -150,7 +153,7 @@ internal class MangaViewModel(
         pending.forEach { enqueueChapters(it.manga, it.chapters) }
     }
     fun cancelAllDownloads() { downloadJobs.values.toList().forEach { it.cancel() } }
-    fun clearDownloadHistory() = repository.downloadHistory.clear()
+    fun clearCompletedDownloads() = repository.downloadHistory.clearCompleted()
     fun retryDownload(item: DownloadResult) {
         viewModelScope.launch {
             try {
@@ -170,19 +173,21 @@ internal class MangaViewModel(
             return
         }
         val policy = _readerPreferences.value.downloads
-        if (repository.metered() && policy != NetworkPolicy.ALWAYS) {
+        if ((!repository.hasNetwork() || repository.metered()) && policy != NetworkPolicy.ALWAYS) {
             if (policy == NetworkPolicy.ASK) _pendingDownloads.update { it + PendingDownload(manga, chapters) }
+            else if (policy == NetworkPolicy.UNMETERED) enqueueChapters(manga, chapters, waitForNetwork = true)
             else viewModelScope.launch { _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.download_network_blocked)) }
             return
         }
         enqueueChapters(manga, chapters)
     }
 
-    private fun enqueueChapters(manga: Manga, chapters: List<MangaChapter>) {
+    private fun enqueueChapters(manga: Manga, chapters: List<MangaChapter>, waitForNetwork: Boolean = false) {
         chapters.distinctBy { it.id }.forEach { chapter ->
             val key = mangaKey(manga.source.name, manga.id, chapter.id)
             if (key in downloadJobs || repository.downloads.entries.value.any { it.key == key }) return@forEach
-            val task = MangaDownloadTask(key, manga.title, chapter.title ?: chapter.numberString().orEmpty(), 0, 0)
+            val task = MangaDownloadTask(key, ShelfEntry.from(manga, false, 0), chapter.title ?: chapter.numberString().orEmpty(),
+                0, 0, chapter.id, waitingForNetwork = waitForNetwork)
             _tasks.update { it + (key to task) }
             val record = DownloadResult(ShelfEntry.from(manga, false, 0), chapter.id, task.chapter, "pending", System.currentTimeMillis())
             repository.downloadHistory.start(record)
@@ -192,6 +197,10 @@ internal class MangaViewModel(
                 var outcome = "completed"
                 try {
                     downloadSlots.withPermit {
+                        if (waitForNetwork) {
+                            repository.awaitUnmeteredNetwork()
+                            _tasks.update { current -> current[key]?.let { current + (key to it.copy(waitingForNetwork = false)) } ?: current }
+                        }
                         repository.download(manga, chapter) { done, total ->
                             _tasks.update { current -> current[key]?.let { current + (key to it.copy(done = done, total = total)) } ?: current }
                         }
@@ -401,7 +410,7 @@ internal class MangaViewModel(
                 throw e
             } catch (e: Exception) {
                 if (token == generation) {
-                    repository.diagnostics.record("${_state.value.stage} · ${e.javaClass.simpleName}")
+                    repository.diagnostics.record(_state.value.stage.toString(), level = DiagnosticLevel.ERROR, error = e)
                     _state.update { it.copy(error = e) }
                 }
             } finally {

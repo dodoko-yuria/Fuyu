@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -182,6 +183,26 @@ private fun FeedShelfCard(entry: ShelfEntry, vm: MangaViewModel, modifier: Modif
     }
 }
 
+private fun LazyListScope.localSearchSection(id: String, title: String, entries: List<ShelfEntry>, vm: MangaViewModel,
+    expanded: Boolean, onExpand: () -> Unit) {
+    if (!expanded) {
+        item(key = "heading:$id") { FeedHeader(title, onExpand) }
+        item(key = "cards:$id") {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(entries.take(12), key = { it.key }) { FeedShelfCard(it, vm, Modifier.width(110.dp)) }
+            }
+        }
+    } else {
+        item(key = "heading:$id") { FeedHeader(title) }
+        items(entries.chunked(3), key = { "row:$id:" + it.first().key }) { row ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { FeedShelfCard(it, vm, Modifier.weight(1f)) }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun DiscoveryCard(manga: Manga, vm: MangaViewModel, modifier: Modifier) {
     val overrides by vm.overrides.collectAsStateWithLifecycle()
@@ -331,7 +352,11 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
                     colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 ) else Column(Modifier.clickable { beginEditing() }) {
-                    Text(expanded?.let { id -> sources.find { it.name == id }?.title } ?: linkTerm.ifBlank { submitted },
+                    Text(when (expanded) {
+                        "local:history" -> uiText(R.string.ui_109)
+                        "local:library" -> uiText(R.string.ui_205)
+                        else -> expanded?.let { id -> sources.find { it.name == id }?.title } ?: linkTerm.ifBlank { submitted }
+                    },
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(uiText(R.string.search_results), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -387,8 +412,21 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
             }
         } else {
             val selectedSource = expanded?.let { id -> sources.find { it.name == id } }
+            val matches = remember(entries, submitted) {
+                if (submitted.isBlank()) emptyList() else entries.filter { it.title.contains(submitted, true) }
+            }
+            val localHistory = matches.filter { it.lastRead > 0 }.sortedByDescending { it.lastRead }
+            val localLibrary = matches.filter { it.favorite }.sortedByDescending { it.addedAt }
+            val localExpanded = expanded == "local:history" || expanded == "local:library"
             LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if ((expanded == null || expanded == "local:history") && localHistory.isNotEmpty()) {
+                    localSearchSection("history", uiText(R.string.ui_109), localHistory, vm, expanded != null) { expanded = "local:history" }
+                }
+                if ((expanded == null || expanded == "local:library") && localLibrary.isNotEmpty()) {
+                    localSearchSection("library", uiText(R.string.ui_205), localLibrary, vm, expanded != null) { expanded = "local:library" }
+                }
+                if (localExpanded) return@LazyColumn
                 if (cache.searchDone < sources.size) item {
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val progress = cache.searchDone.toFloat() / sources.size.coerceAtLeast(1)
@@ -426,7 +464,8 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
                         }
                     }
                 }
-                if (cache.searchDone == sources.size && cache.searchResults.values.all { it.isEmpty() } && cache.searchErrors.isEmpty())
+                if (localHistory.isEmpty() && localLibrary.isEmpty() && cache.searchDone == sources.size &&
+                    cache.searchResults.values.all { it.isEmpty() } && cache.searchErrors.isEmpty())
                     item { Text(uiText(R.string.library_no_results), Modifier.padding(16.dp)) }
             }
         }

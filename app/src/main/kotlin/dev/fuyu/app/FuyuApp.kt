@@ -16,8 +16,7 @@ class FuyuApp : Application() {
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
-                getSharedPreferences("fuyu_crash", MODE_PRIVATE).edit()
-                    .putString("last", android.util.Log.getStackTraceString(error).take(64_000)).commit()
+                dev.fuyu.app.manga.CrashJournal.append(this, error)
             }
             previousHandler?.uncaughtException(thread, error)
         }

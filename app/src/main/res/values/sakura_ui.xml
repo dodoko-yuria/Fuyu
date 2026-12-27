@@ -23,7 +23,7 @@
     <string name="fuyu_chapters_count">Главы: %1$d</string>
     <string name="fuyu_clear_cache">Очистить кэш</string>
     <string name="fuyu_column_count">Столбцы: %1$d</string>
-    <string name="fuyu_crash_log">Журнал сбоев</string>
+    <string name="fuyu_crash_log">Журнал крашей</string>
     <string name="fuyu_default_branch">Основная</string>
     <string name="fuyu_download_count">Количество глав на произведение</string>
     <string name="fuyu_download_queue">В очереди: %1$d</string>
@@ -35,7 +35,7 @@
     <string name="fuyu_global_search">Поиск по источникам</string>
     <string name="fuyu_log_empty">Записей пока нет</string>
     <string name="fuyu_log_hint">Ошибки приложения и источников</string>
-    <string name="fuyu_network_log">Сетевой журнал</string>
+    <string name="fuyu_network_log">Журнал сети</string>
     <string name="fuyu_network_log_hint">Запросы к источникам и ошибки сети</string>
     <string name="fuyu_not_bookmarked">Без закладки</string>
     <string name="fuyu_not_downloaded">Без загрузок</string>

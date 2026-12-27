@@ -2,9 +2,15 @@
 package dev.fuyu.app.manga
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -143,6 +149,24 @@ internal class MangaRepository(context: Context) {
 
     fun hasNetwork(): Boolean = connectivity?.activeNetwork != null
     fun metered(): Boolean = connectivity?.isActiveNetworkMetered ?: true
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    suspend fun awaitUnmeteredNetwork() {
+        val manager = connectivity ?: error("Connectivity service unavailable")
+        fun allowed(caps: NetworkCapabilities?) = caps != null &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        callbackFlow {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    if (allowed(capabilities)) trySend(Unit)
+                }
+            }
+            manager.registerDefaultNetworkCallback(callback)
+            val current = manager.activeNetwork
+            if (current != null && allowed(manager.getNetworkCapabilities(current))) trySend(Unit)
+            awaitClose { manager.unregisterNetworkCallback(callback) }
+        }.first()
+    }
     fun preloadAllowed(policy: NetworkPolicy): Boolean = when (policy) {
         NetworkPolicy.ALWAYS -> true
         NetworkPolicy.UNMETERED, NetworkPolicy.ASK -> !metered()
@@ -156,8 +180,10 @@ internal class MangaRepository(context: Context) {
         downloads.download(manga, chapter, pages, pageCache, session, progress)
     }
 
-    suspend fun cacheSize(): Long = pageCache.size() + downloads.external.cacheSize() + sourceIcons.size() +
-        detailsCache.size() + (coverLoader.diskCache?.size ?: 0L)
+    data class CacheUsage(val pages: Long, val other: Long)
+    suspend fun cacheUsage(): CacheUsage = CacheUsage(pageCache.size() + downloads.external.cacheSize(),
+        sourceIcons.size() + detailsCache.size() + (coverLoader.diskCache?.size ?: 0L))
+    suspend fun cacheSize(): Long = cacheUsage().let { it.pages + it.other }
     suspend fun clearCache() = withContext(Dispatchers.IO) {
         detailsCache.clear()
         pageCache.clear()

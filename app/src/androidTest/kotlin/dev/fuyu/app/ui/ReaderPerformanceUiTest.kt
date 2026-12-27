@@ -117,7 +117,7 @@ class ReaderPerformanceUiTest {
         event(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x2, y2)
     }
 
-    private fun pinch(x: Float, y: Float) {
+    private fun pinch(x: Float, y: Float, zoomIn: Boolean = true) {
         val down = SystemClock.uptimeMillis()
         fun send(action: Int, spread: Float, count: Int) {
             val props = Array(count) { i -> MotionEvent.PointerProperties().apply {
@@ -133,14 +133,16 @@ class ReaderPerformanceUiTest {
                 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
             try { check(automation.injectInputEvent(e, true)) } finally { e.recycle() }
         }
-        send(MotionEvent.ACTION_DOWN, 30f, 1)
-        send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 30f, 2)
+        val start = if (zoomIn) 30f else 70f
+        val end = if (zoomIn) 70f else 30f
+        send(MotionEvent.ACTION_DOWN, start, 1)
+        send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), start, 2)
         for (i in 1..10) {
             SystemClock.sleep(16)
-            send(MotionEvent.ACTION_MOVE, 30f + 4f*i, 2)
+            send(MotionEvent.ACTION_MOVE, start + (end - start) * i / 10f, 2)
         }
-        send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 70f, 2)
-        send(MotionEvent.ACTION_UP, 70f, 1)
+        send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), end, 2)
+        send(MotionEvent.ACTION_UP, end, 1)
     }
 
     private data class Fixture(
@@ -546,26 +548,14 @@ class ReaderPerformanceUiTest {
                 val taps = probeInt("tapCount")
                 val transforms = probeInt("transformCount")
                 tap(f.x(), f.y())
-                SystemClock.sleep(70)
+                waitFor("first tap") { controlsVisible() != visible }
                 tap(f.x(), f.y())
-                SystemClock.sleep(600)
-                assertEquals("$mode double tap changed menu", visible, controlsVisible())
-                assertEquals("$mode double tap changed page", page, f.vm.state.value.pageIndex)
+                waitFor("second tap") { controlsVisible() == visible }
+                assertEquals("$mode taps changed page", page, f.vm.state.value.pageIndex)
                 if (probe != null) {
-                    assertEquals("$mode double tap became a single tap", taps, probeInt("tapCount"))
-                    assertTrue("$mode double tap did not zoom", probeInt("transformCount") > transforms)
+                    assertEquals("$mode taps were not recognized independently", taps + 2, probeInt("tapCount"))
+                    assertEquals("$mode taps changed zoom", transforms, probeInt("transformCount"))
                 }
-                val zoomed = centerPixels(f.area)
-                tap(f.x(), f.y())
-                waitFor("zoomed menu toggled") { controlsVisible() != visible }
-                SystemClock.sleep(400)
-                assertEquals("$mode toggling controls changed the zoomed image", zoomed, centerPixels(f.area))
-                tap(f.x(), f.y())
-                waitFor("zoomed menu restored") { controlsVisible() == visible }
-                SystemClock.sleep(400)
-                assertEquals("$mode restoring controls changed the zoomed image", zoomed, centerPixels(f.area))
-                // Toggle zoom back before testing scroll and pinch.
-                tap(f.x(), f.y()); SystemClock.sleep(70); tap(f.x(), f.y()); SystemClock.sleep(600)
                 val beforePinch = probeInt("tapCount")
                 val beforeZoom = probeInt("zoomCount")
                 pinch(f.x(), f.y())
@@ -576,7 +566,7 @@ class ReaderPerformanceUiTest {
                     assertTrue("$mode pinch did not transform", probeInt("zoomCount") > beforeZoom)
                 }
                 // Reset the pinch zoom before testing a page scroll.
-                tap(f.x(), f.y()); SystemClock.sleep(70); tap(f.x(), f.y()); SystemClock.sleep(600)
+                pinch(f.x(), f.y(), zoomIn = false); SystemClock.sleep(600)
                 val beforeScroll = probeInt("tapCount")
                 if (mode == MangaReaderMode.LTR || mode == MangaReaderMode.RTL)
                     swipe(f.x(.8f), f.y(), f.x(.2f), f.y())

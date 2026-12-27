@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Based on Sakura settings/StorageUsage.kt at 708ecdff.
+// Based on Sakura settings/StorageUsage.kt at 871b0e46.
 package dev.fuyu.app.ui.settings
 
 import android.content.Context
@@ -46,42 +46,49 @@ private fun availableBytes(context: Context, folder: String?): Long? = runCatchi
 }.getOrNull()
 
 @Composable
-internal fun StorageUsageSummary(downloads: List<MangaDownload>, folder: String?, cache: Long?) {
+internal fun StorageUsageSummary(downloads: List<MangaDownload>, folder: String?,
+    cache: dev.fuyu.app.manga.MangaRepository.CacheUsage?) {
     val context = LocalContext.current
     val available by produceState<Long?>(null, folder, downloads) {
         value = withContext(Dispatchers.IO) { availableBytes(context, folder) }
     }
-    val downloaded = downloads.sumOf { it.bytes.coerceAtLeast(0) }
-    val colors = listOf(MaterialTheme.colorScheme.primary, Color(0xFFD4A25B), MaterialTheme.colorScheme.surfaceVariant)
-    val sameVolume = downloads.all { it.externalFolder == folder }
-    val values = listOf(downloaded, cache, available)
-    val chart = if (folder == null) values else listOf(downloaded, null, available)
-    val weights = chart.map { (it ?: 0L).coerceAtLeast(0).toDouble() }
-    val total = weights.sum()
-    val fractions = weights.map { if (it > 0 && total > 0) (it / total).coerceAtLeast(0.035) else 0.0 }
-    val sum = fractions.sum()
-    val ends = fractions.runningFold(0.0) { a, b -> a + if (sum > 0) b / sum else 0.0 }.drop(1)
+    fun inFolder(item: MangaDownload): Boolean = if (folder == null) item.externalFolder == null else
+        item.externalFolder?.let { raw -> runCatching {
+            val a = Uri.parse(raw); val b = Uri.parse(folder)
+            a.authority == b.authority && DocumentsContract.getTreeDocumentId(a) == DocumentsContract.getTreeDocumentId(b)
+        }.getOrDefault(false) } == true
+    val downloaded = downloads.filter(::inFolder).sumOf { it.bytes.coerceAtLeast(0) }
+    val cacheOnVolume = folder == null || runCatching {
+        val uri = Uri.parse(folder)
+        uri.authority == "com.android.externalstorage.documents" && DocumentsContract.getTreeDocumentId(uri).substringBefore(':') == "primary"
+    }.getOrDefault(false)
+    val values = listOf(downloaded, cache?.pages?.takeIf { cacheOnVolume }, cache?.other?.takeIf { cacheOnVolume }, available)
+    val colors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary,
+        MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.surfaceVariant)
+    val labels = listOf(R.string.fuyu_downloaded, R.string.port_page_cache, R.string.port_other_cache, R.string.reading_storage_free)
+    val total = values.mapNotNull { it }.sum().toDouble()
     SectionTitle(uiText(R.string.reading_storage_usage))
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (sameVolume && available != null) {
+        if (available != null && cache != null && total > 0) {
             Canvas(Modifier.fillMaxWidth().height(18.dp).clip(RoundedCornerShape(50))) {
-                drawRoundRect(colors.last(), cornerRadius = CornerRadius(size.height / 2))
-                for (index in chart.lastIndex - 1 downTo 0) {
-                    if ((chart[index] ?: 0) <= 0) continue
-                    val width = (ends[index] * size.width).toFloat().coerceIn(0f, size.width)
-                    drawRoundRect(colors[index], size = Size(width, size.height), cornerRadius = CornerRadius(minOf(width, size.height) / 2))
+                var left = 0f
+                values.forEachIndexed { index, value ->
+                    val width = (size.width * (value ?: 0L) / total).toFloat().coerceIn(0f, size.width - left)
+                    drawRect(colors[index], topLeft = androidx.compose.ui.geometry.Offset(left, 0f), size = Size(width, size.height))
+                    left += width
                 }
             }
         }
-        listOf(R.string.fuyu_downloaded, R.string.fuyu_cache, R.string.reading_storage_free).forEachIndexed { index, label ->
+        labels.forEachIndexed { index, label ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (sameVolume && available != null && (folder == null || index != 1))
+                if (available != null && cache != null && (cacheOnVolume || index !in 1..2))
                     Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(colors[index]))
-                val amount = values[index]?.let { Formatter.formatFileSize(context, it) } ?: uiText(R.string.reading_storage_unknown)
+                val actual = when (index) { 1 -> cache?.pages; 2 -> cache?.other; else -> values[index] }
+                val amount = actual?.let { Formatter.formatFileSize(context, it) } ?: uiText(R.string.reading_storage_unknown)
                 Text("$amount — ${uiText(label)}", style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (folder != null || !sameVolume) Text(uiText(R.string.reading_storage_internal_cache),
+        if (!cacheOnVolume || downloads.any { !inFolder(it) }) Text(uiText(R.string.reading_storage_internal_cache),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

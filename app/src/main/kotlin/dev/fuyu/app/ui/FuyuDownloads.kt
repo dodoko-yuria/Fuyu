@@ -11,6 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
@@ -21,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -59,67 +62,104 @@ internal fun BatchDownloadDialog(onDismiss: () -> Unit, onConfirm: (MangaDownloa
         dismissButton = { TextButton(onClick = onDismiss) { Text(uiText(R.string.action_cancel)) } })
 }
 
+private data class QueueChapter(
+    val key: String, val entry: ShelfEntry, val chapter: String, val status: String,
+    val time: Long, val task: MangaDownloadTask? = null, val result: DownloadResult? = null,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val history by vm.downloadHistory.collectAsStateWithLifecycle()
+    var menu by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf("") }
+    val rows = tasks.values.map { QueueChapter(it.key, it.entry, it.chapter, "active", 0, task = it) } +
+        history.filterNot { it.key in tasks }.map { QueueChapter(it.key, it.entry, it.chapter, it.status, it.time, result = it) }
+    val sections = listOf("active", "failed", "interrupted", "cancelled", "completed")
     Scaffold(topBar = {
-        TopAppBar(title = { Text(uiText(R.string.fuyu_download_queue_title)) }, navigationIcon = {
+        TopAppBar(title = { Text(uiText(R.string.fuyu_downloads)) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
+        }, actions = {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.port_more)) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(uiText(R.string.port_clear_completed)) },
+                        enabled = history.any { it.status == "completed" }, onClick = { menu = false; confirmation = "clear" })
+                }
+            }
         })
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { SectionTitle(uiText(R.string.fuyu_download_queue, tasks.size)) }
-                    if (tasks.isNotEmpty()) TextButton(onClick = { confirmation = "cancel" }) { Text(uiText(R.string.action_cancel)) }
-                }
-            }
-            if (tasks.isEmpty()) item { Text(uiText(R.string.download_queue_empty), Modifier.padding(16.dp)) }
-            items(tasks.values.toList(), key = { "task:${it.key}" }) { task ->
-                Column {
-                    ListItem(headlineContent = { Text(task.title) }, supportingContent = { Text(task.chapter) },
-                        trailingContent = { IconButton(onClick = { vm.cancelDownload(task.key) }) { Icon(Icons.Default.Close, uiText(R.string.action_cancel)) } })
-                    if (task.total > 0) LinearProgressIndicator(
-                        progress = { (task.done.toFloat() / task.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                    else LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            }
-            if (history.isNotEmpty()) {
-                item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { SectionTitle(uiText(R.string.download_history)) }
-                        TextButton(onClick = { confirmation = "clear" }) { Text(uiText(R.string.action_delete)) }
+            if (rows.isEmpty()) item { Text(uiText(R.string.download_queue_empty), Modifier.padding(16.dp)) }
+            sections.forEach { status ->
+                val section = rows.filter { it.status == status }
+                if (section.isNotEmpty()) {
+                    item(key = "section:$status") {
+                        SectionTitle(uiText(when (status) {
+                            "active" -> R.string.port_active
+                            "failed" -> R.string.port_failed
+                            "interrupted" -> R.string.download_interrupted
+                            "cancelled" -> R.string.download_cancelled
+                            else -> R.string.port_completed
+                        }))
                     }
-                }
-                history.groupBy { it.status }.forEach { (status, records) ->
-                    val label = when (status) {
-                        "completed" -> R.string.download_completed
-                        "cancelled" -> R.string.download_cancelled
-                        "interrupted" -> R.string.download_interrupted
-                        else -> R.string.download_failed
+                    if (status == "active") item(key = "cancel-all") {
+                        TextButton(onClick = { confirmation = "cancel" }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                            Text(uiText(R.string.download_cancel_all))
+                        }
                     }
-                    item(key = "status:$status") { SectionTitle(uiText(label)) }
-                    items(records, key = { "history:${it.key}" }) { record ->
-                        ListItem(headlineContent = { Text(record.entry.title) },
-                            supportingContent = { Text(record.chapter) },
-                            trailingContent = {
-                                if (status != "completed" && record.key !in tasks) IconButton(onClick = { vm.retryDownload(record) }) {
-                                    Icon(Icons.Default.Refresh, uiText(R.string.catalog_retry))
-                                }
-                            })
+                    section.groupBy { it.entry.key }.forEach { (entryKey, chapters) ->
+                        item(key = "$status:$entryKey") {
+                            var expanded by rememberSaveable(status, entryKey) { mutableStateOf(false) }
+                            ListItem(
+                                headlineContent = { Text(chapters.first().entry.title) },
+                                supportingContent = { Column {
+                                    Text(uiText(R.string.port_downloading) + " · " + uiText(R.string.port_chapter_count, chapters.size))
+                                    if (status == "completed") Text(java.text.DateFormat.getDateTimeInstance()
+                                        .format(java.util.Date(chapters.maxOf { it.time })), style = MaterialTheme.typography.bodySmall)
+                                } },
+                                leadingContent = { ShelfCover(chapters.first().entry, vm,
+                                    Modifier.width(58.dp).aspectRatio(2f / 3f).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))) },
+                                trailingContent = { Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null) },
+                                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                            )
+                            if (expanded) chapters.forEach { row ->
+                                ListItem(headlineContent = { Text(row.chapter.ifBlank { uiText(R.string.port_downloading) }) },
+                                    supportingContent = if (row.task?.waitingForNetwork == true)
+                                        { { Text(uiText(R.string.port_waiting)) } }
+                                    else if (row.status == "failed" || row.status == "interrupted")
+                                        { { Text(uiText(if (row.status == "failed") R.string.download_failed else R.string.download_interrupted),
+                                            color = MaterialTheme.colorScheme.error) } } else null,
+                                    trailingContent = { when {
+                                        row.task != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (row.task.waitingForNetwork) Unit
+                                            else if (row.task.total > 0) CircularProgressIndicator(
+                                                progress = { (row.task.done.toFloat() / row.task.total).coerceIn(0f, 1f) },
+                                                modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            else CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            IconButton(onClick = { vm.cancelDownload(row.key) }) {
+                                                Icon(Icons.Default.Close, uiText(R.string.action_cancel))
+                                            }
+                                        }
+                                        row.status == "completed" -> Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                        row.result != null -> IconButton(onClick = { vm.retryDownload(row.result) }) {
+                                            Icon(Icons.Default.Refresh, uiText(R.string.catalog_retry))
+                                        }
+                                    } },
+                                            modifier = Modifier.padding(start = 16.dp))
+                            }
+                        }
                     }
                 }
             }
         }
     }
     if (confirmation.isNotEmpty()) FuyuAlertDialog(onDismissRequest = { confirmation = "" },
-        title = { Text(uiText(if (confirmation == "cancel") R.string.download_cancel_all else R.string.download_clear_history)) },
-        text = { if (confirmation == "clear") Text(uiText(R.string.download_clear_history_hint)) },
+        title = { Text(uiText(if (confirmation == "cancel") R.string.download_cancel_all else R.string.port_clear_completed)) },
+        text = { if (confirmation == "clear") Text(uiText(R.string.port_clear_completed_hint)) },
         confirmButton = { TextButton(onClick = {
-            if (confirmation == "cancel") vm.cancelAllDownloads() else vm.clearDownloadHistory()
+            if (confirmation == "cancel") vm.cancelAllDownloads() else vm.clearCompletedDownloads()
             confirmation = ""
         }) { Text(uiText(R.string.action_apply)) } },
         dismissButton = { TextButton(onClick = { confirmation = "" }) { Text(uiText(R.string.action_cancel)) } })

@@ -502,11 +502,7 @@ private fun WebtoonReader(
             canPan = { zoom > 1f }, horizontalOnly = true, onTouch = { gesturePage = null; onStop() },
             onTransform = ::transform,
             onTap = { p -> if (width > 0 && height > 0) onTap(p.x / width, p.y / height) },
-            onDoubleTap = { p ->
-                gesturePage = null
-                val index = pageAt(p)?.index
-                transform(p, Offset.Zero, if (index == zoomedPage && zoom > 1f) 1f / zoom else 2f)
-            },
+
         )
         Box(gesture) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
@@ -587,7 +583,6 @@ private fun MangaPageView(
                     val gestures = if (continuous) Modifier else Modifier.readerGestures(
                         canPan = { zoom > 1f }, horizontalOnly = false, onTransform = ::transform,
                         onTap = { p -> if (width > 0 && height > 0) onTap(p.x / width, p.y / height) },
-                        onDoubleTap = { p -> transform(p, Offset.Zero, if (zoom > 1f) 1f / zoom else 2f) },
                     )
                     val imageModifier = if (continuous) {
                         Modifier.wrapContentWidth(Alignment.Start, unbounded = true)

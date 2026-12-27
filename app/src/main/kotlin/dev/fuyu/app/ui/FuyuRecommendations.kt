@@ -2,6 +2,7 @@
 package dev.fuyu.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -12,10 +13,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,15 +88,40 @@ internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, re
             cache.externalRecommendations = external.distinctBy { it.key }
         } finally { onLoading(false) }
     }
-    val local = rankRecommendations(cache.recommendations, cache.recommendationTags, options, entries)
+    val ranked = rankRecommendations(cache.recommendations, cache.recommendationTags, options, entries)
     val existing = entries.filter { (options.excludeLibrary && it.favorite) || (options.excludeRead && it.lastRead > 0) }
         .mapTo(hashSetOf()) { it.title.lowercase() }
     val external = cache.externalRecommendations.filter {
         it.catalog in options.catalogs && it.key !in options.hidden && it.title.lowercase() !in existing &&
-            it.genres.none { g -> g in options.excludedGenres }
+            it.genres.none { g -> normalizedGenre(g) in options.excludedGenres }
     }.sortedByDescending { if (options.personal) it.genres.count { g -> g in cache.recommendationTags } else 0 }
+    val genres = (ranked.flatMap { it.tags.map { tag -> normalizedGenre(tag.title) } } +
+        external.flatMap { it.genres.map(::normalizedGenre) }).filter { it.isNotBlank() }
+        .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key }
+    var filter by rememberSaveable { mutableStateOf("all") }
+    val selected = filter.takeIf { it == "all" || it == "top" || it in genres } ?: "all"
+    val local = when (selected) {
+        "all" -> ranked
+        "top" -> ranked.sortedByDescending { it.rating }
+        else -> ranked.filter { manga -> manga.tags.any { normalizedGenre(it.title) == selected } }
+    }
+    val filteredExternal = if (selected == "all" || selected == "top") external else
+        external.filter { manga -> manga.genres.any { normalizedGenre(it) == selected } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (local.isEmpty() && external.isEmpty()) item {
+        if (expanded == null && (ranked.isNotEmpty() || external.isNotEmpty())) item {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("all", "top") + genres, key = { it }) { choice ->
+                    FilterChip(selected = selected == choice, onClick = { filter = choice }, label = {
+                        Text(when (choice) {
+                            "all" -> uiText(R.string.port_for_you)
+                            "top" -> uiText(R.string.port_popular)
+                            else -> genreName(choice)
+                        })
+                    })
+                }
+            }
+        }
+        if (local.isEmpty() && filteredExternal.isEmpty()) item {
             Text(uiText(R.string.fuyu_recommend_hint), Modifier.padding(16.dp))
         }
         if (local.isNotEmpty() && (expanded == null || expanded == "sources")) {
@@ -120,7 +147,7 @@ internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, re
                 }
             }
         }
-        external.groupBy { it.catalog }.forEach { (catalog, list) ->
+        filteredExternal.groupBy { it.catalog }.forEach { (catalog, list) ->
             val id = "catalog:$catalog"
             if (expanded == null || expanded == id) {
                 item { FeedHeader(catalog, if (expanded == null) ({ onExpand(id) }) else null) }
@@ -174,61 +201,134 @@ private fun RecommendationCard(title: String, modifier: Modifier, onClick: () ->
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun genreName(genre: String): String = when (normalizedGenre(genre)) {
+    "action" -> uiText(R.string.port_genre_action)
+    "adventure" -> uiText(R.string.port_genre_adventure)
+    "comedy" -> uiText(R.string.port_genre_comedy)
+    "drama" -> uiText(R.string.port_genre_drama)
+    "fantasy" -> uiText(R.string.port_genre_fantasy)
+    "horror" -> uiText(R.string.port_genre_horror)
+    "mystery" -> uiText(R.string.port_genre_mystery)
+    "romance" -> uiText(R.string.port_genre_romance)
+    "sci-fi" -> uiText(R.string.port_genre_scifi)
+    "slice of life" -> uiText(R.string.port_genre_slice)
+    "supernatural" -> uiText(R.string.port_genre_supernatural)
+    "thriller" -> uiText(R.string.port_genre_thriller)
+    "psychological" -> uiText(R.string.port_genre_psychological)
+    else -> genre
+}
+
 @Composable
 internal fun RecommendationSettings(vm: MangaViewModel, onBack: () -> Unit) {
-    val initial by vm.recommendationOptions.collectAsStateWithLifecycle()
-    var draft by remember { mutableStateOf(initial) }
-    var genres by remember { mutableStateOf(draft.excludedGenres.joinToString(", ")) }
-    var chooser by remember { mutableStateOf("") }
-    BackHandler { if (chooser.isNotEmpty()) chooser = "" else onBack() }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text(uiText(R.string.fuyu_recommendations)) }, navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
-        }, actions = { TextButton(onClick = {
-            vm.saveRecommendations(draft.copy(excludedGenres = genres.split(',').map(::normalizedGenre).filter { it.isNotBlank() }.toSet()))
-            onBack()
-        }) { Text(uiText(R.string.action_apply)) } })
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { FuyuCheckRow(uiText(R.string.recommend_personal), draft.personal) { draft = draft.copy(personal = it) } }
-            item { FuyuCheckRow(uiText(R.string.recommend_exclude_library), draft.excludeLibrary) { draft = draft.copy(excludeLibrary = it) } }
-            item { FuyuCheckRow(uiText(R.string.recommend_exclude_read), draft.excludeRead) { draft = draft.copy(excludeRead = it) } }
-            item { FuyuCheckRow(uiText(R.string.recommend_adult), draft.adult) { draft = draft.copy(adult = it) } }
-            item { TextButton(onClick = { chooser = "sources" }) { Text(uiText(R.string.home_sources)) } }
-            item { TextButton(onClick = { chooser = "languages" }) { Text(uiText(R.string.recommend_languages)) } }
-            item { OutlinedTextField(genres, { genres = it }, label = { Text(uiText(R.string.recommend_excluded_genres)) },
-                modifier = Modifier.fillMaxWidth(), supportingText = { Text(uiText(R.string.recommend_genre_hint)) }) }
-            item { SectionTitle(uiText(R.string.recommend_catalogs)) }
-            items(listOf("AniList", "Shikimori", "MangaUpdates")) { catalog ->
-                FuyuCheckRow(catalog, catalog in draft.catalogs) {
-                    draft = draft.copy(catalogs = if (it) draft.catalogs + catalog else draft.catalogs - catalog)
-                }
+    val options by vm.recommendationOptions.collectAsStateWithLifecycle()
+    var dialog by remember { mutableStateOf("") }
+    fun save(value: RecommendationOptions) = vm.saveRecommendations(value)
+    dev.fuyu.app.ui.settings.SettingsScaffold(uiText(R.string.fuyu_recommendations), onBack) {
+        SettingsToggle(Icons.Default.Person, uiText(R.string.recommend_personal), null, options.personal) { save(options.copy(personal = it)) }
+        SettingsToggle(Icons.Default.DoneAll, uiText(R.string.recommend_exclude_read), null, options.excludeRead) { save(options.copy(excludeRead = it)) }
+        SettingsToggle(Icons.Default.Favorite, uiText(R.string.recommend_exclude_library), null, options.excludeLibrary) { save(options.copy(excludeLibrary = it)) }
+        SettingsToggle(Icons.Default.Warning, uiText(R.string.recommend_adult), null, options.adult) { save(options.copy(adult = it)) }
+        SettingsToggle(Icons.Default.Search, uiText(R.string.recommend_share), uiText(R.string.port_recommend_share_hint), options.shareTitles) {
+            if (it) dialog = "share" else save(options.copy(shareTitles = false))
+        }
+        SectionTitle(uiText(R.string.recommend_catalogs))
+        listOf("AniList", "Shikimori", "MangaUpdates").forEach { catalog ->
+            SettingsToggle(Icons.Default.Public, catalog, null, catalog in options.catalogs) {
+                save(options.copy(catalogs = if (it) options.catalogs + catalog else options.catalogs - catalog))
             }
-            item { FuyuCheckRow(uiText(R.string.recommend_share), draft.shareTitles, supporting = uiText(R.string.recommend_share_hint)) {
-                draft = draft.copy(shareTitles = it)
-            } }
-            item { TextButton(onClick = { draft = draft.copy(hidden = emptySet()) }) { Text(uiText(R.string.recommend_reset_hidden)) } }
+        }
+        ListItem(headlineContent = { Text(uiText(R.string.home_sources)) },
+            leadingContent = { dev.fuyu.app.ui.settings.SettingsIcon(Icons.Default.Extension) },
+            supportingContent = { Text(options.sources.mapNotNull { name -> vm.sources.find { it.name == name }?.title }
+                .sorted().joinToString(", ").ifBlank { uiText(R.string.port_sources_hint) }) },
+            modifier = Modifier.clickable { dialog = "sources" })
+        ListItem(headlineContent = { Text(uiText(R.string.port_excluded_genres)) },
+            leadingContent = { dev.fuyu.app.ui.settings.SettingsIcon(Icons.Default.Category) },
+            supportingContent = { Text(options.excludedGenres.map { genreName(it) }.sorted().joinToString(", ")
+                .ifBlank { uiText(R.string.port_no_constraints) }) },
+            modifier = Modifier.clickable { dialog = "genres" })
+        ListItem(headlineContent = { Text(uiText(R.string.recommend_languages)) },
+            leadingContent = { dev.fuyu.app.ui.settings.SettingsIcon(Icons.Default.Language) },
+            supportingContent = { Text(options.languages.sorted().joinToString(", ") { sourceLanguage(it) }
+                .ifBlank { uiText(R.string.port_all_languages) }) },
+            modifier = Modifier.clickable { dialog = "languages" })
+        ListItem(headlineContent = { Text(uiText(R.string.recommend_reset_hidden)) },
+            leadingContent = { dev.fuyu.app.ui.settings.SettingsIcon(Icons.Default.Refresh) },
+            modifier = Modifier.clickable { dialog = "hidden" })
+        ListItem(headlineContent = { Text(uiText(R.string.port_reset_all)) },
+            leadingContent = { dev.fuyu.app.ui.settings.SettingsIcon(Icons.Default.Refresh) },
+            modifier = Modifier.clickable { dialog = "reset" })
+        Text(uiText(R.string.port_privacy), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    when (dialog) {
+        "genres" -> {
+            val genres = listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Mystery",
+                "Romance", "Sci-Fi", "Slice of Life", "Supernatural", "Thriller", "Psychological")
+            val choices = (genres.map(::normalizedGenre) + options.excludedGenres).distinct().map { it to genreName(it) }
+            ChoiceSetDialog(uiText(R.string.port_excluded_genres), choices, options.excludedGenres, { dialog = "" }) {
+                save(options.copy(excludedGenres = it))
+            }
+        }
+        "languages" -> {
+            val choices = (vm.sources.map { it.locale } + options.languages).filter { it.isNotBlank() }.distinct().sorted()
+                .map { it to sourceLanguage(it) }
+            ChoiceSetDialog(uiText(R.string.recommend_languages), choices, options.languages, { dialog = "" }) {
+                save(options.copy(languages = it))
+            }
+        }
+        "sources" -> SourceRecommendationDialog(vm, options.sources, { dialog = "" }) {
+            save(options.copy(sources = it))
+        }
+        "share", "hidden", "reset" -> {
+            val title = when (dialog) {
+                "share" -> R.string.recommend_share
+                "hidden" -> R.string.recommend_reset_hidden
+                else -> R.string.port_reset_all
+            }
+            val hint = when (dialog) {
+                "share" -> R.string.port_share_confirm
+                "hidden" -> R.string.recommend_reset_hidden
+                else -> R.string.port_reset_all_hint
+            }
+            FuyuAlertDialog(onDismissRequest = { dialog = "" }, title = { Text(uiText(title)) }, text = { Text(uiText(hint)) },
+                confirmButton = { TextButton(onClick = {
+                    save(when (dialog) {
+                        "share" -> options.copy(shareTitles = true)
+                        "hidden" -> options.copy(hidden = emptySet())
+                        else -> RecommendationOptions()
+                    })
+                    dialog = ""
+                }) { Text(uiText(R.string.action_apply)) } },
+                dismissButton = { TextButton(onClick = { dialog = "" }) { Text(uiText(R.string.action_cancel)) } })
         }
     }
-    if (chooser.isNotEmpty()) {
-        val sources = chooser == "sources"
-        val choices = if (sources) vm.sources.map { it.name to it.title } else vm.sources.map { it.locale }.distinct()
-            .sorted().map { it to sourceLanguage(it) }
-        FuyuDialog(onDismissRequest = { chooser = "" },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            Scaffold(topBar = { TopAppBar(title = { Text(uiText(if (sources) R.string.home_sources else R.string.recommend_languages)) },
-                navigationIcon = { IconButton(onClick = { chooser = "" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } }) }) { pad ->
-                LazyColumn(Modifier.padding(pad).padding(horizontal = 16.dp)) {
-                    item { TextButton(onClick = {
-                        draft = if (sources) draft.copy(sources = emptySet()) else draft.copy(languages = emptySet())
-                    }) { Text(uiText(R.string.settings_reset)) } }
-                    items(choices, key = { it.first }) { (id, name) ->
-                        val set = if (sources) draft.sources else draft.languages
-                        FuyuCheckRow(name, id in set) { checked ->
-                            val next = if (checked) set + id else set - id
-                            draft = if (sources) draft.copy(sources = next) else draft.copy(languages = next)
-                        }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SourceRecommendationDialog(vm: MangaViewModel, selected: Set<String>, dismiss: () -> Unit, save: (Set<String>) -> Unit) {
+    var draft by remember { mutableStateOf(selected) }
+    var query by remember { mutableStateOf("") }
+    FuyuDialog(onDismissRequest = dismiss, properties = androidx.compose.ui.window.DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Scaffold(topBar = {
+            TopAppBar(title = { Text(uiText(R.string.home_sources), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton(onClick = dismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
+                actions = { TextButton(onClick = { save(draft); dismiss() }) { Text(uiText(R.string.action_apply)) } })
+        }) { pad ->
+            Column(Modifier.padding(pad).fillMaxSize()) {
+                OutlinedTextField(query, { query = it }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp), label = { Text(uiText(R.string.action_search)) })
+                LazyColumn {
+                    item { TextButton(onClick = { draft = emptySet() }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                        Text(uiText(R.string.settings_reset)) } }
+                    items(vm.sources.filter { it.title.contains(query, true) }.sortedBy { it.title }, key = { it.name }) { source ->
+                        ListItem(headlineContent = { Text(source.title) }, supportingContent = { Text(sourceLanguage(source.locale)) },
+                            leadingContent = { SourceIcon(source, vm) },
+                            trailingContent = { Checkbox(source.name in draft, onCheckedChange = null) },
+                            modifier = Modifier.clickable { draft = if (source.name in draft) draft - source.name else draft + source.name })
                     }
                 }
             }

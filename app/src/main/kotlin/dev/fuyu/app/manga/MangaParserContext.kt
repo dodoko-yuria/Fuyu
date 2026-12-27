@@ -124,10 +124,12 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
             val response = if (parser == null) chain.proceed(tagged) else parser.intercept(object : Interceptor.Chain by chain {
                 override fun request(): Request = tagged
             })
-            diagnostics.record("${source?.name.orEmpty()} · HTTP ${response.code}", network = true, debug = response.isSuccessful)
+            diagnostics.record(source?.name.orEmpty() + " · HTTP " + response.code, network = true,
+                level = if (response.isSuccessful) DiagnosticLevel.DEBUG else DiagnosticLevel.WARN, subsystem = "HTTP")
             response
         } catch (e: Exception) {
-            diagnostics.record("${source?.name.orEmpty()} · ${e.javaClass.simpleName}", network = true)
+            diagnostics.record(source?.name.orEmpty() + " · Request failed", network = true,
+                level = DiagnosticLevel.ERROR, subsystem = "HTTP", error = e)
             if (e is IOException) throw e
             throw IOException("Manga source request failed", e)
         }

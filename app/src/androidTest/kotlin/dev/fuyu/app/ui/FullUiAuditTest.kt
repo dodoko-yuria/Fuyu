@@ -17,8 +17,9 @@ import dev.fuyu.app.R
 import dev.fuyu.app.UiLanguage
 import dev.fuyu.app.data.AppThemePrefs
 import dev.fuyu.app.data.THEME_LIGHT
-import dev.fuyu.app.manga.MangaRepository
-import dev.fuyu.app.manga.MangaViewModel
+import dev.fuyu.app.data.THEME_AMOLED
+import dev.fuyu.app.manga.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import dev.fuyu.app.uiText
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -64,9 +65,10 @@ class FullUiAuditTest {
         compose.waitForIdle()
     }
 
+    private val variant get() = InstrumentationRegistry.getArguments().getString("auditVariant") ?: "baseline"
     private fun capture(name: String) {
         compose.waitForIdle()
-        val dir = File(context.getExternalFilesDir(null), "full-ui-evidence").apply { mkdirs() }
+        val dir = File(context.getExternalFilesDir(null), "full-ui-evidence/" + variant).apply { mkdirs() }
         val bmp = checkNotNull(automation.takeScreenshot())
         File(dir, "$name.png").outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         bmp.recycle()
@@ -86,11 +88,13 @@ class FullUiAuditTest {
 
     @Test fun captureSettingsRoutes() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("fullUiAudit") == "true")
-        context.getSharedPreferences("fuyu_ui_language", Context.MODE_PRIVATE).edit().putString("language", "ru").commit()
+        val language = InstrumentationRegistry.getArguments().getString("auditLocale") ?: "ru"
+        context.getSharedPreferences("fuyu_ui_language", Context.MODE_PRIVATE).edit().putString("language", language).commit()
         context.getSharedPreferences("fuyu_onboarding", Context.MODE_PRIVATE).edit().putBoolean("finished", true).commit()
         UiLanguage.init(context)
-        val theme = AppThemePrefs(context).apply { setSchedule(false); setMaterialYou(false); setMode(THEME_LIGHT) }
-        val vm = MangaViewModel(MangaRepository(context))
+        val theme = AppThemePrefs(context).apply { setSchedule(false); setMaterialYou(false); setMode(if (variant == "en-amoled") THEME_AMOLED else THEME_LIGHT) }
+        val repository = MangaRepository(context)
+        val vm = MangaViewModel(repository)
         compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
         compose.setContent { FuyuTheme(theme) { FuyuHome(theme, vm = vm) } }
         waitForText(uiText(R.string.home_settings))
@@ -99,9 +103,25 @@ class FullUiAuditTest {
         ends("01-hub")
         val interval = context.resources.getIdentifier("port_interval", "string", context.packageName)
         val updates = context.resources.getIdentifier("port_updates", "string", context.packageName)
+        val candidate = updates != 0
+        if (candidate) {
+            val sources = repository.sources.take(2)
+            fun entry(index: Int) = ShelfEntry(sources[index].name, 9182736000L + index, "/fixture",
+                "https://example.invalid/fixture", "A very long shared manga title for two different sources", null, null,
+                emptySet(), false, 0)
+            val first = entry(0); val second = entry(1)
+            (1..4).forEach { repository.downloadHistory.finish(DownloadResult(first, it.toLong(), "First chapter $it", "completed", it.toLong())) }
+            repository.downloadHistory.finish(DownloadResult(second, 5, "Second chapter", "completed", 5))
+            repository.downloadHistory.finish(DownloadResult(second, 6, "Failed chapter", "failed", 6))
+            @Suppress("UNCHECKED_CAST")
+            val tasks = vm.javaClass.getDeclaredField("_tasks").apply { isAccessible = true }
+                .get(vm) as MutableStateFlow<Map<String, MangaDownloadTask>>
+            val task = MangaDownloadTask("fixture-active", first, "Active chapter", 1, 4, 7)
+            tasks.value = mapOf(task.key to task)
+        }
         for ((id, marker, name) in listOf(
             Triple(if (updates != 0) updates else R.string.update_settings, if (interval != 0) interval else R.string.update_wifi, "02-updates"),
-            Triple(R.string.fuyu_downloads, R.string.download_queue_empty, "03-downloads"),
+            Triple(R.string.fuyu_downloads, if (candidate) R.string.fuyu_downloads else R.string.download_queue_empty, "03-downloads"),
             Triple(R.string.fuyu_recommendations, R.string.recommend_personal, "04-recommendations"),
             Triple(R.string.network_title, R.string.fuyu_network_connection, "05-network"),
             Triple(R.string.fuyu_storage, R.string.storage_location, "06-storage"),
@@ -111,12 +131,49 @@ class FullUiAuditTest {
             click(id)
             if (id == R.string.ui_403) waitForText("Fuyu") else waitForText(uiText(marker))
             ends(name)
+
+            if (candidate && id == R.string.network_title) capture("05-network-mobile")
+            if (candidate && id == R.string.fuyu_storage) {
+                val delete = context.resources.getIdentifier("port_delete_data", "string", context.packageName)
+                click(delete); ends("06-storage-delete"); back()
+            }
+            if (candidate && id == R.string.fuyu_recommendations) {
+                val genres = context.resources.getIdentifier("port_excluded_genres", "string", context.packageName)
+                click(genres)
+                capture("04-recommendations-genres")
+                compose.onNodeWithText(uiText(R.string.action_cancel)).performClick()
+            }
+            if (candidate && id == R.string.fuyu_downloads) {
+                val count = context.resources.getIdentifier("port_chapter_count", "string", context.packageName)
+                val label = uiText(count, 4)
+                repeat(6) { if (compose.onAllNodesWithText(label).fetchSemanticsNodes().isEmpty()) swipe(true) }
+                compose.onNodeWithText(label).performClick()
+                capture("03-downloads-expanded")
+            }
+            if (candidate && name == "02-updates") {
+                val constraints = context.resources.getIdentifier("port_constraints", "string", context.packageName)
+                click(constraints); capture("02-update-constraints")
+                compose.onNodeWithText(uiText(R.string.action_cancel)).performClick()
+            }
             if (id == R.string.ui_382) {
+                if (candidate) {
+                    capture("07-logs-disabled")
+                    compose.onNodeWithText(uiText(R.string.ui_383)).performClick()
+                    vm.diagnostics.record("Application information", level = DiagnosticLevel.INFO)
+                    vm.diagnostics.record("Application warning", level = DiagnosticLevel.WARN)
+                    vm.diagnostics.record("Application error", level = DiagnosticLevel.ERROR)
+                    vm.diagnostics.record("Network warning", network = true, level = DiagnosticLevel.WARN)
+                    capture("07-logs-enabled")
+                }
                 for ((log, logName) in listOf(R.string.ui_389 to "08-app-log",
                     R.string.fuyu_network_log to "08-network-log", R.string.fuyu_crash_log to "08-crash-log")) {
                     click(log)
                     waitForText(uiText(log))
                     ends(logName)
+                    if (candidate && log == R.string.ui_389) {
+                        compose.onNodeWithText(uiText(R.string.port_warn)).performClick()
+                        capture("08-app-log-warnings")
+                    }
                     back()
                     waitForText(uiText(R.string.ui_383))
                 }
@@ -124,5 +181,6 @@ class FullUiAuditTest {
             back()
             waitForText(uiText(R.string.settings_appearance))
         }
+
     }
 }

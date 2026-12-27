@@ -7,15 +7,6 @@ import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaSource
 
 class ReaderBehaviorTest {
-    @Test fun doubleTapWindowRespectsSystemMinimumAndLocalMaximum() {
-        assertEquals(200L, readerDoubleTapTimeout(300))
-        assertEquals(150L, readerDoubleTapTimeout(150))
-        assertFalse(isReaderSecondTap(1000, 1039, 40, 200))
-        assertTrue(isReaderSecondTap(1000, 1040, 40, 200))
-        assertTrue(isReaderSecondTap(1000, 1199, 40, 200))
-        assertFalse(isReaderSecondTap(1000, 1200, 40, 200))
-    }
-
     @Test fun neighboursMatchChapterSequenceAcrossBranchesAndTranslations() {
         val source = object : MangaSource { override val name = "reader-test" }
         val chapters = (0 until 10_000).map { i ->

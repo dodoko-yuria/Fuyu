@@ -41,5 +41,9 @@ internal class MangaDownloadHistory(context: Context) {
         val next = (listOf(item) + _results.value.filterNot { it.key == item.key }).take(300)
         write("results", next); _results.value = next
     }
-    @Synchronized fun clear() { write("results", emptyList()); _results.value = emptyList() }
+    @Synchronized fun clearCompleted() {
+        val remaining = _results.value.filterNot { it.status == "completed" }
+        write("results", remaining)
+        _results.value = remaining
+    }
 }

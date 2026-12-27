@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package dev.fuyu.app.ui
+
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.fuyu.app.R
+import dev.fuyu.app.manga.MangaViewModel
+import dev.fuyu.app.ui.settings.SettingsIcon
+import dev.fuyu.app.ui.settings.StorageUsageSummary
+import dev.fuyu.app.uiText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+private fun folderLabel(tree: String?): String? {
+    val context = LocalContext.current
+    val label by produceState<String?>(null, tree) {
+        value = withContext(Dispatchers.IO) {
+            tree?.let { runCatching {
+                val uri = Uri.parse(it)
+                val id = DocumentsContract.getTreeDocumentId(uri)
+                if (uri.authority == "com.android.externalstorage.documents") {
+                    val volume = id.substringBefore(':')
+                    val path = id.substringAfter(':', "")
+                    val root = if (volume == "primary") android.os.Environment.getExternalStorageDirectory().path else "/storage/$volume"
+                    if (path.isEmpty()) root else "$root/$path"
+                } else {
+                    val document = DocumentsContract.buildDocumentUriUsingTree(uri, id)
+                    context.contentResolver.query(document, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: uri.authority
+                }
+            }.getOrNull() }
+        }
+    }
+    return label
+}
+
+@Composable
+internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val moving by vm.movingDownloads.collectAsStateWithLifecycle()
+    var tree by remember { mutableStateOf(vm.downloadStorage()) }
+    var choose by remember { mutableStateOf(false) }
+    var destination by remember { mutableStateOf<Uri?>(null) }
+    var pending by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val cache by produceState<dev.fuyu.app.manga.MangaRepository.CacheUsage?>(null, downloads) { value = vm.cacheUsage() }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) { destination = uri; pending = true }
+    }
+    fun setFolder(uri: Uri?, move: Boolean) {
+        pending = false
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { vm.setDownloadStorage(uri) }
+                tree = vm.downloadStorage()
+                if (move) vm.moveDownloads()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { Toast.makeText(context, uiText(R.string.fuyu_operation_failed), Toast.LENGTH_LONG).show() }
+        }
+    }
+    SectionTitle(uiText(R.string.fuyu_downloads))
+    ListItem(headlineContent = { Text(uiText(R.string.port_storage_folder)) },
+        leadingContent = { SettingsIcon(Icons.Default.Folder) },
+        supportingContent = { Text(folderLabel(tree) ?: if (tree == null) uiText(R.string.storage_internal) else uiText(R.string.reading_storage_unknown)) },
+        modifier = Modifier.clickable(enabled = !moving && tasks.isEmpty()) { choose = true })
+    ListItem(headlineContent = { Text(uiText(R.string.port_verify)) },
+        supportingContent = { Text(uiText(R.string.port_verify_hint)) },
+        leadingContent = { SettingsIcon(Icons.Default.Build) },
+        modifier = Modifier.clickable(enabled = !moving && tasks.isEmpty() && !checking) {
+            checking = true
+            scope.launch {
+                try {
+                    val verified = vm.verifyDownloads()
+                    result = uiText(R.string.port_verify_result, verified.available, verified.unavailable) +
+                        if (verified.folderUnavailable) "\n" + uiText(R.string.fuyu_operation_failed) else ""
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { result = uiText(R.string.fuyu_operation_failed) }
+                finally { checking = false }
+            }
+        })
+    if (checking || moving) LinearProgressIndicator(Modifier.fillMaxWidth())
+    result?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
+    Spacer(Modifier.height(8.dp))
+    StorageUsageSummary(downloads, tree, cache)
+    ListItem(headlineContent = { Text(uiText(R.string.port_delete_data)) },
+        supportingContent = { Text(uiText(R.string.port_delete_hint)) },
+        leadingContent = { SettingsIcon(Icons.Default.Delete) }, modifier = Modifier.clickable(onClick = onDelete))
+
+    if (choose) FuyuAlertDialog(onDismissRequest = { choose = false },
+        title = { Text(uiText(R.string.port_storage_folder)) },
+        text = { Column {
+            TextButton(onClick = { choose = false; destination = null; pending = true }) { Text(uiText(R.string.storage_internal)) }
+            TextButton(onClick = { choose = false; picker.launch(null) }) { Text(uiText(R.string.port_choose_folder)) }
+        } },
+        confirmButton = { TextButton(onClick = { choose = false }) { Text(uiText(R.string.action_cancel)) } })
+    if (pending) FuyuAlertDialog(onDismissRequest = { pending = false },
+        title = { Text(uiText(R.string.port_storage_folder)) },
+        text = { Text((folderLabel(destination?.toString()) ?: uiText(if (destination == null) R.string.storage_internal else R.string.reading_storage_unknown)) +
+            if (downloads.isNotEmpty()) "\n\n" + uiText(R.string.storage_move_hint) else "") },
+        confirmButton = { TextButton(onClick = { setFolder(destination, downloads.isNotEmpty()) }) {
+            Text(uiText(if (downloads.isNotEmpty()) R.string.storage_move else R.string.network_save)) } },
+        dismissButton = { Row {
+            if (downloads.isNotEmpty()) TextButton(onClick = { setFolder(destination, false) }) { Text(uiText(R.string.network_save)) }
+            TextButton(onClick = { pending = false }) { Text(uiText(R.string.action_cancel)) }
+        } })
+}
+
+@Composable
+internal fun DeleteDataSettings(vm: MangaViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var confirm by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    ListItem(headlineContent = { Text(uiText(R.string.fuyu_clear_cache)) },
+        supportingContent = { Text(uiText(R.string.fuyu_cache_hint)) },
+        leadingContent = { SettingsIcon(Icons.Default.CleaningServices) },
+        modifier = Modifier.clickable(enabled = !busy) { confirm = true })
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    DownloadInventory(vm)
+    if (confirm) FuyuAlertDialog(onDismissRequest = { confirm = false },
+        title = { Text(uiText(R.string.fuyu_clear_cache)) }, text = { Text(uiText(R.string.fuyu_cache_hint)) },
+        confirmButton = { TextButton(onClick = {
+            confirm = false; busy = true
+            scope.launch {
+                try { vm.clearCache() }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { Toast.makeText(context, uiText(R.string.fuyu_operation_failed), Toast.LENGTH_LONG).show() }
+                finally { busy = false }
+            }
+        }) { Text(uiText(R.string.action_delete)) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(uiText(R.string.action_cancel)) } })
+}

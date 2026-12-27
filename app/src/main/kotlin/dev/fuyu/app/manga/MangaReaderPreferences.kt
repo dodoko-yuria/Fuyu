@@ -17,6 +17,7 @@ internal data class ReaderPreferences(
     val updateUnmetered: Boolean = false, val updateCharging: Boolean = false,
     val updateNotifications: Boolean = true, val skipRead: Boolean = true, val updateMetadata: Boolean = true,
     val excludedSources: Set<String> = emptySet(), val excludedCategories: Set<String> = emptySet(),
+    val skipCompleted: Boolean = false,
 )
 
 internal fun defaultTapZones(): List<ReaderTap> = List(9) { index ->
@@ -41,7 +42,7 @@ internal class MangaReaderPreferences(context: Context) {
             o.optDouble("speed", 60.0).toFloat().coerceIn(10f, 300f), o.optInt("hours").coerceIn(-1, 720),
             o.optBoolean("wifi", true), o.optBoolean("unmetered"), o.optBoolean("charging"),
             o.optBoolean("notifications", true), o.optBoolean("skipRead", true), o.optBoolean("metadata", true),
-            set("excludedSources"), set("excludedCategories"))
+            set("excludedSources"), set("excludedCategories"), o.optBoolean("skipCompleted", false))
     }.getOrDefault(ReaderPreferences())
 
     fun save(p: ReaderPreferences) {
@@ -51,7 +52,7 @@ internal class MangaReaderPreferences(context: Context) {
             .put("hours", p.updateHours).put("wifi", p.updateWifi).put("unmetered", p.updateUnmetered)
             .put("charging", p.updateCharging).put("notifications", p.updateNotifications).put("skipRead", p.skipRead)
             .put("metadata", p.updateMetadata).put("excludedSources", JSONArray(p.excludedSources.toList()))
-            .put("excludedCategories", JSONArray(p.excludedCategories.toList()))
+            .put("excludedCategories", JSONArray(p.excludedCategories.toList())).put("skipCompleted", p.skipCompleted)
         prefs.edit().putString("settings", o.toString()).apply()
     }
 }

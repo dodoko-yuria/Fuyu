@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.5
+
+- Rework settings, update restrictions, grouped downloads, storage and diagnostic screens against Sakura 0.32.4.
+- Preserve publication status for update filtering and verify downloaded pages without deleting unavailable files.
+- Add structured log filters, configurable file logging and crash history with sensitive data redaction.
+- Improve local search results and recommendation filters. Remove double-tap zoom from the reader while retaining pinch zoom.
+- Add Android 16 UI coverage and document the interface review.
+
 ## 0.3.4
 
 - Switch reader panels together without slide or fade transitions.

@@ -48,7 +48,7 @@ import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.util.Date
 
-private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, UPDATES, RECOMMENDATIONS, NETWORK, STORAGE, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
+private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, UPDATES, RECOMMENDATIONS, NETWORK, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
 
 @Composable
 internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit) {
@@ -56,6 +56,7 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Compo
     fun back() {
         page = when (page) {
             SettingsPage.APP_LOG, SettingsPage.NETWORK_LOG, SettingsPage.CRASH -> SettingsPage.LOGS
+            SettingsPage.DELETE_DATA -> SettingsPage.STORAGE
             else -> SettingsPage.HUB
         }
     }
@@ -67,9 +68,10 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Compo
         SettingsPage.READER -> SettingsScaffold(uiText(R.string.reader_defaults), ::back) { ReaderSettings(vm) }
         SettingsPage.UPDATES -> UpdateSettingsPage(vm, ::back)
         SettingsPage.RECOMMENDATIONS -> RecommendationSettings(vm, ::back)
-        SettingsPage.NETWORK -> SettingsScaffold(uiText(R.string.network_title), ::back) { FuyuNetworkSettings(vm::invalidateDetails) }
+        SettingsPage.NETWORK -> SettingsScaffold(uiText(R.string.network_title), ::back) { FuyuNetworkSettings(vm, vm::invalidateDetails) }
         SettingsPage.DOWNLOADS -> FuyuDownloads(vm, ::back)
-        SettingsPage.STORAGE -> SettingsScaffold(uiText(R.string.fuyu_storage), ::back) { StorageSettings(vm) }
+        SettingsPage.STORAGE -> SettingsScaffold(uiText(R.string.fuyu_storage), ::back) { StorageSettings(vm) { page = SettingsPage.DELETE_DATA } }
+        SettingsPage.DELETE_DATA -> SettingsScaffold(uiText(R.string.port_delete_data), ::back) { DeleteDataSettings(vm) }
         SettingsPage.STATS -> dev.fuyu.app.ui.settings.ReadingStatsPage(vm, ::back)
         SettingsPage.BACKUP -> SettingsScaffold(uiText(R.string.fuyu_backup), ::back) { BackupSettings(vm) }
         SettingsPage.LOGS -> SettingsScaffold(uiText(R.string.ui_382), ::back) { LogSettings(vm) { page = it } }
@@ -86,31 +88,33 @@ private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> U
     val context = LocalContext.current
     val categories by vm.categories.collectAsStateWithLifecycle()
     val categoryCount = categories.categories.count { !it.system }
-    val enabled = remember(context) { context.getSharedPreferences("fuyu_diagnostics", 0).getBoolean("enabled", true) }
+    val enabled by vm.diagnostics.enabled.collectAsStateWithLifecycle()
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val available by produceState<Int?>(null, downloads) { value = vm.availableDownloadCount(downloads) }
     @OptIn(ExperimentalMaterial3Api::class)
     root {
     Scaffold(topBar = { TopAppBar(title = { Text(uiText(R.string.home_settings)) }) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
             SectionTitle(uiText(R.string.ui_395))
-            HubItem(Icons.Default.Palette, uiText(R.string.settings_appearance), uiText(R.string.settings_appearance_summary)) { open(SettingsPage.APPEARANCE) }
+            HubItem(Icons.Default.Palette, uiText(R.string.settings_appearance), uiText(R.string.port_appearance_hint)) { open(SettingsPage.APPEARANCE) }
             HubItem(Icons.AutoMirrored.Filled.Label, uiText(R.string.library_categories), uiText(R.string.settings_category_count, categoryCount)) { open(SettingsPage.LIBRARY) }
             Spacer(Modifier.height(8.dp))
             SectionTitle(uiText(R.string.ui_392))
-            HubItem(Icons.AutoMirrored.Filled.MenuBook, uiText(R.string.reader_defaults), uiText(R.string.settings_reader_summary)) { open(SettingsPage.READER) }
-            HubItem(Icons.Default.Update, uiText(R.string.update_settings), uiText(R.string.update_schedule)) { open(SettingsPage.UPDATES) }
-            HubItem(Icons.Default.Newspaper, uiText(R.string.fuyu_recommendations), uiText(R.string.settings_recommendation_summary)) { open(SettingsPage.RECOMMENDATIONS) }
+            HubItem(Icons.AutoMirrored.Filled.MenuBook, uiText(R.string.reader_defaults), uiText(R.string.port_reader_hint)) { open(SettingsPage.READER) }
+            HubItem(Icons.Default.Update, uiText(R.string.port_updates), uiText(R.string.port_updates_hint)) { open(SettingsPage.UPDATES) }
+            HubItem(Icons.Default.Recommend, uiText(R.string.fuyu_recommendations), uiText(R.string.port_recommend_hint)) { open(SettingsPage.RECOMMENDATIONS) }
             Spacer(Modifier.height(8.dp))
             SectionTitle(uiText(R.string.ui_398))
-            HubItem(Icons.Default.Wifi, uiText(R.string.network_title), uiText(R.string.settings_network_summary)) { open(SettingsPage.NETWORK) }
-            HubItem(Icons.Default.Storage, uiText(R.string.fuyu_storage), uiText(R.string.fuyu_storage_summary)) { open(SettingsPage.STORAGE) }
-            HubItem(Icons.Default.Download, uiText(R.string.fuyu_downloads), uiText(R.string.fuyu_downloads_summary)) { open(SettingsPage.DOWNLOADS) }
-            HubItem(Icons.Default.BarChart, uiText(R.string.fuyu_statistics), uiText(R.string.fuyu_stats_summary)) { open(SettingsPage.STATS) }
-            HubItem(Icons.Default.Backup, uiText(R.string.fuyu_backup), uiText(R.string.fuyu_backup_summary)) { open(SettingsPage.BACKUP) }
+            HubItem(Icons.Default.Wifi, uiText(R.string.network_title), uiText(R.string.port_network_hint)) { open(SettingsPage.NETWORK) }
+            HubItem(Icons.Default.Storage, uiText(R.string.fuyu_storage), available?.let { uiText(R.string.port_downloaded_count, it) } ?: uiText(R.string.reading_storage_unknown)) { open(SettingsPage.STORAGE) }
+            HubItem(Icons.Default.Download, uiText(R.string.fuyu_downloads), uiText(R.string.port_download_hint)) { open(SettingsPage.DOWNLOADS) }
+            HubItem(Icons.Default.BarChart, uiText(R.string.port_stats), uiText(R.string.port_stats_hint)) { open(SettingsPage.STATS) }
+            HubItem(Icons.Default.Backup, uiText(R.string.fuyu_backup), uiText(R.string.port_backup_hint)) { open(SettingsPage.BACKUP) }
             Spacer(Modifier.height(8.dp))
             SectionTitle(uiText(R.string.ui_400))
             HubItem(Icons.Default.BugReport, uiText(R.string.ui_382), uiText(if (enabled) R.string.ui_401 else R.string.ui_402)) { open(SettingsPage.LOGS) }
             Spacer(Modifier.height(8.dp))
-            HubItem(Icons.Default.Info, uiText(R.string.ui_403), uiText(R.string.ui_404)) { open(SettingsPage.ABOUT) }
+            HubItem(Icons.Default.Info, uiText(R.string.ui_403), uiText(R.string.port_about_hint)) { open(SettingsPage.ABOUT) }
         }
     }
     }
@@ -147,65 +151,6 @@ private fun SwitchRow(icon: ImageVector, title: String, subtitle: String?, check
         supportingContent = if (subtitle == null) null else { { Text(subtitle) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) })
-}
-
-@Composable
-private fun StorageSettings(vm: MangaViewModel) {
-    var refresh by remember { mutableIntStateOf(0) }
-    val size by produceState<Long?>(null, refresh) { value = vm.cacheSize() }
-    var confirm by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
-    val downloads by vm.downloads.collectAsStateWithLifecycle()
-    val tasks by vm.tasks.collectAsStateWithLifecycle()
-    val moving by vm.movingDownloads.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    var tree by remember { mutableStateOf(vm.downloadStorage()) }
-    var moveConfirm by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) scope.launch {
-            try {
-                withContext(Dispatchers.IO) { vm.setDownloadStorage(uri) }
-                tree = vm.downloadStorage()
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { snackbar.showSnackbar(uiText(R.string.fuyu_operation_failed)) }
-        }
-    }
-    LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
-    ListItem(headlineContent = { Text(uiText(R.string.storage_location)) },
-        supportingContent = { Text(tree?.let { runCatching { android.provider.DocumentsContract.getTreeDocumentId(android.net.Uri.parse(it)) }.getOrNull() }
-            ?: uiText(R.string.storage_internal)) },
-        modifier = Modifier.clickable(enabled = !moving) { picker.launch(null) })
-    if (tree != null) TextButton(onClick = {
-        vm.setDownloadStorage(null); tree = null
-    }, enabled = !moving, modifier = Modifier.padding(horizontal = 16.dp)) { Text(uiText(R.string.storage_internal)) }
-    Text(uiText(R.string.storage_future_hint), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
-    TextButton(onClick = { moveConfirm = true }, enabled = !moving && tasks.isEmpty() && downloads.isNotEmpty(),
-        modifier = Modifier.padding(horizontal = 16.dp)) { Text(uiText(R.string.storage_move)) }
-    if (moving) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (moveConfirm) FuyuAlertDialog(onDismissRequest = { moveConfirm = false },
-        title = { Text(uiText(R.string.storage_move)) }, text = { Text(uiText(R.string.storage_move_hint)) },
-        confirmButton = { TextButton(onClick = { moveConfirm = false; vm.moveDownloads() }) { Text(uiText(R.string.action_apply)) } },
-        dismissButton = { TextButton(onClick = { moveConfirm = false }) { Text(uiText(R.string.action_cancel)) } })
-    dev.fuyu.app.ui.settings.StorageUsageSummary(downloads, tree, size)
-    DownloadInventory(vm)
-    SectionTitle(uiText(R.string.fuyu_cache))
-    ListItem(headlineContent = { Text(uiText(R.string.fuyu_cache)) },
-        supportingContent = { Text(size?.let { android.text.format.Formatter.formatFileSize(LocalContext.current, it) } ?: "…") },
-        leadingContent = { SettingsIcon(Icons.Default.Storage) })
-    TextButton(onClick = { confirm = true }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(uiText(R.string.fuyu_clear_cache)) }
-    if (confirm) FuyuAlertDialog(onDismissRequest = { confirm = false }, title = { Text(uiText(R.string.fuyu_clear_cache)) },
-        text = { Text(uiText(R.string.fuyu_cache_hint)) },
-        confirmButton = { TextButton(onClick = {
-            confirm = false
-            scope.launch {
-                try { vm.clearCache(); refresh++ }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { snackbar.showSnackbar(uiText(R.string.fuyu_operation_failed)) }
-            }
-        }) { Text(uiText(R.string.action_delete)) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text(uiText(R.string.action_cancel)) } })
-    SnackbarHost(snackbar)
 }
 
 @Composable
@@ -260,7 +205,8 @@ private fun BackupSettings(vm: MangaViewModel) {
             finally { working = false }
         }
     }
-    ListItem(headlineContent = { Text(uiText(R.string.fuyu_backup_export)) }, supportingContent = { Text(uiText(R.string.fuyu_backup_summary)) },
+    Text(uiText(R.string.port_backup_contents), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+    ListItem(headlineContent = { Text(uiText(R.string.fuyu_backup_export)) }, supportingContent = { Text(uiText(R.string.port_backup_hint)) },
         leadingContent = { SettingsIcon(Icons.Default.FileUpload) },
         modifier = Modifier.clickable(enabled = !working) { selection = BackupGroup.entries.toSet(); exporting = true })
     ListItem(headlineContent = { Text(uiText(R.string.fuyu_backup_import)) }, leadingContent = { SettingsIcon(Icons.Default.FileDownload) },
@@ -316,69 +262,16 @@ private fun BackupSettings(vm: MangaViewModel) {
 private fun LogSettings(vm: MangaViewModel, open: (SettingsPage) -> Unit) {
     val enabled by vm.diagnostics.enabled.collectAsStateWithLifecycle()
     val verbose by vm.diagnostics.verbose.collectAsStateWithLifecycle()
-    SwitchRow(Icons.Default.BugReport, uiText(R.string.ui_383), uiText(R.string.fuyu_log_hint), enabled, true, vm.diagnostics::setEnabled)
-    SwitchRow(Icons.Default.Subject, uiText(R.string.ui_385), null, verbose, enabled, vm.diagnostics::setVerbose)
+    val file by vm.diagnostics.fileEnabled.collectAsStateWithLifecycle()
+    SettingsToggle(Icons.Default.BugReport, uiText(R.string.ui_383), uiText(R.string.port_log_enabled_hint), enabled,
+        change = vm.diagnostics::setEnabled)
+    SettingsToggle(Icons.Default.Subject, uiText(R.string.ui_385), uiText(R.string.port_verbose_hint), verbose, enabled,
+        vm.diagnostics::setVerbose)
+    SettingsToggle(Icons.Default.Save, uiText(R.string.port_file_logging), uiText(R.string.port_file_logging_hint), file, enabled,
+        vm.diagnostics::setFileEnabled)
     HubItem(Icons.Default.Description, uiText(R.string.ui_389), uiText(R.string.fuyu_log_hint)) { open(SettingsPage.APP_LOG) }
     HubItem(Icons.Default.Wifi, uiText(R.string.fuyu_network_log), uiText(R.string.fuyu_network_log_hint)) { open(SettingsPage.NETWORK_LOG) }
-    HubItem(Icons.Default.Warning, uiText(R.string.fuyu_crash_log), "") { open(SettingsPage.CRASH) }
-}
-
-@Composable
-private fun LogPage(vm: MangaViewModel, network: Boolean, back: () -> Unit) {
-    val entries by vm.diagnostics.entries.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val filtered = entries.filter { it.network == network }
-    val lines = filtered.map { "${DateFormat.getDateTimeInstance().format(Date(it.time))} · ${sanitizeDiagnostic(it.message)}" }
-    val text = lines.joinToString("\n")
-    SettingsScaffold(uiText(if (network) R.string.fuyu_network_log else R.string.ui_389), back, actions = {
-        IconButton(enabled = lines.isNotEmpty(), onClick = {
-            clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
-        }) { Icon(Icons.Default.ContentCopy, uiText(R.string.ui_093)) }
-        IconButton(enabled = lines.isNotEmpty(), onClick = {
-            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(android.content.Intent.EXTRA_TEXT, text.takeLast(200_000))
-            }
-            runCatching { context.startActivity(android.content.Intent.createChooser(send, uiText(R.string.action_share))) }
-        }) { Icon(Icons.Default.Share, uiText(R.string.action_share)) }
-        IconButton(enabled = lines.isNotEmpty(), onClick = { vm.diagnostics.clear(network) }) {
-            Icon(Icons.Default.Delete, uiText(R.string.ui_094))
-        }
-    }) {
-        if (lines.isEmpty()) Text(uiText(R.string.fuyu_log_empty), Modifier.padding(16.dp))
-        else lines.forEach { line ->
-            Text(line, color = MaterialTheme.colorScheme.onSurface, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun CrashPage(back: () -> Unit) {
-    val context = LocalContext.current
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val prefs = remember(context) { context.getSharedPreferences("fuyu_crash", 0) }
-    var crash by remember { mutableStateOf(prefs.getString("last", null)) }
-    var confirm by remember { mutableStateOf(false) }
-    SettingsScaffold(uiText(R.string.fuyu_crash_log), back, actions = {
-        IconButton(enabled = crash != null, onClick = {
-            clipboard.setText(androidx.compose.ui.text.AnnotatedString(crash.orEmpty().takeLast(200_000)))
-        }) { Icon(Icons.Default.ContentCopy, uiText(R.string.ui_093)) }
-        IconButton(enabled = crash != null, onClick = { confirm = true }) { Icon(Icons.Default.Delete, uiText(R.string.ui_094)) }
-    }) {
-        if (crash == null) Text(uiText(R.string.fuyu_log_empty), Modifier.padding(16.dp))
-        else SelectionContainer {
-            Text(crash.orEmpty(), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-        }
-    }
-    if (confirm) FuyuAlertDialog(onDismissRequest = { confirm = false }, title = { Text(uiText(R.string.ui_094)) },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text(uiText(R.string.ui_103)) } },
-        confirmButton = { TextButton(onClick = {
-            prefs.edit().remove("last").apply(); crash = null; confirm = false
-        }) { Text(uiText(R.string.action_delete)) } })
+    HubItem(Icons.Default.Warning, uiText(R.string.fuyu_crash_log), uiText(R.string.port_crash_hint)) { open(SettingsPage.CRASH) }
 }
 
 @Composable
@@ -401,13 +294,21 @@ private fun AboutSettings(theme: AppThemePrefs) {
         Text(uiText(R.string.fuyu_about), Modifier.padding(top = 8.dp))
     }
     SectionTitle(uiText(R.string.ui_454))
-    listOf("Sakura" to "https://github.com/dodoko-yuria/Sakura",
-        "Kotatsu-Redo" to "https://github.com/Kotatsu-Redo/Kotatsu-Redo",
-        "Jetpack Compose, Material 3, Koin, Coil, OkHttp, Jsoup" to "").forEach { (name, link) ->
-        Column(Modifier.then(if (link.isNotEmpty()) Modifier.clickable { uri.openUri(link) } else Modifier)
-            .padding(horizontal = 16.dp, vertical = 8.dp)) {
+    val credits = listOf(
+        Triple("Sakura", R.string.port_credit_sakura, "https://github.com/dodoko-yuria/Sakura"),
+        Triple("Kotatsu-Redo", R.string.port_credit_kotatsu, "https://github.com/Kotatsu-Redo/Kotatsu-Redo"),
+        Triple("kotatsu-parsers-redo", R.string.port_credit_kotatsu, "https://github.com/Kotatsu-Redo/kotatsu-parsers-redo"),
+        Triple("Jetpack Compose, Material 3", R.string.port_credit_compose, "https://developer.android.com/compose"),
+        Triple("Koin", R.string.port_credit_koin, "https://github.com/InsertKoinIO/koin"),
+        Triple("Coil", R.string.port_credit_coil, "https://github.com/coil-kt/coil"),
+        Triple("OkHttp", R.string.port_credit_okhttp, "https://github.com/square/okhttp"),
+        Triple("Jsoup", R.string.port_credit_jsoup, "https://github.com/jhy/jsoup"),
+    )
+    credits.forEach { (name, description, link) ->
+        Column(Modifier.clickable { runCatching { uri.openUri(link) } }.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(name, style = MaterialTheme.typography.titleSmall)
-            if (link.isNotEmpty()) Text(link, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Text(uiText(description), style = MaterialTheme.typography.bodySmall)
+            Text(link, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
     }
     SectionTitle(uiText(R.string.ui_455))
