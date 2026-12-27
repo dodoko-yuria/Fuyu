@@ -117,4 +117,12 @@
     <string name="network_cookies_hint">This removes WebView cookies, including source sessions.</string>
     <string name="log_export">Export</string>
     <string name="preload_network_prompt">Allow page preloading over a metered network for this session?</string>
+    <string name="onboarding_title">Quick setup</string>
+    <string name="onboarding_summary">Sources and reader</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_welcome">Welcome to Fuyu</string>
+    <string name="onboarding_description">Choose sources and reading options. You can change them later in Settings.</string>
+    <string name="onboarding_sources">Pin your preferred sources</string>
+    <string name="onboarding_updates">Check for updates automatically</string>
 </resources>

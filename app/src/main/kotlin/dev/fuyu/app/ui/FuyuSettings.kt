@@ -50,7 +50,8 @@ import java.util.Date
 private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, UPDATES, NETWORK, STORAGE, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
 
 @Composable
-internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, bottomBar: @Composable () -> Unit) {
+internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, bottomBar: @Composable () -> Unit,
+    onShowOnboarding: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.HUB) }
     fun back() {
         page = when (page) {
@@ -60,7 +61,7 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, bottomBar: @
     }
     BackHandler(enabled = page != SettingsPage.HUB) { back() }
     when (page) {
-        SettingsPage.HUB -> SettingsHub(bottomBar) { page = it }
+        SettingsPage.HUB -> SettingsHub(bottomBar, onShowOnboarding) { page = it }
         SettingsPage.LIBRARY -> CategoryManageScreen(vm) { back() }
         SettingsPage.APPEARANCE -> SettingsScaffold(uiText(R.string.settings_appearance), ::back) { AppearanceSection(theme) }
         SettingsPage.READER -> SettingsScaffold(uiText(R.string.reader_defaults), ::back) { ReaderSettings(vm) }
@@ -80,12 +81,13 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, bottomBar: @
 
 /** Adapted from Sakura's settings hub. */
 @Composable
-private fun SettingsHub(bottomBar: @Composable () -> Unit, open: (SettingsPage) -> Unit) {
+private fun SettingsHub(bottomBar: @Composable () -> Unit, onShowOnboarding: () -> Unit, open: (SettingsPage) -> Unit) {
     val context = LocalContext.current
     val enabled = remember(context) { context.getSharedPreferences("fuyu_diagnostics", 0).getBoolean("enabled", true) }
     @OptIn(ExperimentalMaterial3Api::class)
     Scaffold(topBar = { TopAppBar(title = { Text(uiText(R.string.home_settings)) }) }, bottomBar = bottomBar) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
+            HubItem(Icons.Default.Tune, uiText(R.string.onboarding_title), uiText(R.string.onboarding_summary), onShowOnboarding)
             SectionTitle(uiText(R.string.ui_395))
             HubItem(Icons.Default.Palette, uiText(R.string.settings_appearance), uiText(R.string.settings_appearance_summary)) { open(SettingsPage.APPEARANCE) }
             HubItem(Icons.AutoMirrored.Filled.Label, uiText(R.string.library_categories), uiText(R.string.settings_library_summary)) { open(SettingsPage.LIBRARY) }

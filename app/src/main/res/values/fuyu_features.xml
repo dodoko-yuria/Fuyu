@@ -117,4 +117,12 @@
     <string name="network_cookies_hint">Будут удалены cookies встроенного браузера, включая сеансы источников.</string>
     <string name="log_export">Экспорт</string>
     <string name="preload_network_prompt">Разрешить предзагрузку страниц через тарифицируемую сеть для этого сеанса?</string>
+    <string name="onboarding_title">Быстрая настройка</string>
+    <string name="onboarding_summary">Источники и читалка</string>
+    <string name="onboarding_skip">Пропустить</string>
+    <string name="onboarding_next">Далее</string>
+    <string name="onboarding_welcome">Добро пожаловать в Fuyu</string>
+    <string name="onboarding_description">Выберите источники и настройте чтение. Эти параметры можно изменить позже в настройках.</string>
+    <string name="onboarding_sources">Закрепите нужные источники</string>
+    <string name="onboarding_updates">Проверять обновления автоматически</string>
 </resources>

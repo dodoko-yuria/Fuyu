@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Add optional first-run setup for source pinning, reader mode and scheduled updates.
+- Make setup available again from Settings.
+
 ## 0.2.0
 
 - Persist chapter order, filters, branches and translators separately for each title.

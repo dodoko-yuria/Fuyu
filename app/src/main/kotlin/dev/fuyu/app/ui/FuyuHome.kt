@@ -34,6 +34,7 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
         val start = if (choice == "last") prefs.getString("lastTab", "history") else choice
         mutableStateOf(start?.takeIf { it in routes } ?: "history")
     }
+    var onboarding by rememberSaveable { mutableStateOf(shouldShowOnboarding(context)) }
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var initialSearch by rememberSaveable { mutableStateOf<String?>(null) }
     var webUrl by rememberSaveable { mutableStateOf<String?>(null) }
@@ -61,6 +62,7 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
     }
     LaunchedEffect(incoming?.id) {
         val action = incoming ?: return@LaunchedEffect
+        onboarding = false
         if (action.updates) {
             while (vm.back()) Unit
             closeOverlay(); webUrl = null; select("feed"); updateRequest++
@@ -79,6 +81,13 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
     if (linkError) FuyuAlertDialog(onDismissRequest = { linkError = false },
         title = { Text(uiText(R.string.link_unresolved)) },
         confirmButton = { TextButton(onClick = { linkError = false }) { Text(uiText(R.string.action_close)) } })
+    if (onboarding) {
+        FuyuOnboarding(vm) {
+            context.getSharedPreferences("fuyu_onboarding", 0).edit().putBoolean("finished", true).apply()
+            onboarding = false
+        }
+        return
+    }
     webUrl?.let { SourceBrowser(it) { webUrl = null }; return }
     if (state.stage != MangaStage.SOURCES) {
         MangaScreen(onBack = {}, onOpenWeb = { webUrl = it }, vm = vm)
@@ -102,7 +111,7 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
             "feed" -> FuyuFeed(vm, discovery, navigation, updateRequest = updateRequest, onSearch = { overlay = "search" },
                 onSearchTitle = { initialSearch = it; overlay = "search" })
             "plugins" -> FuyuSources(vm, navigation, onGlobalSearch = { overlay = "search" })
-            else -> FuyuSettings(theme, vm, navigation)
+            else -> FuyuSettings(theme, vm, navigation, onShowOnboarding = { onboarding = true })
         }
     }
 }
