@@ -122,7 +122,7 @@ internal class MangaRepository(context: Context) {
                 detailsCache.snapshot(manga, session)?.let {
                     if (host.sessionFingerprint(manga) == session) return@withContext it.manga
                 }
-                downloads.details(manga)?.let { return@withContext it }
+                downloads.details(manga, session)?.let { return@withContext it }
             }
         }
         try {
@@ -132,7 +132,7 @@ internal class MangaRepository(context: Context) {
         }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: SourceSessionChanged) { throw e }
-        catch (e: Exception) { if (force) throw e else downloads.details(manga) ?: throw e }
+        catch (e: Exception) { if (force) throw e else downloads.details(manga, session) ?: throw e }
     }
 
     fun invalidateDetails() = detailsCache.invalidate()
@@ -150,7 +150,10 @@ internal class MangaRepository(context: Context) {
     }
 
     suspend fun download(manga: Manga, chapter: MangaChapter, progress: (Int, Int) -> Unit) {
-        downloads.download(manga, chapter, pages(chapter), pageCache, progress)
+        val session = detailsSession(manga)
+        val pages = pages(chapter)
+        if (detailsSession(manga) != session) throw SourceSessionChanged()
+        downloads.download(manga, chapter, pages, pageCache, session, progress)
     }
 
     suspend fun cacheSize(): Long = pageCache.size() + downloads.external.cacheSize() + sourceIcons.size() +

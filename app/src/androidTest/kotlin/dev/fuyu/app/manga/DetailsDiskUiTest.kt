@@ -53,4 +53,37 @@ class DetailsDiskUiTest {
             } finally { reader.close(); dir.deleteRecursively() }
         }
     }
+    @Test fun downloadedDetailsRequireTheOriginalSession() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(app.cacheDir, "download-session-fixture").apply { deleteRecursively(); mkdirs() }
+        val context = object : android.content.ContextWrapper(app) {
+            override fun getFilesDir(): File = directory
+            override fun getSharedPreferences(name: String, mode: Int) =
+                app.getSharedPreferences("ui-test-" + name, mode)
+        }
+        val source = MangaRepository(app).sources.first()
+        val title = Manga(id = 1234568, title = "Download fixture", altTitles = emptySet(),
+            url = "/fixture", publicUrl = "https://example.org/fixture", rating = -1f,
+            contentRating = null, coverUrl = null, tags = emptySet(), state = null,
+            authors = emptySet(), largeCoverUrl = null, description = null,
+            chapters = emptyList(), source = source)
+        val item = MangaDownload(ShelfEntry.from(title, false, 0), 11, "/chapter", "Chapter", 1, 1, 1)
+        val manifest = File(directory, "fuyu_downloads/${item.key}/manifest.json")
+        manifest.parentFile!!.mkdirs()
+        val data = org.json.JSONObject().put("chapters", org.json.JSONArray())
+            .put("description", "Private description").put("sourceSession", "account-a")
+        manifest.writeText(data.toString())
+        val prefs = context.getSharedPreferences("fuyu_downloads", 0)
+        prefs.edit().putString("entries", org.json.JSONArray().put(item.json()).toString()).commit()
+        try {
+            val downloads = MangaDownloads(context)
+            assertEquals("Private description", downloads.details(title, "account-a")?.description)
+            assertNull(downloads.details(title, "account-b"))
+            data.remove("sourceSession")
+            manifest.writeText(data.toString())
+            assertNull(downloads.details(title, "account-a"))
+            assertTrue(manifest.isFile)
+        } finally { prefs.edit().clear().commit(); directory.deleteRecursively() }
+    }
+
 }

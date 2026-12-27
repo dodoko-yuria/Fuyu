@@ -80,10 +80,12 @@ internal class MangaDownloads(context: Context) {
         }.getOrNull()
     }
 
-    fun details(manga: Manga): Manga? {
+    fun details(manga: Manga, session: String): Manga? {
         val item = _entries.value.find { it.entry.source == manga.source.name && it.entry.id == manga.id } ?: return null
         return runCatching {
             val manifest = JSONObject(requireNotNull(file(item, "manifest.json")).readText())
+            // Older downloads remain on disk, but cannot prove which account created them.
+            require(session.isNotEmpty() && manifest.optString("sourceSession") == session)
             val chapters = manifest.getJSONArray("chapters")
             val list = (0 until chapters.length()).map { i ->
                 val c = chapters.getJSONObject(i)
@@ -96,7 +98,8 @@ internal class MangaDownloads(context: Context) {
         }.getOrNull()
     }
 
-    suspend fun download(manga: Manga, chapter: MangaChapter, pages: List<MangaPage>, cache: MangaPageCache, progress: (Int, Int) -> Unit) =
+    suspend fun download(manga: Manga, chapter: MangaChapter, pages: List<MangaPage>, cache: MangaPageCache,
+        session: String, progress: (Int, Int) -> Unit) =
         withContext(Dispatchers.IO) {
             require(pages.isNotEmpty())
             val key = mangaKey(manga.source.name, manga.id, chapter.id)
@@ -125,7 +128,8 @@ internal class MangaDownloads(context: Context) {
                 }
                 val entry = MangaDownload(ShelfEntry.from(manga, false, 0), chapter.id, chapter.url,
                     chapter.title?.takeIf { it.isNotBlank() } ?: chapter.numberString().orEmpty(), pages.size, bytes, System.currentTimeMillis())
-                val manifest = JSONObject().put("chapters", chapters).put("pages", pageData).put("description", manga.description.orEmpty())
+                val manifest = JSONObject().put("chapters", chapters).put("pages", pageData)
+                    .put("description", manga.description.orEmpty()).put("sourceSession", session)
                 File(staging, "manifest.json").writeText(manifest.toString())
                 val tree = external.tree
                 val folder = if (tree != null) external.copyFrom(staging, tree, key) else null

@@ -3,7 +3,13 @@ set -euo pipefail
 
 mkdir -p evidence
 collect_logs() {
+  local result=$?
   adb logcat -d -s AndroidRuntime:E > evidence/android-runtime.log 2>&1 || true
+  if [ "$result" -ne 0 ]; then
+    echo "::group::Android runtime errors"
+    tail -150 evidence/android-runtime.log
+    echo "::endgroup::"
+  fi
 }
 trap collect_logs EXIT
 
@@ -69,6 +75,7 @@ bash ./gradlew :app:connectedDebugAndroidTest --stacktrace | tee evidence/connec
 mkdir -p evidence/results
 find app/build/outputs/androidTest-results/connected -name '*.xml' -exec cp --parents {} evidence/results/ \;
 python3 tools/summarize_android_ui.py evidence/results | tee evidence/test-counts.txt
+install_build "$PWD"
 # Verify a persisted snapshot across a process restart with connectivity disabled.
 disk_class='dev.fuyu.app.manga.DetailsDiskUiTest#diskCacheAcrossProcess'
 for phase in seed read; do
