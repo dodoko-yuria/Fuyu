@@ -42,7 +42,10 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: false
           emulator-boot-timeout: 900
-          script: bash tools/android_ui_check.sh
+          script: >-
+            bash -c 'case "$GITHUB_REF_NAME" in
+            android-ui/reader-*) bash tools/reader_ui_check.sh ;;
+            *) bash tools/android_ui_check.sh ;; esac'
       - name: Save anonymized test evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -53,4 +56,4 @@ jobs:
             app/build/outputs/androidTest-results/connected/
             app/build/reports/androidTests/connected/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 30
