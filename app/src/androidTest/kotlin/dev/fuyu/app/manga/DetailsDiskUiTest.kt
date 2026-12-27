@@ -48,7 +48,9 @@ class DetailsDiskUiTest {
                 loader.load(title.copy(chapters = null), false, null, events::add)
                 assertEquals(title, (events.single() as DetailsEvent.Ready).manga)
                 val connectivity = context.getSystemService(ConnectivityManager::class.java)
-                println("activeNetwork=" + (connectivity?.activeNetwork != null))
+                val activeNetwork = connectivity?.activeNetwork != null
+                instrumentation.sendStatus(0, android.os.Bundle().apply { putString("activeNetwork", activeNetwork.toString()) })
+                if (phase == "read") assertFalse("The process-restart check must run offline", activeNetwork)
                 assertNull(reader.snapshot(title, "different-session"))
             } finally { reader.close(); dir.deleteRecursively() }
         }

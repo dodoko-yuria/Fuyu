@@ -64,6 +64,9 @@ class DetailsNavigationUiTest {
     private fun screenshot(name: String) {
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // Compose semantics can be ready before SurfaceFlinger presents the frame.
+        instrumentation.uiAutomation.waitForIdle(500, 5_000)
+        Thread.sleep(200)
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         val dir = File(requireNotNull(instrumentation.targetContext.getExternalFilesDir(null)), "ui-evidence")
         dir.mkdirs()
