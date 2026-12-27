@@ -588,6 +588,21 @@ class ReaderPerformanceUiTest {
                 waitFor("menu toggled in $mode") { controlsVisible() != visible }
                 tap(f.x(), f.y())
                 waitFor("menu restored in $mode") { controlsVisible() == visible }
+                if (!controlsVisible()) {
+                    tap(f.x(), f.y())
+                    waitFor("chapter controls in $mode") { controlsVisible() }
+                }
+                fun goToChapter(description: String, chapter: MangaChapter) {
+                    waitFor("chapter button in $mode") { node(description = description) != null }
+                    val bounds = Rect()
+                    node(description = description)!!.getBoundsInScreen(bounds)
+                    tap(bounds.exactCenterX(), bounds.exactCenterY())
+                    waitFor("chapter ${chapter.id} in $mode") { f.vm.state.value.session?.chapter?.id == chapter.id }
+                    assertEquals("chapter changed reader mode", mode, f.vm.state.value.mode)
+                    waitFor("controls after chapter change in $mode") { controlsVisible() }
+                }
+                goToChapter(uiText(R.string.manga_next_chapter), f.next)
+                goToChapter(uiText(R.string.manga_previous_chapter), f.chapter)
             }
             if (!controlsVisible()) { tap(f.x(), f.y()); waitFor("menu") { controlsVisible() } }
             val settings = node(description = uiText(R.string.manga_reader_settings))!!
