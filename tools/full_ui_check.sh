@@ -26,6 +26,8 @@ test_apk="$(find app/build/outputs/apk/androidTest -name '*.apk' -print -quit)"
 test -s "$app" && test -s "$test_apk"
 adb install -r -t "$app"
 adb install -r -t "$test_apk"
+# Check the gesture recording early, before the longer regression suite.
+bash tools/kotatsu_ui_check.sh
 for variant in ru-light en-amoled; do
   adb shell pm clear dev.fuyu.app
   if [[ "$variant" == en-amoled ]]; then
@@ -64,7 +66,6 @@ adb pull /sdcard/Android/data/dev.fuyu.app/files/ui-evidence evidence/details-sc
 run_test 'dev.fuyu.app.ui.ReaderPerformanceUiTest#gesturesModesAndContrastScreens' evidence/reader-gestures.txt
 adb pull /sdcard/Android/data/dev.fuyu.app/files/reader-evidence evidence/reader-screens
 
-bash tools/kotatsu_ui_check.sh
 bash tools/upgrade_ui_check.sh
 
 # The timing probe lives in a disposable worktree and never enters the release.

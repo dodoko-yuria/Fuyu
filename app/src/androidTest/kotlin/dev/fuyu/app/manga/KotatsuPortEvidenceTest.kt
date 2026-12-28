@@ -68,6 +68,8 @@ class KotatsuPortEvidenceTest {
         val deadline = SystemClock.elapsedRealtime() + 5_000
         var image: Bitmap
         while (true) {
+            // Advance the Compose test clock after input injected outside the test rule.
+            compose.waitForIdle()
             instrumentation.waitForIdleSync()
             SystemClock.sleep(150)
             image = requireNotNull(automation.takeScreenshot())
