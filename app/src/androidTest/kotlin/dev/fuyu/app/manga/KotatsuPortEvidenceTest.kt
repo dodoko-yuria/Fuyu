@@ -63,8 +63,23 @@ class KotatsuPortEvidenceTest {
     private fun recordFrame() {
         if (variant != "ru-light") return
         frameDir.mkdirs()
+        // A newly composed lazy page can still be decoding after the input event.
+        // Wait for the fixture image to be drawn before sampling the display.
+        val deadline = SystemClock.elapsedRealtime() + 5_000
+        var image: Bitmap
+        while (true) {
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(150)
+            image = requireNotNull(automation.takeScreenshot())
+            val blueSamples = listOf(.25f to .33f, .75f to .33f, .25f to .67f, .75f to .67f).count { (x, y) ->
+                val pixel = image.getPixel((image.width * x).toInt(), (image.height * y).toInt())
+                Color.blue(pixel) - Color.red(pixel) > 25 && Color.green(pixel) - Color.red(pixel) > 12
+            }
+            if (blueSamples >= 3) break
+            image.recycle()
+            check(SystemClock.elapsedRealtime() < deadline) { "Webtoon page did not render during gesture" }
+        }
         val time = SystemClock.elapsedRealtime()
-        val image = requireNotNull(automation.takeScreenshot())
         val name = "%05d.png".format(java.util.Locale.ROOT, frameIndex++)
         File(frameDir, name).outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         image.recycle()
