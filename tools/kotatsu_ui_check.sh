@@ -31,27 +31,25 @@ test "$found" = 1
 
 for variant in ru-light en-amoled; do
   adb shell pm clear "$package" >/dev/null
-  record_pid=
-  if [[ "$variant" == ru-light ]]; then
-    adb shell screenrecord --time-limit 120 --bit-rate 4000000 /sdcard/fuyu-webtoon.mp4 >/dev/null 2>&1 &
-    record_pid=$!
-    sleep 2
-  fi
   set +e
   adb shell am instrument -w -e class "$test_class" -e kotatsuEvidence true -e portVariant "$variant" "$runner" \
     | tee "evidence/kotatsu/$variant.txt"
   test_result=${PIPESTATUS[0]}
   set -e
-  if [[ -n "$record_pid" ]]; then
-    adb shell 'pkill -INT screenrecord || true'
-    wait "$record_pid" || true
-    adb pull /sdcard/fuyu-webtoon.mp4 evidence/kotatsu/webtoon.mp4
-    test -s evidence/kotatsu/webtoon.mp4
-  fi
   # Preserve partial screenshots if the instrumentation assertion fails.
   adb pull "$remote/kotatsu-evidence/$variant" "evidence/kotatsu/" || true
   test "$test_result" = 0
   grep -Fq 'OK (1 test)' "evidence/kotatsu/$variant.txt"
   ! grep -q 'FAILURES!!!' "evidence/kotatsu/$variant.txt"
-  test "$(find "evidence/kotatsu/$variant" -name '*.png' | wc -l)" -ge 7
+  for shot in 01-sources 02-source-search 03-source-settings-domain 04-reader-menu \
+      05-reader-info 06-zoom-at-seam 07-zoom-after-five-pages; do
+    test -s "evidence/kotatsu/$variant/$shot.png"
+  done
+  if [[ "$variant" == ru-light ]]; then
+    command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
+    frames="evidence/kotatsu/$variant/zoom-frames"
+    python3 tools/render_webtoon_video.py "$frames" evidence/kotatsu/webtoon.mp4
+    test -s evidence/kotatsu/webtoon.mp4
+    rm -rf "$frames"
+  fi
 done

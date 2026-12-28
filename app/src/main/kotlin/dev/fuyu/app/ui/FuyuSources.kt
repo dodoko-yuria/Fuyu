@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,6 +74,8 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
     onGlobalSearch: () -> Unit, onOpenWeb: (String) -> Unit = {},
     onOpenSourceWeb: (ParserMangaSource, String) -> Unit = { _, url -> onOpenWeb(url) }) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val prefs = remember(context) { context.getSharedPreferences("fuyu_sources", 0) }
     val enabled by vm.sourceSelection.enabled.collectAsStateWithLifecycle()
     val pending by vm.sourceSelection.pending.collectAsStateWithLifecycle()
@@ -109,7 +113,12 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
     val active = shown.filter { it.name in enabled }
     val groups = shown.filterNot { it.name in enabled }.groupBy { it.locale }.entries
         .sortedWith(compareBy({ sourceRank(it.key) }, { sourceLanguage(it.key) }))
-    fun closeSearch() { searching = false; query = "" }
+    fun closeSearch() {
+        focusManager.clearFocus()
+        keyboard?.hide()
+        searching = false
+        query = ""
+    }
     BackHandler(enabled = searching && settings == null && !languages) { closeSearch() }
     val settingSource = remember(settings) { vm.sources.find { it.name == settings } }
     if (settingSource != null) {

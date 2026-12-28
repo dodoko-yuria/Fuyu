@@ -46,14 +46,29 @@ class KotatsuPortEvidenceTest {
     private val context get() = instrumentation.targetContext
     private val variant get() = InstrumentationRegistry.getArguments().getString("portVariant") ?: "ru-light"
     private var route by mutableStateOf("sources")
+    private var frameIndex = 0
+    private val frameDir get() = File(context.getExternalFilesDir(null), "kotatsu-evidence/$variant/zoom-frames")
 
     private fun capture(name: String) {
         compose.waitForIdle()
+        instrumentation.waitForIdleSync()
         automation.waitForIdle(500, 5000)
+        SystemClock.sleep(750)
         val image = requireNotNull(automation.takeScreenshot())
         val dir = File(context.getExternalFilesDir(null), "kotatsu-evidence/$variant").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         image.recycle()
+    }
+    /** Sample the real display during the gesture; emulator screenrecord may omit image layers. */
+    private fun recordFrame() {
+        if (variant != "ru-light") return
+        frameDir.mkdirs()
+        val time = SystemClock.elapsedRealtime()
+        val image = requireNotNull(automation.takeScreenshot())
+        val name = "%05d.png".format(java.util.Locale.ROOT, frameIndex++)
+        File(frameDir, name).outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        image.recycle()
+        File(frameDir, "frames.tsv").appendText("$time\t$name\n")
     }
     private fun event(down: Long, action: Int, x: Float, y: Float) {
         val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
@@ -89,7 +104,10 @@ class KotatsuPortEvidenceTest {
         }
         send(MotionEvent.ACTION_DOWN, 25f, 1)
         send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 25f, 2)
-        for (i in 1..14) { SystemClock.sleep(16); send(MotionEvent.ACTION_MOVE, 25f + 50f * i / 14, 2) }
+        for (i in 1..14) {
+            SystemClock.sleep(40); send(MotionEvent.ACTION_MOVE, 25f + 50f * i / 14, 2)
+            SystemClock.sleep(40); recordFrame()
+        }
         send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 75f, 2)
         send(MotionEvent.ACTION_UP, 75f, 1)
     }
@@ -108,6 +126,7 @@ class KotatsuPortEvidenceTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("kotatsuEvidence") == "true")
         val language = context.getSharedPreferences("fuyu_ui_language", Context.MODE_PRIVATE)
         val oldLanguage = language.getString("language", null)
+        if (variant == "ru-light") frameDir.deleteRecursively()
         language.edit().putString("language", if (variant == "ru-light") "ru" else "en").commit()
         UiLanguage.init(context)
         try {
@@ -147,6 +166,11 @@ class KotatsuPortEvidenceTest {
                 capture("02-source-search")
                 compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
                 compose.onNodeWithTag("source-settings:${sources.first().name}").performClick()
+                compose.waitUntil(15_000) {
+                    runCatching { compose.onAllNodesWithText(uiText(R.string.source_setting_domain), useUnmergedTree = true)
+                        .fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+                }
+                compose.onNodeWithText(uiText(R.string.source_setting_domain)).assertIsDisplayed()
                 capture("03-source-settings-domain")
                 compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
                 compose.runOnIdle { vm.setMode(MangaReaderMode.WEBTOON); vm.openManga(manga) }
@@ -173,6 +197,7 @@ class KotatsuPortEvidenceTest {
                 val before = first.fetchSemanticsNode().size.height
                 val seam = compose.onNodeWithTag("webtoon-page-1").fetchSemanticsNode().positionInRoot.y
                 assertTrue("The page seam must be visible", seam in 24f..(height - 24f))
+                recordFrame()
                 pinch(width * .5f, seam)
                 compose.waitForIdle()
                 val enlarged = (0..2).mapNotNull { i ->
@@ -181,7 +206,10 @@ class KotatsuPortEvidenceTest {
                 assertTrue("Continuous zoom did not enlarge the pages", enlarged > before * 1.2f)
                 capture("06-zoom-at-seam")
                 repeat(24) {
-                    if (vm.state.value.pageIndex < 5) swipe(width * .55f, height * .80f, height * .22f)
+                    if (vm.state.value.pageIndex < 5) {
+                        swipe(width * .55f, height * .80f, height * .22f)
+                        recordFrame()
+                    }
                 }
                 compose.waitForIdle()
                 assertTrue("Scrolling must reach five more pages", vm.state.value.pageIndex >= 5)
@@ -190,6 +218,7 @@ class KotatsuPortEvidenceTest {
                 }.maxOrNull() ?: 0
                 assertTrue("Later pages must retain the shared zoom", later > before * 1.2f)
                 capture("07-zoom-after-five-pages")
+                recordFrame()
             }
         } finally {
             language.edit().apply { if (oldLanguage == null) remove("language") else putString("language", oldLanguage) }.commit()
