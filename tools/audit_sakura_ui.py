@@ -3,16 +3,20 @@
 import argparse
 import hashlib
 from pathlib import Path
+import subprocess
 
+SAKURA_REVISION = "871b0e463bd732b09bd932af365cfe49a1e0237a"
 PAIRS = [
     ("reader/ReaderInfoBar.kt", "reader/ReaderInfoBar.kt"),
     ("SortFilterDialog.kt", "SortFilterDialog.kt"),
+    ("Theme.kt", "Theme.kt"),
     ("ToolbarSearch.kt", "ToolbarSearch.kt"),
     ("WindowSystemBars.kt", "WindowSystemBars.kt"),
     ("SakuraCheckRow.kt", "FuyuCheckRow.kt"),
     ("SakuraTonalButton.kt", "FuyuTonalButton.kt"),
     ("SakuraSnackbar.kt", "FuyuSnackbar.kt"),
     ("settings/SettingsScaffold.kt", "settings/SettingsScaffold.kt"),
+    ("settings/SettingsIcon.kt", "settings/SettingsIcon.kt"),
     ("settings/SettingsOptionDialog.kt", "settings/SettingsOptionDialog.kt"),
     ("settings/MainTabOrderDialog.kt", "settings/MainTabOrderDialog.kt"),
 ]
@@ -31,9 +35,21 @@ def normalized(path: Path) -> bytes:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sakura", type=Path, help="Local Sakura checkout at 708ecdff")
+    parser.add_argument("sakura", type=Path, help=f"Local Sakura checkout at {SAKURA_REVISION}")
     parser.add_argument("--fuyu", type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args()
+    try:
+        revision = subprocess.run(
+            ["git", "-C", str(args.sakura), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as error:
+        parser.error(f"cannot verify Sakura checkout: {error}")
+    if revision != SAKURA_REVISION:
+        parser.error(f"Sakura must be {SAKURA_REVISION}, got {revision}")
+
     source = args.sakura / "app/src/main/kotlin/dev/sakura/app/ui"
     target = args.fuyu / "app/src/main/kotlin/dev/fuyu/app/ui"
     mismatches = 0

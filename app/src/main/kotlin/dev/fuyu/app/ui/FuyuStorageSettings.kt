@@ -52,6 +52,7 @@ private fun folderLabel(tree: String?): String? {
     return label
 }
 
+/** Reconnection affordance adapted from Sakura 0.32.4 DownloadsPage; storage operations stay in Fuyu. */
 @Composable
 internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
     val context = LocalContext.current
@@ -66,20 +67,28 @@ internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
     var destination by remember { mutableStateOf<Uri?>(null) }
     var pending by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
+    var reconnectRequired by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     val cache by produceState<dev.fuyu.app.manga.MangaRepository.CacheUsage?>(null, downloads) { value = vm.cacheUsage() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) { destination = uri; pending = true }
     }
     fun setFolder(uri: Uri?, move: Boolean) {
+        val reconnect = uri != null && uri.toString() == tree
         pending = false
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { vm.setDownloadStorage(uri) }
                 tree = vm.downloadStorage()
-                if (move) vm.moveDownloads()
+                result = null
+                reconnectRequired = false
+                if (move && !reconnect) vm.moveDownloads()
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { Toast.makeText(context, uiText(R.string.fuyu_operation_failed), Toast.LENGTH_LONG).show() }
+            catch (_: Exception) {
+                if (reconnect) reconnectRequired = true
+                Toast.makeText(context, uiText(if (reconnect) R.string.storage_access_error else R.string.fuyu_operation_failed),
+                    Toast.LENGTH_LONG).show()
+            }
         }
     }
     SectionTitle(uiText(R.string.fuyu_downloads))
@@ -106,8 +115,9 @@ internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
             scope.launch {
                 try {
                     val verified = vm.verifyDownloads()
+                    reconnectRequired = verified.folderUnavailable
                     result = uiText(R.string.port_verify_result, verified.available, verified.unavailable) +
-                        if (verified.folderUnavailable) "\n" + uiText(R.string.fuyu_operation_failed) else ""
+                        if (verified.folderUnavailable) "\n" + uiText(R.string.storage_access_error) else ""
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { result = uiText(R.string.fuyu_operation_failed) }
                 finally { checking = false }
@@ -115,6 +125,13 @@ internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
         })
     if (checking || moving) LinearProgressIndicator(Modifier.fillMaxWidth())
     result?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
+    if (reconnectRequired && tree != null) {
+        TextButton(
+            onClick = { picker.launch(tree?.let { Uri.parse(it) }) },
+            enabled = !moving && tasks.isEmpty(),
+            modifier = Modifier.padding(horizontal = 16.dp),
+        ) { Text(uiText(R.string.storage_reconnect)) }
+    }
     Spacer(Modifier.height(8.dp))
     StorageUsageSummary(downloads, tree, cache)
     ListItem(headlineContent = { Text(uiText(R.string.port_delete_data)) },
@@ -128,16 +145,25 @@ internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
             TextButton(onClick = { choose = false; picker.launch(null) }) { Text(uiText(R.string.port_choose_folder)) }
         } },
         confirmButton = { TextButton(onClick = { choose = false }) { Text(uiText(R.string.action_cancel)) } })
-    if (pending) FuyuAlertDialog(onDismissRequest = { pending = false },
-        title = { Text(uiText(R.string.port_storage_folder)) },
-        text = { Text((folderLabel(destination?.toString()) ?: uiText(if (destination == null) R.string.storage_internal else R.string.reading_storage_unknown)) +
-            if (downloads.isNotEmpty()) "\n\n" + uiText(R.string.storage_move_hint) else "") },
-        confirmButton = { TextButton(onClick = { setFolder(destination, downloads.isNotEmpty()) }) {
-            Text(uiText(if (downloads.isNotEmpty()) R.string.storage_move else R.string.network_save)) } },
-        dismissButton = { Row {
-            if (downloads.isNotEmpty()) TextButton(onClick = { setFolder(destination, false) }) { Text(uiText(R.string.network_save)) }
-            TextButton(onClick = { pending = false }) { Text(uiText(R.string.action_cancel)) }
-        } })
+    if (pending) {
+        val reconnect = destination != null && destination.toString() == tree
+        FuyuAlertDialog(onDismissRequest = { pending = false },
+            title = { Text(uiText(if (reconnect) R.string.storage_reconnect else R.string.port_storage_folder)) },
+            text = {
+                Text(if (reconnect) uiText(R.string.storage_reconnect_hint) else
+                    (folderLabel(destination?.toString()) ?: uiText(if (destination == null) R.string.storage_internal else R.string.reading_storage_unknown)) +
+                        if (downloads.isNotEmpty()) "\n\n" + uiText(R.string.storage_move_hint) else "")
+            },
+            confirmButton = { TextButton(onClick = { setFolder(destination, downloads.isNotEmpty() && !reconnect) }) {
+                Text(uiText(if (reconnect) R.string.storage_reconnect else if (downloads.isNotEmpty()) R.string.storage_move else R.string.network_save))
+            } },
+            dismissButton = { Row {
+                if (downloads.isNotEmpty() && !reconnect) {
+                    TextButton(onClick = { setFolder(destination, false) }) { Text(uiText(R.string.network_save)) }
+                }
+                TextButton(onClick = { pending = false }) { Text(uiText(R.string.action_cancel)) }
+            } })
+    }
 }
 
 @Composable

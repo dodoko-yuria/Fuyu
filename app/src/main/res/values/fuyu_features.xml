@@ -100,6 +100,9 @@
     <string name="storage_move">Переместить скачанные главы</string>
     <string name="storage_move_hint">Главы будут скопированы в выбранную папку, проверены и удалены из прежнего расположения.</string>
     <string name="storage_move_done">Перемещение завершено</string>
+    <string name="storage_access_error">Не удалось получить доступ к папке загрузок. Выберите прежнюю папку повторно.</string>
+    <string name="storage_reconnect">Повторно выбрать папку</string>
+    <string name="storage_reconnect_hint">Fuyu проверит доступ к выбранной папке. Файлы останутся на месте.</string>
     <string name="entries_removed">Удалено</string>
     <string name="action_undo">Отменить действие</string>
     <string name="fuyu_backup_covers">Пользовательские обложки (до 40 МБ)</string>

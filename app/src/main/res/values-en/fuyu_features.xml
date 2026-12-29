@@ -100,6 +100,9 @@
     <string name="storage_move">Move downloaded chapters</string>
     <string name="storage_move_hint">Chapters will be copied to the selected folder, verified and removed from the previous location.</string>
     <string name="storage_move_done">Move completed</string>
+    <string name="storage_access_error">Cannot access the download folder. Select the previous folder again.</string>
+    <string name="storage_reconnect">Select folder again</string>
+    <string name="storage_reconnect_hint">Fuyu will check access to the selected folder. Files will stay in place.</string>
     <string name="entries_removed">Removed</string>
     <string name="action_undo">Undo</string>
     <string name="fuyu_backup_covers">Custom covers (up to 40 MB)</string>
