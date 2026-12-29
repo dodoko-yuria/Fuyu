@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.8
+
 - Remove Shikimori tracking and recommendations, private reading and estimated reading time; clear retired tracker credentials.
 - Keep adjacent chapters in a continuous Webtoon session and open reader preferences on a full-screen settings page.
 - Ignore reader volume-key navigation while a reader panel is open.
