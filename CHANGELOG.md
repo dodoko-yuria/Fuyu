@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.7
+
+- Restore access to a previously selected download folder after storage permission loss without moving or deleting existing chapters.
+- Align the storage reconnection prompt and its English and Russian strings with Sakura 0.32.4.
+
 ## 0.3.6
 
 - Port source selection, scoped sessions, custom domains, mirror checks, discovery filters and alternatives.
