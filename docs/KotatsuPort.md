@@ -53,7 +53,7 @@ GitHub Actions. Проверки внешних сайтов и учётной �
 
 ## Геометрия длинных страниц Webtoon
 
-В Kotatsu-Redo (`reader/ui/pager/webtoon/item_page_webtoon.xml`) и контейнер,
+В Kotatsu-Redo (`app/src/main/res/layout/item_page_webtoon.xml`) и контейнер,
 и `WebtoonImageView` используют `wrap_content`: высота следует естественному
 отношению сторон страницы. В Fuyu нижний предел `0.035` создавал более короткую
 рамку, чем требовало изображение; реальный контент затем вписывался в неё с

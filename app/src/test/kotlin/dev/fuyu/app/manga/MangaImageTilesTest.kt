@@ -30,11 +30,17 @@ class MangaImageTilesTest {
             assertEquals(height, plan.tiles.last().bottom)
             assertTrue(plan.tiles.zipWithNext().all { (first, next) -> first.bottom == next.top })
 
-            val oldFrameHeightPx = frameWidthPx / .035f
+            val oldFrameRatio = ratio.coerceIn(.035f, 8f)
+            val oldFrameHeightPx = frameWidthPx / oldFrameRatio
             val oldImageWidthPx = mangaFittedImageWidth(frameWidthPx, oldFrameHeightPx, ratio)
-            assertTrue(
-                "The old lower clamp must be demonstrated as an image-width defect for $width×$height",
-                frameWidthPx - oldImageWidthPx > 1f,
+            if (ratio < .035f) {
+                assertTrue(
+                    "The old lower clamp must be demonstrated as an image-width defect for $width×$height",
+                    frameWidthPx - oldImageWidthPx > 1f,
+                )
+            } else assertTrue(
+                "The old lower clamp must not affect wide pages $width×$height",
+                frameWidthPx - oldImageWidthPx <= 1f,
             )
         }
     }
