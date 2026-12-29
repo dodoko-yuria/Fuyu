@@ -28,7 +28,7 @@ internal fun MangaReaderSettingsScreen(
 ) {
     val preferences by vm.readerPreferences.collectAsStateWithLifecycle()
     BackHandler { onBack() }
-    SettingsScaffold(uiText(R.string.manga_reader_settings), onBack) {
+    SettingsScaffold(uiText(R.string.manga_reader_appearance), onBack) {
         SectionTitle(uiText(R.string.fuyu_reader_mode))
         ReaderModeSelector(state.mode, vm::setMode)
         TextButton(onClick = vm::setReaderAutoMode, modifier = Modifier.padding(horizontal = 16.dp)) {

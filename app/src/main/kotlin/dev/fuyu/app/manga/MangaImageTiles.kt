@@ -16,6 +16,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -27,6 +28,18 @@ internal data class MangaTile(val top: Int, val bottom: Int) {
     val height get() = bottom - top
 }
 internal data class MangaTilePlan(val sample: Int, val tiles: List<MangaTile>)
+
+/** Webtoon pages keep their measured ratio; only very wide images are bounded. */
+internal fun mangaWebtoonFrameRatio(ratio: Float): Float {
+    require(ratio.isFinite() && ratio > 0f)
+    return ratio.coerceAtMost(8f)
+}
+
+/** Width of the image itself after fitting its real ratio inside the available frame. */
+internal fun mangaFittedImageWidth(maxWidth: Float, maxHeight: Float, ratio: Float): Float {
+    require(maxWidth >= 0f && maxHeight >= 0f && ratio.isFinite() && ratio > 0f)
+    return minOf(maxWidth, maxHeight * ratio)
+}
 
 /** Keep each decoded texture within 2048 px. Paged mode also limits total bitmap memory. */
 internal fun mangaTilePlan(width: Int, height: Int, continuous: Boolean): MangaTilePlan {
@@ -102,13 +115,14 @@ internal fun MangaTiledImage(page: CachedMangaPage, continuous: Boolean, crop: B
     val plan = remember(area, continuous) { mangaTilePlan(area.width(), area.height(), continuous) }
     BoxWithConstraints(modifier.semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         val ratio = area.width().toFloat() / area.height()
-        val width = minOf(maxWidth, maxHeight * ratio)
-        Column(Modifier.width(width)) {
+        val width = mangaFittedImageWidth(maxWidth.value, maxHeight.value, ratio).dp
+        val height = width / ratio
+        Column(Modifier.width(width).height(height)) {
             plan.tiles.forEach { tile ->
                 key(tile.top) {
                     var visible by remember(page.file, tile) { mutableStateOf(!continuous) }
                     var bitmap by remember(page.file, tile, plan.sample) { mutableStateOf<ImageBitmap?>(null) }
-                    val tileModifier = Modifier.fillMaxWidth().aspectRatio(area.width().toFloat() / tile.height)
+                    val tileModifier = Modifier.fillMaxWidth().weight(tile.height.toFloat() / area.height())
                         .onGloballyPositioned { coordinates ->
                             if (continuous) {
                                 val bounds = coordinates.boundsInWindow()

@@ -21,7 +21,8 @@
     <string name="manga_open_site">Open website</string>
     <string name="manga_page_count">%1$d / %2$d</string>
     <string name="manga_page_number">Page %1$d</string>
-    <string name="manga_reader_settings">Manga reader settings</string>
+    <string name="manga_reader_settings">Settings</string>
+    <string name="manga_reader_appearance">Reader appearance</string>
     <string name="manga_mode_ltr">Left to right</string>
     <string name="manga_mode_rtl">Right to left</string>
     <string name="manga_mode_vertical">Vertical pages</string>

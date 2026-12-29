@@ -625,7 +625,7 @@ class ReaderPerformanceUiTest {
             settings.getBoundsInScreen(bounds)
             tap(bounds.exactCenterX(), bounds.exactCenterY())
             waitFor("reader settings page") { node(text = uiText(R.string.kt_page_gap), substring = true) != null }
-            check(node(text = uiText(R.string.manga_reader_settings)) != null)
+            check(node(text = uiText(R.string.manga_reader_appearance)) != null)
             check(node(description = uiText(R.string.reading_stats_chapters_list)) == null)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             waitFor("return from reader settings") { controlsVisible() }

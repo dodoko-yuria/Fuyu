@@ -79,6 +79,9 @@ bash ./gradlew :app:connectedDebugAndroidTest --stacktrace | tee evidence/connec
 mkdir -p evidence/results
 find app/build/outputs/androidTest-results/connected -name '*.xml' -exec cp --parents {} evidence/results/ \;
 python3 tools/summarize_android_ui.py evidence/results | tee evidence/test-counts.txt
+adb pull /sdcard/Android/data/dev.fuyu.app/files/webtoon-geometry evidence/webtoon-geometry
+# Capture reader controls, settings, pinch/scroll frames and their visual regression video.
+bash tools/kotatsu_ui_check.sh
 install_build "$PWD"
 # Verify a persisted snapshot across a process restart with connectivity disabled.
 disk_class='dev.fuyu.app.manga.DetailsDiskUiTest#diskCacheAcrossProcess'

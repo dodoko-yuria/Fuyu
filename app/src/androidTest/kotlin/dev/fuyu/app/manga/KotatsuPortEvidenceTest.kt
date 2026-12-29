@@ -206,6 +206,7 @@ class KotatsuPortEvidenceTest {
                         .fetchSemanticsNodes().isNotEmpty()
                 }
                 compose.onNodeWithText(uiText(R.string.kt_page_gap), substring = true).assertExists()
+                compose.onNodeWithText(uiText(R.string.manga_reader_appearance)).assertExists()
                 compose.onNodeWithTag("reader-menu-sheet", useUnmergedTree = true).assertDoesNotExist()
                 capture("04-reader-settings-fullscreen")
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)

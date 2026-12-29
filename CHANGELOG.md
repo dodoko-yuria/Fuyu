@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Render long Webtoon pages and every decoded tile at the full available width using the true image ratio; preserve crop and add pixel-edge checks through 100,000 px pages.
+- Label the reader menu action “Settings” and the full-screen page “Reader appearance” in English and Russian.
+
 ## 0.3.8
 
 - Remove Shikimori tracking and recommendations, private reading and estimated reading time; clear retired tracker credentials.

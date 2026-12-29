@@ -730,7 +730,7 @@ private fun MangaPageView(
         }
     }
     // A conservative placeholder keeps nearby Webtoon pages from stacking at height zero.
-    val frame = if (continuous) Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.035f, 8f) / continuousZoom)
+    val frame = if (continuous) Modifier.fillMaxWidth().aspectRatio(mangaWebtoonFrameRatio(ratio) / continuousZoom)
         else Modifier.fillMaxSize()
     Box(frame.then(if (continuous) Modifier.testTag("webtoon-page-$index") else Modifier)
         .background(Color.Black), contentAlignment = Alignment.Center) {
@@ -757,7 +757,7 @@ private fun MangaPageView(
                     val height = with(density) { maxHeight.toPx() }
                     var zoom by remember(session, index) { mutableFloatStateOf(1f) }
                     var offset by remember(session, index) { mutableStateOf(Offset.Zero) }
-                    val ratioNow = ratio.coerceIn(.035f, 8f)
+                    val ratioNow = mangaWebtoonFrameRatio(ratio)
                     val fitWidth = minOf(width, height * ratioNow)
                     val fitHeight = if (ratioNow > 0) fitWidth / ratioNow else height
                     val baseScale = if (display.fit == ReaderFit.WIDTH && fitWidth > 0f) maxOf(1f, width / fitWidth) else 1f
