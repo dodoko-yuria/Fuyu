@@ -50,23 +50,10 @@ class KotatsuPortTest {
         assertNull(detectReaderMode(0, listOf(300)))
     }
 
-    @Test fun readingPaceExcludesPausesAndBacktracking() {
-        val pace = ReadingPace()
-        pace.resume(0, 0); pace.changed(1, 2_000); pace.changed(2, 5_000)
-        assertNull(pace.remaining(2, 10))
-        pace.pause(); pace.changed(3, 900_000); pace.resume(2, 900_000)
-        pace.changed(3, 904_000)
-        assertEquals(18_000L, pace.remaining(3, 10))
-        pace.changed(1, 910_000)
-        assertEquals(24_000L, pace.remaining(1, 10))
-    }
-
-    @Test fun naturalOrderAndTrackerNumbers() {
+    @Test fun naturalOrder() {
         assertEquals(listOf("1.png", "2.png", "10.png", "100.png"),
             listOf("100.png", "10.png", "2.png", "1.png").sortedWith(::naturalPageOrder))
         assertTrue(naturalPageOrder("9999999999999999999.png", "10000000000000000000.png") < 0)
-        assertEquals(12, trackerChapterNumber(12f))
-        for (value in listOf(0f, -1f, 1.5f, Float.NaN, Float.POSITIVE_INFINITY)) assertNull(trackerChapterNumber(value))
     }
 
     @Test fun chapterSequenceDoesNotMixTranslationsOrBranches() {
@@ -76,5 +63,19 @@ class KotatsuPortTest {
         }
         assertEquals(listOf(0L, 3L), chapterSequence(chapters, chapters.first()).map { it.id })
         assertEquals(chapters[3], chapterNeighbors(chapters, chapters[0]).next)
+    }
+
+    @Test fun readerContentKeepsChapterAndLocalPagePositions() {
+        val source = object : MangaSource { override val name = "fixture" }
+        fun chapter(id: Long) = MangaChapter(id, null, id.toFloat(), 0, "/$id", "main", 0, "translation", source)
+        fun page(id: Long) = org.koitharu.kotatsu.parsers.model.MangaPage(id, "/$id", null, source)
+        val first = chapter(1)
+        val second = chapter(2)
+        val content = MangaReaderContent.create(listOf(
+            ReaderChapterPages(first, listOf(page(11), page(12))),
+            ReaderChapterPages(second, listOf(page(21))),
+        ))
+        assertEquals(listOf(1L, 1L, 2L), content.pages.map { it.chapter.id })
+        assertEquals(listOf(0, 1, 0), content.pages.map { it.chapterIndex })
     }
 }

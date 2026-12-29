@@ -13,7 +13,7 @@ Android manga reader built with Kotlin and Jetpack Compose.
 - Reading history, chapter bookmarks and a local library update feed
 - Edit manga metadata and covers, or copy and move reading progress between sources using chapter matches
 - Offline chapter downloads with a cancellable queue and a download manager
-- Left-to-right, right-to-left, vertical and continuous Webtoon reading
+- Left-to-right, right-to-left, vertical and continuous Webtoon reading across chapter boundaries
 - Zoom, pan, double tap, optional border trimming and chapter navigation
 - Page preloading, bounded disk cache and saved reading positions
 - Backup and restore of library, history, categories, bookmarks, reading positions and text edits

@@ -48,7 +48,7 @@ import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.util.Date
 
-private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, UPDATES, RECOMMENDATIONS, NETWORK, SHIKIMORI, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
+private enum class SettingsPage { HUB, APPEARANCE, LIBRARY, READER, UPDATES, RECOMMENDATIONS, NETWORK, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
 
 @Composable
 internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit) {
@@ -69,7 +69,6 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Compo
         SettingsPage.UPDATES -> UpdateSettingsPage(vm, ::back)
         SettingsPage.RECOMMENDATIONS -> RecommendationSettings(vm, ::back)
         SettingsPage.NETWORK -> SettingsScaffold(uiText(R.string.network_title), ::back) { FuyuNetworkSettings(vm, vm::invalidateDetails) }
-        SettingsPage.SHIKIMORI -> ShikimoriSettings(vm, ::back)
         SettingsPage.DOWNLOADS -> FuyuDownloads(vm, ::back)
         SettingsPage.STORAGE -> SettingsScaffold(uiText(R.string.fuyu_storage), ::back) { StorageSettings(vm) { page = SettingsPage.DELETE_DATA } }
         SettingsPage.DELETE_DATA -> SettingsScaffold(uiText(R.string.port_delete_data), ::back) { DeleteDataSettings(vm) }
@@ -103,7 +102,6 @@ private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> U
             SectionTitle(uiText(R.string.ui_392))
             HubItem(Icons.AutoMirrored.Filled.MenuBook, uiText(R.string.reader_defaults), uiText(R.string.port_reader_hint)) { open(SettingsPage.READER) }
             HubItem(Icons.Default.Update, uiText(R.string.port_updates), uiText(R.string.port_updates_hint)) { open(SettingsPage.UPDATES) }
-            HubItem(Icons.Default.Link, "Shikimori", uiText(R.string.kt_tracker)) { open(SettingsPage.SHIKIMORI) }
             HubItem(Icons.Default.Recommend, uiText(R.string.fuyu_recommendations), uiText(R.string.port_recommend_hint)) { open(SettingsPage.RECOMMENDATIONS) }
             Spacer(Modifier.height(8.dp))
             SectionTitle(uiText(R.string.ui_398))

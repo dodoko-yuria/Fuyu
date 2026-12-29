@@ -44,11 +44,29 @@ internal fun normalizedGenre(s: String) = when (val value = s.trim().lowercase(L
 
 internal class MangaRecommendationPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("fuyu_recommendation_preferences", Context.MODE_PRIVATE)
+    init {
+        runCatching {
+            val key = "settings"
+            val stored = prefs.getString(key, null) ?: return@runCatching
+            val o = JSONObject(stored)
+            val allowed = setOf("AniList", "MangaUpdates")
+            fun values(name: String) = o.optJSONArray(name)?.let { array ->
+                (0 until array.length()).map { array.optString(it) }
+            }.orEmpty()
+            val catalogs = values("catalogs").filter { it in allowed }
+            val hidden = values("hidden").filterNot { it.startsWith("shikimori:", ignoreCase = true) }
+            if (catalogs != values("catalogs") || hidden != values("hidden")) {
+                o.put("catalogs", JSONArray(catalogs))
+                o.put("hidden", JSONArray(hidden))
+                prefs.edit().putString(key, o.toString()).apply()
+            }
+        }
+    }
     private fun load() = runCatching {
         val o = JSONObject(prefs.getString("settings", "{}") ?: "{}")
         fun set(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapTo(hashSetOf()) { a.getString(it) } }.orEmpty()
         RecommendationOptions(o.optBoolean("personal", true), o.optBoolean("library", true), o.optBoolean("read", true),
-            o.optBoolean("adult"), o.optBoolean("share"), set("catalogs").intersect(setOf("AniList", "Shikimori", "MangaUpdates")),
+            o.optBoolean("adult"), o.optBoolean("share"), set("catalogs").intersect(setOf("AniList", "MangaUpdates")),
             set("sources"), set("languages"), set("genres"), set("hidden"))
     }.getOrDefault(RecommendationOptions())
     private val _state = MutableStateFlow(load())
@@ -122,21 +140,6 @@ internal class MangaRecommendations(client: OkHttpClient) {
                 val id = o.optInt("id").takeIf { it > 0 } ?: return@mapNotNull null
                 ExternalManga("anilist:$id", catalog, name, string(o.optJSONObject("coverImage"), "large")?.takeIf { it.startsWith("https://") },
                     strings(o.optJSONArray("genres")).map(::normalizedGenre).toSet())
-            }
-        }
-        "Shikimori" -> {
-            val url = "https://shikimori.one/api/mangas?limit=30&order=popularity" + if (options.adult) "" else "&censored=true"
-            objects(JSONArray(request(get(url)))).mapNotNull { o ->
-                if (o.optString("kind") !in setOf("manga", "manhwa", "manhua", "one_shot", "doujin", "other") ||
-                    !options.adult && (o.optBoolean("is_censored") || o.optString("rating") in setOf("r_plus", "rx"))) return@mapNotNull null
-                val name = string(o, "russian") ?: string(o, "name") ?: return@mapNotNull null
-                val id = o.optInt("id").takeIf { it > 0 } ?: return@mapNotNull null
-                val raw = string(o.optJSONObject("image"), "original")
-                val cover = raw?.let { if (it.startsWith("//")) "https:$it" else if (it.startsWith("/")) "https://shikimori.one$it" else it }
-                    ?.takeIf { it.startsWith("https://") }
-                ExternalManga("shikimori:$id", catalog, name, cover, objects(o.optJSONArray("genres")).mapNotNull {
-                    string(it, "name")?.let(::normalizedGenre)
-                }.toSet())
             }
         }
         "MangaUpdates" -> {

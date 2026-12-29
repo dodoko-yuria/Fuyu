@@ -16,7 +16,7 @@
 | A4 | Диалог настроек источника | Полноэкранный `SettingsScaffold` с доменом, входом и сбросом | `KotatsuPortIntegrationTest`, снимки |
 | A5 | Закрепление и отдельный выбор для поиска | Включённость, миграция старого выбора с подтверждением неоднозначностей | `selectionDomainsAndLegacyMigration` |
 | A6 | Верхняя строка читалки | Номер главы в выбранном переводе, процент, батарея и часы | `continuousZoomAndProgress`, снимки |
-| Меню ⋮ | Меню читалки | Шторка с закладкой, загрузкой, сохранением страницы, режимом и вложенными настройками | `KotatsuPortEvidenceTest` |
+| Меню ⋮ | Меню читалки | Шторка с действиями главы; настройки открываются отдельной полноэкранной страницей | `KotatsuPortEvidenceTest`, `gesturesModesAndContrastScreens` |
 
 ## Функции
 
@@ -33,38 +33,32 @@ GitHub Actions. Проверки внешних сайтов и учётной �
 | 6 | Фильтры каталога | `alternatives/domain/AlternativesSearchOptions.kt` | Расширены поиск по автору и жанрам с учётом возможностей источника | JVM-тесты фильтров, Android UI |
 | 7 | Миграция с сопоставлением | `alternatives/domain/AlternativesUseCase.kt`, `MigrateUseCase.kt` | Поиск альтернатив среди включённых источников и переход к подтверждаемой миграции | JVM-тесты миграции, Android UI |
 | 8 | Алфавитный список | `sourcescore/domain/SourceRanker.kt`, `ProbeFailureFilter.kt` | Добровольная локальная сортировка, нейтральная оценка без истории | `mirrorFailuresAndHealth` |
-| 11 | Непрерывная лента | `reader/ui/config/ReaderSettings.kt` | Интервал для страниц, Webtoon по умолчанию без зазора | Android UI, снимки |
+| 11 | Непрерывная лента | `reader/domain/ChaptersLoader.kt`, `reader/ui/ReaderViewModel.kt`, `reader/ui/pager/webtoon/WebtoonReaderFragment.kt` | Лента Fuyu подгружает соседние главы и сохраняет текущую позицию/прогресс главы без пересоздания сеанса | `readerContentKeepsChapterAndLocalPagePositions`, `gesturesModesAndContrastScreens` |
 | 12 | Щипок и вписывание | `reader/ui/config/ReaderSettings.kt` | Начальное вписывание, предел масштаба, общий масштаб Webtoon | `continuousZoomAndProgress`, видео |
 | 13 | Ручной режим чтения | `reader/domain/DetectReaderModeUseCase.kt` | Автовыбор при открытии с ограничением времени, приоритет настройки тайтла | `continuousZoomAndProgress` |
 | 14 | Файловый кэш страниц | `reader/ui/PageSaveHelper.kt` | Сохранение исходного файла в галерею через Android API | Android UI, внешняя галерея требует ручной проверки |
-| 15 | Статистика чтения | `reader/ui/ReadingPaceTracker.kt`, `reader/domain/pace/PaceEstimator.kt` | Оценка по нескольким переходам, пауза при фоне и открытом меню | `readingPaceExcludesPausesAndBacktracking` |
-| 16 | История и позиции | Отдельный прямой аналог в проверенных файлах не найден | Новая изоляция приватного сеанса от прогресса, статистики и трекера | `privateReadingAndBackupRestore` |
+| 15 | Оценка оставшегося времени | `reader/ui/ReadingPaceTracker.kt`, `reader/domain/pace/PaceEstimator.kt` | Удалена по ТЗ. Учёт времени чтения для локальной статистики сохранён | Поиск удалённых UI/модели; `readingProgressAndBackupRestore` |
+| 16 | История и позиции | Отдельный прямой аналог в проверенных файлах не найден | Инкогнито удалено по ТЗ; обычное чтение продолжает сохранять локальные позиции, историю, статистику и статус глав | `readingProgressAndBackupRestore` |
 | 18 | Настройка зон и кнопок громкости | `reader/data/TapGridSettings.kt`, `reader/ui/tapgrid/TapAction.kt` | Дополнительные действия перехода по главам в существующей сетке | `ReaderBehaviorTest`, `ReaderPerformanceUiTest` |
 | 19 | Фоновые проверки обновлений и очередь | `download/ui/worker/DownloadWorker.kt`, `DownloadTask.kt` | Автозагрузка только новых глав с ограничениями сети, источников, категорий и места | Android UI; реальная фоновая сеть требует отдельной проверки |
-| 20 | Локальные тайтлы отсутствовали | `local/data/input/LocalMangaParser.kt`, `core/image/CbzFetcher.kt` | Импорт ZIP/CBZ через SAF с лимитами и естественной сортировкой | `localArchivesDownloadsAndOfflineDisabledSource`, `naturalOrderAndTrackerNumbers` |
+| 20 | Локальные тайтлы отсутствовали | `local/data/input/LocalMangaParser.kt`, `core/image/CbzFetcher.kt` | Импорт ZIP/CBZ через SAF с лимитами и естественной сортировкой | `localArchivesDownloadsAndOfflineDisabledSource`, `naturalOrder` |
 | 21 | Папки загрузок | `local/data/output/LocalMangaZipOutput.kt`, `DownloadIntegrity.kt` | Новый формат CBZ для новых загрузок с проверкой архива | `localArchivesDownloadsAndOfflineDisabledSource` |
 | 22 | Папки и внешнее хранилище | `local/data/output/LocalMangaDirOutput.kt`, `LocalStorageManager.kt` | Упорядоченные имена и расширения, совместимость со старым индексом, перенос через staging | `localArchivesDownloadsAndOfflineDisabledSource`, Android UI |
-| 23 | Ручной экспорт и импорт | `backups/ui/periodical/PeriodicalBackupService.kt`, `PeriodicalBackupSettingsViewModel.kt` | Периодическое резервирование в выбранную папку, проверка и ротация только собственных копий | `privateReadingAndBackupRestore` проверяет формат и восстановление; SAF и JobScheduler требуют проверки на устройстве |
-| 27 | Рекомендации без личного трекера | `scrobbling/shikimori/domain/ShikimoriScrobbler.kt`, `data/ShikimoriRepository.kt` | Добровольная привязка, статус, очередь прогресса и отзыв; собственный публичный OAuth-клиент PKCE | `naturalOrderAndTrackerNumbers`; живой вход требует регистрации Fuyu и тестового аккаунта |
-
-Для №27 зарегистрируйте публичное приложение Fuyu в Shikimori с адресом
-`fuyu://shikimori/oauth` и правом `user_rates`, затем введите его Client ID
-в настройках Fuyu. Секреты чужих приложений не используются. Возможность
-регистрации и принятие этого URI сервером необходимо подтвердить при живом входе.
+| 23 | Ручной экспорт и импорт | `backups/ui/periodical/PeriodicalBackupService.kt`, `PeriodicalBackupSettingsViewModel.kt` | Периодическое резервирование в выбранную папку, проверка и ротация только собственных копий | `readingProgressAndBackupRestore` проверяет формат и восстановление; SAF и JobScheduler требуют проверки на устройстве |
+| 27 | Внешние каталоги рекомендаций | `MangaRecommendations.kt` | Каталог Shikimori удалён по ТЗ; AniList и MangaUpdates остаются отдельными явными источниками | Настройки рекомендаций и список доступных каталогов |
 
 №9, 10, 17, 24–26, 28–33 не входят в перенос. Комментарии, общие рейтинги и
 передача оценки источников сообществу отсутствуют.
 
 ## Проверка и ограничения
 
-Команда локальных проверок — `./gradlew :app:testDebugUnitTest :app:assembleDebugAndroidTest`.
-Ветка `android-ui/full-ui-*` запускает существующий Android UI workflow с
-KVM, API 36 и x86_64. Скрипт `tools/kotatsu_ui_check.sh` сохраняет снимки
+Сборка и тесты запускаются только в GitHub Actions. Workflow Android UI с
+KVM, API 36 и x86_64 запускает `tools/kotatsu_ui_check.sh`, сохраняет снимки
 светлой и AMOLED-тем, лаунчера и запись щипка. Видео собирается из снимков
 экрана с временными метками во время реальных жестов. Это сохраняет изображение
 при сбоях захвата графического слоя эмулятором. Результаты JVM и Android
 публикуются в артефакте `android-ui-evidence`. Системные лаунчеры,
-доступность сайтов, поведение SAF на физических устройствах и OAuth требуют
+доступность сайтов и поведение SAF на физических устройствах требуют
 отдельной проверки. Локальные архивы копируются в хранилище приложения,
 удаление карточки не удаляет исходный файл пользователя.
 

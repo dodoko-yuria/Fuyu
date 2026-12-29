@@ -46,6 +46,7 @@ class KotatsuPortEvidenceTest {
     private val context get() = instrumentation.targetContext
     private val variant get() = InstrumentationRegistry.getArguments().getString("portVariant") ?: "ru-light"
     private var route by mutableStateOf("sources")
+    private var readerSettings by mutableStateOf(false)
     private var frameIndex = 0
     private val frameDir get() = File(context.getExternalFilesDir(null), "kotatsu-evidence/$variant/zoom-frames")
 
@@ -171,7 +172,10 @@ class KotatsuPortEvidenceTest {
                             if (route == "sources") {
                                 FuyuSources(vm, { content -> content() }, {})
                             } else if (state.session != null) {
-                                MangaReaderScreen(state, vm, { vm.back() }, {})
+                                Box(Modifier.fillMaxSize()) {
+                                    MangaReaderScreen(state, vm, { vm.back() }, {}, readerSettings) { readerSettings = true }
+                                    if (readerSettings) MangaReaderSettingsScreen(state, vm) { readerSettings = false }
+                                }
                             }
                         }
                     }
@@ -196,7 +200,30 @@ class KotatsuPortEvidenceTest {
                 compose.waitUntil(15_000) { vm.state.value.session != null }
                 compose.onNodeWithContentDescription(uiText(R.string.manga_reader_settings)).performClick()
                 capture("04-reader-menu")
+                compose.onNodeWithText(uiText(R.string.manga_reader_settings)).performClick()
+                compose.waitUntil(15_000) {
+                    compose.onNodeWithText(uiText(R.string.kt_page_gap), substring = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText(uiText(R.string.kt_page_gap), substring = true).assertExists()
+                compose.onNodeWithTag("reader-menu-sheet", useUnmergedTree = true).assertDoesNotExist()
+                capture("04-reader-settings-fullscreen")
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                compose.waitUntil(15_000) { !readerSettings }
+                val bounds = compose.activity.window.decorView
+                val width = bounds.width.toFloat(); val height = bounds.height.toFloat()
+                tap(width * .5f, height * .48f)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithContentDescription(uiText(R.string.reading_stats_chapters_list))
+                        .fetchSemanticsNodes().isEmpty()
+                }
+                tap(width * .5f, height * .48f)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithContentDescription(uiText(R.string.reading_stats_chapters_list))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
                 // The modal sheet has its own window and back dispatcher.
+                compose.onNodeWithContentDescription(uiText(R.string.manga_reader_settings)).performClick()
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 compose.waitUntil(15_000) {
                     compose.onAllNodesWithTag("reader-menu-sheet", useUnmergedTree = true)
@@ -206,8 +233,6 @@ class KotatsuPortEvidenceTest {
                 compose.waitUntil(15_000) {
                     runCatching { first.fetchSemanticsNode().size.height > 100 }.getOrDefault(false)
                 }
-                val bounds = compose.activity.window.decorView
-                val width = bounds.width.toFloat(); val height = bounds.height.toFloat()
                 tap(width * .5f, height * .48f)
                 compose.waitForIdle()
                 capture("05-reader-info")

@@ -7,16 +7,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.SaveAlt
@@ -24,7 +16,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.ViewStream
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.NavigateNext
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,8 +23,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import kotlinx.coroutines.launch
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Slider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.gestures.scrollBy
@@ -44,7 +33,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import dev.fuyu.app.MainActivity
-import dev.fuyu.app.ui.ReaderOptionsSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,14 +52,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -96,7 +81,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -121,13 +105,16 @@ internal fun MangaReaderScreen(
     vm: MangaViewModel,
     onBack: () -> Unit,
     onOpenWeb: (String) -> Unit,
+    readerSettingsOpen: Boolean,
+    onReaderSettings: () -> Unit,
 ) {
     val session = state.session ?: return
+    val activeChapter = state.chapter ?: session.chapter
+    val chapterPageCount = session.chapterPageCount(activeChapter.id).coerceAtLeast(1)
     val sheetContainer = if (MaterialTheme.colorScheme.background == Color.Black) Color.Black
         else androidx.compose.material3.BottomSheetDefaults.ContainerColor
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(session, lifecycle, state.incognito) {
-        if (state.incognito) return@LaunchedEffect
+    LaunchedEffect(session, lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             var last = android.os.SystemClock.elapsedRealtime()
             fun flush() {
@@ -149,24 +136,7 @@ internal fun MangaReaderScreen(
     var drag by remember(session) { mutableStateOf<Float?>(null) }
     var autoScroll by remember(session) { mutableStateOf(false) }
     var webProgress by remember(session) { mutableStateOf<Float?>(null) }
-    val pace = remember(session) { ReadingPace() }
-    var remaining by remember(session) { mutableStateOf<Long?>(null) }
-    val currentPage by rememberUpdatedState(state.pageIndex)
-    LaunchedEffect(session, lifecycle, sheet) {
-        if (sheet.isNotEmpty()) { pace.pause(); return@LaunchedEffect }
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            pace.resume(currentPage, android.os.SystemClock.elapsedRealtime())
-            try {
-                snapshotFlow { currentPage }.distinctUntilChanged().collect { index ->
-                    pace.changed(index, android.os.SystemClock.elapsedRealtime())
-                    remaining = pace.remaining(index, session.pages.size)
-                }
-            } finally { pace.pause() }
-        }
-    }
-    BackHandler(enabled = sheet in setOf("options", "seek", "color", "modes")) {
-        sheet = if (sheet == "color") "options" else "settings"
-    }
+    BackHandler(enabled = sheet == "seek") { sheet = "settings" }
     val prefs by vm.readerPreferences.collectAsStateWithLifecycle()
     val preloadPrompt by vm.preloadPrompt.collectAsStateWithLifecycle()
     if (preloadPrompt) androidx.compose.material3.AlertDialog(
@@ -179,11 +149,12 @@ internal fun MangaReaderScreen(
             androidx.compose.material3.Text(uiText(R.string.action_cancel)) } },
     )
     fun seekPage(index: Int) {
-        if (index in session.pages.indices) seek = ReaderSeek(index, (seek?.revision ?: 0) + 1)
+        if (index in 0 until session.pageCount) seek = ReaderSeek(index, (seek?.revision ?: 0) + 1)
     }
     fun move(delta: Int) {
         val index = state.pageIndex + delta
-        if (index in session.pages.indices) seekPage(index)
+        if (index in 0 until session.chapterPageCount(activeChapter.id))
+            session.pageIndex(activeChapter.id, index)?.let(::seekPage)
         else vm.adjacentChapter(delta)?.let(vm::openChapter)
     }
     fun tap(x: Float, y: Float) {
@@ -205,18 +176,18 @@ internal fun MangaReaderScreen(
         }
     }
     val currentMove by rememberUpdatedState<(Int) -> Unit> { move(it) }
-    val currentVolume by rememberUpdatedState(prefs.volume)
+    val currentVolume by rememberUpdatedState(prefs.volume && sheet.isEmpty() && !preloadPrompt && !readerSettingsOpen)
     val overrides by vm.overrides.collectAsStateWithLifecycle()
     val displayTitle = overrides[mangaKey(session.manga.source.name, session.manga.id)]?.title ?: session.manga.title
     val marks by vm.bookmarks.collectAsStateWithLifecycle()
-    val bookmarked = marks.any { it.entry.source == session.manga.source.name && it.entry.id == session.manga.id && it.chapterId == session.chapter.id }
+    val bookmarked = marks.any { it.entry.source == session.manga.source.name && it.entry.id == session.manga.id && it.chapterId == activeChapter.id }
     val context = androidx.compose.ui.platform.LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var saving by remember(session) { mutableStateOf(false) }
     fun savePage() {
         if (saving) return
-        val index = state.pageIndex
+        val index = session.pageIndex(activeChapter.id, state.pageIndex) ?: return
         scope.launch {
             saving = true
             try {
@@ -239,7 +210,7 @@ internal fun MangaReaderScreen(
     }
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
-    val chapterKey = mangaKey(session.manga.source.name, session.manga.id, session.chapter.id)
+    val chapterKey = mangaKey(session.manga.source.name, session.manga.id, activeChapter.id)
     val downloaded = downloads.any { it.key == chapterKey }
     val downloading = tasks.containsKey(chapterKey)
     val activity = remember(context) {
@@ -324,20 +295,46 @@ internal fun MangaReaderScreen(
     LaunchedEffect(autoScroll, session, state.mode, state.pageIndex, prefs.autoSpeed) {
         if (autoScroll && state.mode != MangaReaderMode.WEBTOON) {
             kotlinx.coroutines.delay((360_000f / prefs.autoSpeed).toLong())
-            if (state.pageIndex < session.pages.lastIndex) seekPage(state.pageIndex + 1) else autoScroll = false
+            if (state.pageIndex < chapterPageCount - 1) move(1) else autoScroll = false
         }
     }
     val chapterList = state.manga?.chapters.orEmpty()
-    val neighbors = remember(chapterList, session.chapter) { chapterNeighbors(chapterList, session.chapter) }
+    val neighbors = remember(chapterList, activeChapter) { chapterNeighbors(chapterList, activeChapter) }
     DisposableEffect(session) { onDispose { session.setVisible(emptyList()) } }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color.Black)) {
         key(session.chapter.id, state.mode) {
-            val initial = remember { state.pageIndex.coerceIn(session.pages.indices) }
+            val initial = state.pageIndex.coerceIn(0, chapterPageCount - 1)
             if (state.mode == MangaReaderMode.WEBTOON) {
-                WebtoonReader(session, initial, state.crop, state.display, vm::selectPage, vm::completeChapter, ::tap, onOpenWeb, seek,
-                    autoScroll, prefs.autoSpeed, { autoScroll = false }, { webProgress = it })
+                WebtoonReader(
+                    session = session,
+                    initialChapterId = activeChapter.id,
+                    initial = initial,
+                    crop = state.crop,
+                    display = state.display,
+                    onPage = vm::selectPage,
+                    onComplete = { id -> vm.completeChapter(id) },
+                    onTap = ::tap,
+                    onOpenWeb = onOpenWeb,
+                    seek = seek,
+                    autoScroll = autoScroll,
+                    speed = prefs.autoSpeed,
+                    onStop = { autoScroll = false },
+                    onProgress = { webProgress = it },
+                    onNeedAdjacent = { index, direction -> vm.preloadWebtoonNeighbor(session, index, direction) },
+                )
             } else {
-                PagedReader(session, initial, state.mode, state.crop, state.display, vm::selectPage, ::tap, onOpenWeb, seek)
+                PagedReader(
+                    session = session,
+                    chapterId = activeChapter.id,
+                    initial = initial,
+                    mode = state.mode,
+                    crop = state.crop,
+                    display = state.display,
+                    onPage = vm::selectPage,
+                    onTap = ::tap,
+                    onOpenWeb = onOpenWeb,
+                    seek = seek,
+                )
             }
         }
         if (controls) {
@@ -346,7 +343,7 @@ internal fun MangaReaderScreen(
                     title = {
                         Column {
                             Text(displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(chapterLabel(session.chapter), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(chapterLabel(activeChapter), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.manga_back)) } },
@@ -371,21 +368,24 @@ internal fun MangaReaderScreen(
                 previousEnabled = previous != null, nextEnabled = next != null,
                 chaptersEnabled = session.manga.chapters.orEmpty().isNotEmpty(),
                 siteEnabled = session.manga.publicUrl.startsWith("https://") || session.manga.publicUrl.startsWith("http://"),
-                page = drag ?: state.pageIndex.toFloat(), lastPage = session.pages.lastIndex,
+                page = drag ?: state.pageIndex.toFloat(), lastPage = chapterPageCount - 1,
                 onPrevious = { previous?.let(vm::openChapter) }, onNext = { next?.let(vm::openChapter) },
                 onChapters = { sheet = "chapters" }, onSite = { onOpenWeb(session.manga.publicUrl) },
                 onPageChange = { drag = it },
                 onPageChangeFinished = {
-                    drag?.let { seek = ReaderSeek(it.toInt().coerceIn(session.pages.indices), (seek?.revision ?: 0) + 1) }
+                    drag?.let { target ->
+                        session.pageIndex(activeChapter.id, target.toInt().coerceIn(0, chapterPageCount - 1))
+                            ?.let { seek = ReaderSeek(it, (seek?.revision ?: 0) + 1) }
+                    }
                     drag = null
                 },
             )
             }
         }
         if (!controls) {
-            val sequence = chapterSequence(chapterList, session.chapter)
-            val progress = readerProgress(sequence.indexOfFirst { it.id == session.chapter.id }, sequence.size,
-                state.pageIndex, session.pages.size)
+            val sequence = chapterSequence(chapterList, activeChapter)
+            val progress = readerProgress(sequence.indexOfFirst { it.id == activeChapter.id }, sequence.size,
+                state.pageIndex, chapterPageCount)
             val chapter = progress.first
             val percent = if (state.mode == MangaReaderMode.WEBTOON && webProgress != null)
                 (webProgress!! * 100).toInt().coerceIn(0, 100) else progress.second
@@ -395,8 +395,8 @@ internal fun MangaReaderScreen(
         }
     }
     if (sheet == "chapters") {
-        val chapters = remember(chapterList, session.chapter) { chapterSequence(chapterList, session.chapter).asReversed() }
-        val current = remember(chapters, session.chapter) { chapters.indexOfFirst { it.id == session.chapter.id } }
+        val chapters = remember(chapterList, activeChapter) { chapterSequence(chapterList, activeChapter).asReversed() }
+        val current = remember(chapters, activeChapter) { chapters.indexOfFirst { it.id == activeChapter.id } }
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { sheet = "" },
             containerColor = sheetContainer,
@@ -425,11 +425,7 @@ internal fun MangaReaderScreen(
         }
     } else if (sheet.isNotEmpty()) {
         androidx.compose.material3.ModalBottomSheet(
-            onDismissRequest = { sheet = when (sheet) {
-                "color" -> "options"
-                "options", "seek", "modes" -> "settings"
-                else -> ""
-            } },
+            onDismissRequest = { sheet = if (sheet == "seek") "settings" else "" },
             sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = sheetContainer,
             dragHandle = { ReaderSheetHandle() },
@@ -444,76 +440,33 @@ internal fun MangaReaderScreen(
                     "settings" -> {
                         ReaderMenuRow(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                             uiText(if (bookmarked) R.string.kt_remove_bookmark else R.string.kt_add_bookmark)) {
-                            vm.toggleBookmark(session.manga, session.chapter); sheet = ""
+                            vm.toggleBookmark(session.manga, activeChapter); sheet = ""
                         }
                         ReaderMenuRow(Icons.Default.Download, uiText(when {
                             downloaded -> R.string.kt_downloaded
                             downloading -> R.string.kt_downloading
                             else -> R.string.kt_download_chapter
-                        }), !downloaded && !downloading) { vm.downloadChapters(session.manga, listOf(session.chapter)); sheet = "" }
+                        }), !downloaded && !downloading) { vm.downloadChapters(session.manga, listOf(activeChapter)); sheet = "" }
                         ReaderMenuRow(Icons.Default.SaveAlt, uiText(R.string.kt_save_page), !saving) { requestSave(); sheet = "" }
-                        Text(uiText(R.string.fuyu_reader_mode), Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
-                            style = MaterialTheme.typography.titleSmall)
-                        ReaderModeSelector(state.mode) { vm.setMode(it); sheet = "" }
                         ReaderMenuRow(Icons.Default.Timer, uiText(R.string.reader_auto_scroll)) { autoScroll = !autoScroll; sheet = "" }
                         ReaderMenuRow(Icons.Default.NavigateNext, uiText(R.string.kt_go_page)) { sheet = "seek" }
-                        ReaderMenuRow(Icons.Default.Settings, uiText(R.string.manga_reader_settings)) { sheet = "options" }
-                        if (state.incognito) Text(uiText(R.string.kt_incognito_active), Modifier.padding(16.dp),
-                            color = MaterialTheme.colorScheme.primary)
-                        remaining?.takeIf { it > 0 }?.let {
-                            Text(uiText(R.string.kt_time_remaining, ((it + 59_999) / 60_000).toInt()),
-                                Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                        ReaderMenuRow(Icons.Default.Settings, uiText(R.string.manga_reader_settings)) {
+                            sheet = ""
+                            onReaderSettings()
                         }
                     }
                     "seek" -> {
                         ReaderMenuRow(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.kt_go_page)) { sheet = "settings" }
                         var target by remember(session) { mutableFloatStateOf(state.pageIndex.toFloat()) }
-                        Text(uiText(R.string.manga_page_count, target.toInt() + 1, session.pages.size), Modifier.padding(16.dp))
-                        Slider(target, { target = it }, valueRange = 0f..session.pages.lastIndex.coerceAtLeast(1).toFloat(),
+                        Text(uiText(R.string.manga_page_count, target.toInt() + 1, chapterPageCount), Modifier.padding(16.dp))
+                        Slider(target, { target = it }, valueRange = 0f..(chapterPageCount - 1).coerceAtLeast(1).toFloat(),
                             modifier = Modifier.padding(horizontal = 16.dp))
-                        TextButton(onClick = { seekPage(target.toInt().coerceIn(session.pages.indices)); sheet = "" },
+                        TextButton(onClick = {
+                            session.pageIndex(activeChapter.id, target.toInt().coerceIn(0, chapterPageCount - 1))
+                                ?.let(::seekPage)
+                            sheet = ""
+                        },
                             modifier = Modifier.padding(16.dp)) { Text(uiText(R.string.action_apply)) }
-                    }
-                    "color" -> {
-                        ReaderMenuRow(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.kt_color)) { sheet = "options" }
-                        ReaderSlider(R.string.kt_image_brightness, state.display.brightness, -1f..1f) {
-                            vm.setReaderDisplay(state.display.copy(brightness = it))
-                        }
-                        ReaderSlider(R.string.kt_contrast, state.display.contrast, .5f..2f) {
-                            vm.setReaderDisplay(state.display.copy(contrast = it))
-                        }
-                        ReaderSlider(R.string.kt_saturation, state.display.saturation, 0f..2f) {
-                            vm.setReaderDisplay(state.display.copy(saturation = it))
-                        }
-                        TextButton(onClick = { vm.setReaderDisplay(state.display.copy(brightness = 0f, contrast = 1f, saturation = 1f)) },
-                            modifier = Modifier.padding(16.dp)) { Text(uiText(R.string.settings_reset)) }
-                    }
-                    "options" -> {
-                        ReaderMenuRow(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.manga_reader_settings)) { sheet = "settings" }
-                        Text(uiText(R.string.fuyu_reader_mode), Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
-                        ReaderModeSelector(state.mode) { vm.setMode(it) }
-                        TextButton(onClick = { vm.setReaderAutoMode(); sheet = "" }, modifier = Modifier.padding(horizontal = 16.dp)) {
-                            Text(uiText(R.string.kt_auto_mode))
-                        }
-                        dev.fuyu.app.ui.settings.SettingsRadioRow(uiText(R.string.kt_fit), state.display.fit == ReaderFit.FIT) {
-                            vm.setReaderDisplay(state.display.copy(fit = ReaderFit.FIT))
-                        }
-                        dev.fuyu.app.ui.settings.SettingsRadioRow(uiText(R.string.kt_fit_width), state.display.fit == ReaderFit.WIDTH) {
-                            vm.setReaderDisplay(state.display.copy(fit = ReaderFit.WIDTH))
-                        }
-                        ReaderSlider(R.string.kt_page_gap, state.display.gap.toFloat(), 0f..48f) {
-                            vm.setReaderDisplay(state.display.copy(gap = it.roundToInt()))
-                        }
-                        ReaderSlider(R.string.kt_max_zoom, state.display.maxZoom, 1f..6f) {
-                            vm.setReaderDisplay(state.display.copy(maxZoom = it))
-                        }
-                        ReaderMenuRow(Icons.Default.Palette, uiText(R.string.kt_color)) { sheet = "color" }
-                        ReaderMenuRow(Icons.Default.Crop, uiText(R.string.manga_trim)) { vm.toggleCrop() }
-                        ReaderSlider(R.string.reader_auto_speed, prefs.autoSpeed, 10f..300f) {
-                            vm.setReaderPreferences(prefs.copy(autoSpeed = it))
-                        }
-                        ReaderOptionsSection(vm)
-                        ReaderMenuRow(Icons.Default.RestartAlt, uiText(R.string.settings_reset)) { vm.resetTitleReader(); sheet = "" }
                     }
                 }
             }
@@ -522,7 +475,7 @@ internal fun MangaReaderScreen(
 }
 
 @Composable
-private fun ReaderModeSelector(mode: MangaReaderMode, onSelect: (MangaReaderMode) -> Unit) {
+internal fun ReaderModeSelector(mode: MangaReaderMode, onSelect: (MangaReaderMode) -> Unit) {
     val icons = listOf(Icons.Default.MenuBook, Icons.Default.SwapHoriz, Icons.Default.ViewStream, Icons.Default.ViewStream)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         MangaReaderMode.entries.forEachIndexed { index, item ->
@@ -543,7 +496,7 @@ private fun ReaderModeSelector(mode: MangaReaderMode, onSelect: (MangaReaderMode
 }
 
 @Composable
-private fun ReaderSlider(label: Int, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
+internal fun ReaderSlider(label: Int, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
     Text(uiText(label) + " · " + if (range.endInclusive > 10) value.roundToInt().toString() else "%.1f".format(java.util.Locale.ROOT, value),
         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
     Slider(value.coerceIn(range), change, valueRange = range, modifier = Modifier.padding(horizontal = 16.dp))
@@ -583,6 +536,7 @@ private fun ReaderMenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector,
 @Composable
 private fun PagedReader(
     session: MangaReaderSession,
+    chapterId: Long,
     initial: Int,
     mode: MangaReaderMode,
     crop: Boolean,
@@ -592,44 +546,85 @@ private fun PagedReader(
     onOpenWeb: (String) -> Unit,
     seek: ReaderSeek?,
 ) {
-    val pager = rememberPagerState(initialPage = initial, pageCount = { session.pages.size })
-    LaunchedEffect(seek) { seek?.let { pager.scrollToPage(it.index) } }
+    val pageCount = session.chapterPageCount(chapterId).coerceAtLeast(1)
+    val pager = rememberPagerState(initialPage = initial.coerceIn(0, pageCount - 1), pageCount = { pageCount })
+    LaunchedEffect(seek, pageCount) {
+        seek?.index?.let(session::pageAt)?.takeIf { it.chapter.id == chapterId }
+            ?.let { pager.scrollToPage(it.chapterIndex) }
+    }
     LaunchedEffect(session, pager) {
         snapshotFlow { pager.currentPage }.distinctUntilChanged().collect { index ->
-            session.setVisible(listOf(index))
+            session.pageIndex(chapterId, index)?.let { session.setVisible(listOf(it)) }
         }
     }
     LaunchedEffect(session, pager) {
-        snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { index -> onPage(index) }
+        snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { index ->
+            session.pageIndex(chapterId, index)?.let(onPage)
+        }
     }
-    LaunchedEffect(session, pager.currentPage) { session.preload(pager.currentPage) }
+    LaunchedEffect(session, pager.currentPage) {
+        session.pageIndex(chapterId, pager.currentPage)?.let { session.preload(it) }
+    }
     if (mode == MangaReaderMode.VERTICAL) {
-        VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = display.gap.dp, key = { it }) { index ->
-            MangaPageView(session, index, crop, display, continuous = false, onTap, onOpenWeb)
+        VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = display.gap.dp, key = { index ->
+            session.pageIndex(chapterId, index)?.let(session::pageKey) ?: "$chapterId:$index"
+        }) { index ->
+            val globalIndex = session.pageIndex(chapterId, index)
+            if (globalIndex != null) {
+                MangaPageView(session, globalIndex, crop, display, continuous = false, onTap, onOpenWeb)
+            }
         }
     } else {
         HorizontalPager(state = pager, reverseLayout = mode == MangaReaderMode.RTL, pageSpacing = display.gap.dp,
-            modifier = Modifier.fillMaxSize(), key = { it }) { index ->
-            MangaPageView(session, index, crop, display, continuous = false, onTap, onOpenWeb)
+            modifier = Modifier.fillMaxSize(), key = { index ->
+                session.pageIndex(chapterId, index)?.let(session::pageKey) ?: "$chapterId:$index"
+            }) { index ->
+            val globalIndex = session.pageIndex(chapterId, index)
+            if (globalIndex != null) {
+                MangaPageView(session, globalIndex, crop, display, continuous = false, onTap, onOpenWeb)
+            }
         }
     }
 }
 
 @Composable
 private fun WebtoonReader(
-    session: MangaReaderSession, initial: Int, crop: Boolean, display: ReaderDisplay,
-    onPage: (Int) -> Unit, onComplete: () -> Unit, onTap: (Float, Float) -> Unit,
-    onOpenWeb: (String) -> Unit, seek: ReaderSeek?, autoScroll: Boolean, speed: Float, onStop: () -> Unit,
+    session: MangaReaderSession,
+    initialChapterId: Long,
+    initial: Int,
+    crop: Boolean,
+    display: ReaderDisplay,
+    onPage: (Int) -> Unit,
+    onComplete: (Long) -> Unit,
+    onTap: (Float, Float) -> Unit,
+    onOpenWeb: (String) -> Unit,
+    seek: ReaderSeek?,
+    autoScroll: Boolean,
+    speed: Float,
+    onStop: () -> Unit,
     onProgress: (Float) -> Unit,
+    onNeedAdjacent: (Int, Int) -> Unit,
 ) {
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = initial)
+    val content by session.content.collectAsStateWithLifecycle()
+    val pageCount = content.pages.size
+    val initialIndex = session.pageIndex(initialChapterId, initial) ?: initial.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     var zoom by remember(session) { mutableFloatStateOf(1f) }
     var left by remember(session) { mutableFloatStateOf(0f) }
-    LaunchedEffect(seek) { seek?.let { list.scrollToItem(it.index) } }
-    LaunchedEffect(session, list) {
+    LaunchedEffect(seek, pageCount) {
+        seek?.index?.takeIf { it in 0 until pageCount }?.let { list.scrollToItem(it) }
+    }
+    LaunchedEffect(session, list, pageCount) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.index } }.distinctUntilChanged().collect { indices ->
             session.setVisible(indices)
-            if (indices.lastOrNull() == session.pages.lastIndex) onComplete()
+            indices.mapNotNull(session::pageAt)
+                .distinctBy { it.chapter.id }
+                .filter { it.chapterIndex == session.chapterPageCount(it.chapter.id) - 1 }
+                .forEach { onComplete(it.chapter.id) }
+            val first = indices.firstOrNull()
+            val last = indices.lastOrNull()
+            if (first != null && first <= 1) onNeedAdjacent(first, -1)
+            if (last != null && last >= pageCount - 3) onNeedAdjacent(last, 1)
         }
     }
     LaunchedEffect(session, list) {
@@ -637,13 +632,15 @@ private fun WebtoonReader(
     }
     LaunchedEffect(session, list) {
         snapshotFlow {
-            val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex }
+            val index = list.firstVisibleItemIndex
+            val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
             val fraction = if (item != null && item.size > 0) (-item.offset.toFloat() / item.size).coerceIn(0f, 1f) else 0f
-            if (!list.canScrollForward && list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == session.pages.lastIndex)
-                1f else ((list.firstVisibleItemIndex + fraction) / session.pages.size).coerceIn(0f, 1f)
+            val page = session.pageAt(index) ?: return@snapshotFlow 0f
+            val count = session.chapterPageCount(page.chapter.id).coerceAtLeast(1)
+            ((page.chapterIndex + fraction) / count).coerceIn(0f, 1f)
         }.distinctUntilChanged().collect(onProgress)
     }
-    LaunchedEffect(session, list.firstVisibleItemIndex) { session.preload(list.firstVisibleItemIndex) }
+    LaunchedEffect(session, list.firstVisibleItemIndex, pageCount) { session.preload(list.firstVisibleItemIndex) }
     LaunchedEffect(autoScroll, session, speed) {
         if (autoScroll) {
             var previous = withFrameNanos { it }
@@ -651,7 +648,12 @@ private fun WebtoonReader(
                 val now = withFrameNanos { it }
                 val delta = ((now - previous) / 1_000_000_000f).coerceIn(0f, .1f) * speed
                 previous = now
-                if (list.scrollBy(delta) == 0f && !list.canScrollForward) { onStop(); break }
+                if (list.scrollBy(delta) == 0f && !list.canScrollForward) {
+                    val oldCount = session.pageCount
+                    onNeedAdjacent((oldCount - 1).coerceAtLeast(0), 1)
+                    kotlinx.coroutines.delay(750)
+                    if (session.pageCount == oldCount) { onStop(); break }
+                }
             }
         }
     }
@@ -688,7 +690,7 @@ private fun WebtoonReader(
         )
         Box(gesture) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(display.gap.dp)) {
-                items(session.pages.size, key = { it }) { index ->
+                items(pageCount, key = { index -> session.pageKey(index) ?: "webtoon:$index" }) { index ->
                     MangaPageView(session, index, crop, display, continuous = true, onTap, onOpenWeb,
                         continuousZoom = zoom, continuousLeft = left)
                 }
@@ -710,6 +712,7 @@ private fun MangaPageView(
     continuousZoom: Float = 1f,
     continuousLeft: Float = 0f,
 ) {
+    val pageNumber = (session.pageAt(index)?.chapterIndex ?: index) + 1
     var cached by remember(session, index) { mutableStateOf<CachedMangaPage?>(null) }
     var error by remember(session, index) { mutableStateOf<Throwable?>(null) }
     var attempt by remember(session, index) { mutableIntStateOf(0) }
@@ -781,12 +784,12 @@ private fun MangaPageView(
                         translationX = offset.x; translationY = offset.y
                     }
                     if (useTiles) {
-                        MangaTiledImage(page, continuous, crop, imageModifier, uiText(R.string.manga_page_number, index + 1),
+                        MangaTiledImage(page, continuous, crop, imageModifier, uiText(R.string.manga_page_number, pageNumber),
                             onRatio = { ratio = it }, onFailure = { useTiles = false }, colorFilter = filter)
                     } else {
                         AsyncImage(
                             model = request,
-                            contentDescription = uiText(R.string.manga_page_number, index + 1),
+                            contentDescription = uiText(R.string.manga_page_number, pageNumber),
                             contentScale = ContentScale.Fit, colorFilter = filter,
                             onSuccess = { success ->
                                 if (continuous && crop) {

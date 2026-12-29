@@ -75,6 +75,29 @@ class KotatsuPortIntegrationTest {
         fail("Timed out waiting for the reader")
     }
 
+    @Test fun retiredShikimoriPreferencesAreCleared() = context().use { ctx ->
+        ctx.getSharedPreferences("fuyu_shiki_links", Context.MODE_PRIVATE).edit()
+            .putString("fixture", "old-link").commit()
+        ctx.getSharedPreferences("fuyu_shiki_vault", Context.MODE_PRIVATE).edit()
+            .putString("fixture", "old-token").commit()
+        val recommendations = ctx.getSharedPreferences("fuyu_recommendation_preferences", Context.MODE_PRIVATE)
+        recommendations.edit().putString(
+            "settings",
+            """{"catalogs":["AniList","Shikimori","MangaUpdates"],"hidden":["shikimori:42","anilist:7"]}""",
+        ).commit()
+
+        val options = MangaRecommendationPreferences(ctx).state.value
+        assertEquals(setOf("AniList", "MangaUpdates"), options.catalogs)
+        val migrated = recommendations.getString("settings", "").orEmpty()
+        assertFalse(migrated.contains("Shikimori"))
+        assertFalse(migrated.contains("shikimori:"))
+        assertTrue(migrated.contains("anilist:7"))
+
+        MangaRepository(ctx, networkEnabled = false)
+        assertTrue(ctx.getSharedPreferences("fuyu_shiki_links", Context.MODE_PRIVATE).all.isEmpty())
+        assertTrue(ctx.getSharedPreferences("fuyu_shiki_vault", Context.MODE_PRIVATE).all.isEmpty())
+    }
+
     @Test fun selectionDomainsAndLegacyMigration() = context().use { ctx ->
         val repo = MangaRepository(ctx, networkEnabled = false)
         val a = repo.sources[0]; val b = repo.sources[1]
@@ -166,11 +189,11 @@ class KotatsuPortIntegrationTest {
         description = null, chapters = listOf(chapter), source = source,
     )
 
-    @Test fun privateReadingAndBackupRestore() = context().use { ctx ->
+    @Test fun readingProgressAndBackupRestore() = context().use { ctx ->
         val repo = MangaRepository(ctx, networkEnabled = false)
         val png = fixturePng()
         val archive = fixtureArchive((1..4).map { "$it.png" to png })
-        val manga = runBlocking { repo.local.importStream(ByteArrayInputStream(archive), "Private fixture") }
+        val manga = runBlocking { repo.local.importStream(ByteArrayInputStream(archive), "Local fixture") }
         val chapter = manga.chapters!!.single()
         repo.shelf.toggleFavorite(manga)
         repo.positions.save(manga.source.name, manga.id, chapter.id, 1)
@@ -180,22 +203,25 @@ class KotatsuPortIntegrationTest {
         val vm = MangaViewModel(repo)
         instrumentation.runOnMainSync { vm.openManga(manga) }
         waitFor { vm.state.value.stage == MangaStage.DETAILS && !vm.state.value.loading }
-        instrumentation.runOnMainSync { vm.openPrivateChapter(chapter) }
+        instrumentation.runOnMainSync { vm.openChapter(chapter) }
         waitFor { vm.state.value.session != null }
         instrumentation.runOnMainSync {
             vm.selectPage(3); vm.completeChapter()
-            assertTrue(vm.state.value.incognito)
             vm.back()
         }
-        assertEquals(beforePosition, repo.positions.get(manga.source.name, manga.id))
-        assertEquals(beforeShelf, repo.shelf.entries.value)
-        assertEquals(beforeStats, repo.readingStats.entries.value)
+        assertEquals(MangaPosition(chapter.id, 3), repo.positions.get(manga.source.name, manga.id))
+        assertNotEquals(beforeShelf, repo.shelf.entries.value)
+        assertNotEquals(beforeStats, repo.readingStats.entries.value)
+        val afterShelf = repo.shelf.entries.value
+        val afterStats = repo.readingStats.entries.value
         val exported = repo.backup.export()
         val parsed = repo.backup.validate(exported)
         repo.positions.save(manga.source.name, manga.id, chapter.id, 0)
         repo.backup.restore(parsed)
-        assertEquals(beforePosition, repo.positions.get(manga.source.name, manga.id))
-        assertEquals(beforeShelf, repo.shelf.entries.value)
+        assertEquals(MangaPosition(chapter.id, 3), repo.positions.get(manga.source.name, manga.id))
+        assertEquals(afterShelf, repo.shelf.entries.value)
+        assertEquals(afterStats, repo.readingStats.entries.value)
+        assertNotEquals(beforePosition, repo.positions.get(manga.source.name, manga.id))
         assertTrue(runCatching { repo.backup.validate("{\"format\":2,\"sections\":{\"unknown\":{}}}") }.isFailure)
     }
 }

@@ -68,7 +68,6 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
     val migration = MangaMigration(this)
     val backup = MangaBackup(context, shelf, categories, bookmarks, updates, overrides, readingStats)
     val periodicBackup = PeriodicBackup(context, backup)
-    val tracker by lazy { ShikimoriTracker(context) }
     val canLoadSourceIcons get() = networkEnabled
 
     val sources: List<ParserMangaSource> by lazy {
@@ -77,7 +76,10 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
         }.sortedWith(compareBy({ it.locale }, { it.title.lowercase() }))
     }
     val sourceSelection by lazy { MangaSourceSelection(context, sources) }
-    init { host.sourceAllowed = { source -> source !is ParserMangaSource || sourceSelection.isEnabled(source) } }
+    init {
+        clearRemovedShikimoriData(context)
+        host.sourceAllowed = { source -> source !is ParserMangaSource || sourceSelection.isEnabled(source) }
+    }
 
     private suspend fun <T : Any> sourceOperation(source: ParserMangaSource,
         valid: (T) -> Boolean = { true }, operation: suspend (org.koitharu.kotatsu.parsers.MangaParser) -> T): T {

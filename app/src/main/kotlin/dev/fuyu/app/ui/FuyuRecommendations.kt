@@ -232,7 +232,7 @@ internal fun RecommendationSettings(vm: MangaViewModel, onBack: () -> Unit) {
             if (it) dialog = "share" else save(options.copy(shareTitles = false))
         }
         SectionTitle(uiText(R.string.recommend_catalogs))
-        listOf("AniList", "Shikimori", "MangaUpdates").forEach { catalog ->
+        listOf("AniList", "MangaUpdates").forEach { catalog ->
             SettingsToggle(Icons.Default.Public, catalog, null, catalog in options.catalogs) {
                 save(options.copy(catalogs = if (it) options.catalogs + catalog else options.catalogs - catalog))
             }

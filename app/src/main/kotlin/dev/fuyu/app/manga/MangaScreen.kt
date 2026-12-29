@@ -32,8 +32,14 @@ internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: Ma
         LazyListState()
     }
     val catalogGridState = rememberSaveable(state.source?.name, saver = LazyGridState.Saver) { LazyGridState() }
+    var readerSettings by rememberSaveable { mutableStateOf(false) }
     fun back() { if (!vm.back()) onBack() }
-    BackHandler(enabled = state.stage != MangaStage.SOURCES) { back() }
+    LaunchedEffect(state.stage) {
+        if (state.stage != MangaStage.READER) readerSettings = false
+    }
+    BackHandler(enabled = readerSettings || state.stage != MangaStage.SOURCES) {
+        if (readerSettings) readerSettings = false else back()
+    }
     when (state.stage) {
         MangaStage.SOURCES -> Unit
         MangaStage.CATALOG -> dev.fuyu.app.ui.FuyuCatalog(state, vm, ::back, onOpenWeb, catalogGridState)
@@ -41,7 +47,12 @@ internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: Ma
         MangaStage.EDIT -> state.manga?.let { dev.fuyu.app.ui.FuyuEditManga(it, vm, ::back) }
         MangaStage.MIGRATE -> state.manga?.let { dev.fuyu.app.ui.FuyuMigrationScreen(it, vm, ::back, state.alternatives) }
         MangaStage.READER -> {
-            if (state.session != null) MangaReaderScreen(state, vm, ::back, onOpenWeb)
+            if (state.session != null) {
+                Box(Modifier.fillMaxSize()) {
+                    MangaReaderScreen(state, vm, ::back, onOpenWeb, readerSettings) { readerSettings = true }
+                    if (readerSettings) MangaReaderSettingsScreen(state, vm) { readerSettings = false }
+                }
+            }
             else Scaffold(topBar = {
                 @OptIn(ExperimentalMaterial3Api::class)
                 TopAppBar(title = { Text(state.manga?.title.orEmpty()) }, navigationIcon = {

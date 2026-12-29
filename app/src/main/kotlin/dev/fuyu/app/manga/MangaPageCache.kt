@@ -36,7 +36,12 @@ internal class MangaPageCache(context: Context, private val host: MangaParserCon
     private val locks = Array(32) { Mutex() }
     private val pruneLock = Any()
 
-    suspend fun load(chapter: MangaChapter, page: MangaPage, slots: DownloadSlots): CachedMangaPage =
+    suspend fun load(
+        chapter: MangaChapter,
+        page: MangaPage,
+        slots: DownloadSlots,
+        slotId: Long = page.id,
+    ): CachedMangaPage =
         withContext(Dispatchers.IO) {
             if (chapter.source == LocalMangaSource) {
                 val file = local.page(chapter.id, page.id.toInt()) ?: throw IOException("Local page unavailable")
@@ -52,7 +57,7 @@ internal class MangaPageCache(context: Context, private val host: MangaParserCon
                     return@withLock it
                 }
                 destination.delete()
-                slots.withSlot(page.id) {
+                slots.withSlot(slotId) {
                     if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory) {
                         throw IOException("Could not create manga cache")
                     }

@@ -30,31 +30,6 @@ internal fun readerProgress(chapterIndex: Int, chapterCount: Int, page: Int, pag
     return chapter to percent
 }
 
-/** Samples are bounded and discarded while the reader is paused or in the background. */
-internal class ReadingPace {
-    private val samples = ArrayDeque<Long>()
-    private var page: Int? = null
-    private var started: Long? = null
-    fun resume(index: Int, now: Long) { page = index; started = now }
-    fun pause() { page = null; started = null }
-    fun changed(index: Int, now: Long) {
-        val old = page ?: return
-        val start = started ?: return
-        if (index == old) return
-        val elapsed = now - start
-        if (index == old + 1 && elapsed in 1_000..300_000) {
-            samples.addLast(elapsed)
-            while (samples.size > 12) samples.removeFirst()
-        }
-        page = index; started = now
-    }
-    fun remaining(index: Int, total: Int): Long? {
-        if (samples.size < 3 || index !in 0 until total) return null
-        val sorted = samples.sorted()
-        return (sorted[sorted.size / 2] * (total - index - 1)).coerceAtLeast(0)
-    }
-}
-
 internal fun zoomAnchorOffset(size: Int, actual: Float, offset: Int, center: Float, pan: Float): Int {
     if (size <= 0 || !actual.isFinite() || actual <= 0) return 0
     val fraction = ((center - offset) / size).coerceIn(0f, 1f)

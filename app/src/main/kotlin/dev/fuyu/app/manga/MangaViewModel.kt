@@ -42,7 +42,6 @@ internal data class MangaState(
     val mode: MangaReaderMode = MangaReaderMode.LTR,
     val crop: Boolean = false,
     val display: ReaderDisplay = ReaderDisplay(),
-    val incognito: Boolean = false,
     val alternatives: Boolean = false,
     val loading: Boolean = false,
     val checkingDetails: Boolean = false,
@@ -58,7 +57,6 @@ internal class MangaViewModel(
         repository::detailsSession, repository::detailsSnapshot, repository::details, repository::hasNetwork,
     ),
 ) : ViewModel() {
-    val tracker get() = repository.tracker
     val periodicBackup get() = repository.periodicBackup
     val sources get() = repository.sources
     val sourceSelection get() = repository.sourceSelection
@@ -427,6 +425,7 @@ internal class MangaViewModel(
     private var request: Job? = null
     private var generation = 0L
     private var visibleSession: DetailsKey? = null
+    private val adjacentChapterLoads = mutableSetOf<Pair<MangaReaderSession, Long>>()
 
     private fun cancelRequest() {
         generation++
@@ -623,12 +622,6 @@ internal class MangaViewModel(
         }
     }
 
-    fun openPrivateChapter(chapter: MangaChapter) {
-        tracker.setPrivate(true)
-        _state.update { it.copy(incognito = true) }
-        openChapter(chapter)
-    }
-
     fun openChapter(chapter: MangaChapter) {
         val manga = _state.value.manga ?: return
         if (_state.value.stage != MangaStage.READER) { preloadConsent = null; _preloadPrompt.value = false }
@@ -672,7 +665,7 @@ internal class MangaViewModel(
 
     val readingStats = repository.readingStats.entries
     fun recordReadingTime(manga: Manga, millis: Long) {
-        if (!_state.value.incognito) repository.readingStats.record(manga, millis)
+        repository.readingStats.record(manga, millis)
     }
     suspend fun clearReadingStats() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         repository.readingStats.clear()
@@ -689,33 +682,67 @@ internal class MangaViewModel(
     fun selectPage(index: Int) {
         val state = _state.value
         val session = state.session ?: return
-        if (index !in session.pages.indices) return
-        if (state.incognito) { _state.update { it.copy(pageIndex = index) }; return }
-        if (index == session.pages.lastIndex) {
-            val key = mangaKey(session.manga.source.name, session.manga.id)
-            val entry = repository.shelf.entries.value.find { it.key == key }
-            if (session.chapter.id !in entry?.completedChapters.orEmpty()) tracker.completed(session.manga, session.chapter)
-            repository.readingStats.recordCompleted(key, session.manga.title, session.chapter.id, entry?.completedChapters.orEmpty())
-        }
-        if (index == state.pageIndex &&
-            repository.positions.get(session.manga.source.name, session.manga.id) == MangaPosition(session.chapter.id, index)
+        val page = session.pageAt(index) ?: return
+        val chapter = page.chapter
+        val lastPage = page.chapterIndex == session.chapterPageCount(chapter.id) - 1
+        if (lastPage) recordChapterCompletion(session, chapter)
+        if (chapter.id == state.chapter?.id && page.chapterIndex == state.pageIndex &&
+            repository.positions.get(session.manga.source.name, session.manga.id) == MangaPosition(chapter.id, page.chapterIndex)
         ) return
-        repository.positions.save(session.manga.source.name, session.manga.id, session.chapter.id, index)
-        repository.shelf.markRead(session.manga, session.chapter.id, index == session.pages.lastIndex)
-        _state.update { it.copy(pageIndex = index) }
+        repository.positions.save(session.manga.source.name, session.manga.id, chapter.id, page.chapterIndex)
+        repository.shelf.markRead(session.manga, chapter.id, lastPage)
+        _state.update { it.copy(chapter = chapter, pageIndex = page.chapterIndex) }
     }
 
-    fun completeChapter() {
-        if (_state.value.incognito) return
-        val session = _state.value.session ?: return
+    private fun recordChapterCompletion(session: MangaReaderSession, chapter: MangaChapter) {
         val entry = repository.shelf.entries.value.find {
             it.source == session.manga.source.name && it.id == session.manga.id
         }
         val key = mangaKey(session.manga.source.name, session.manga.id)
-        repository.readingStats.recordCompleted(key, session.manga.title, session.chapter.id, entry?.completedChapters.orEmpty())
-        if (session.chapter.id !in entry?.completedChapters.orEmpty()) {
-            tracker.completed(session.manga, session.chapter)
-            repository.shelf.markRead(session.manga, session.chapter.id, completed = true)
+        repository.readingStats.recordCompleted(key, session.manga.title, chapter.id, entry?.completedChapters.orEmpty())
+        if (chapter.id !in entry?.completedChapters.orEmpty())
+            repository.shelf.markRead(session.manga, chapter.id, completed = true)
+    }
+
+    fun completeChapter(chapterId: Long? = null) {
+        val state = _state.value
+        val session = state.session ?: return
+        val chapter = session.content.value.chapters.firstOrNull {
+            it.chapter.id == (chapterId ?: state.chapter?.id)
+        }?.chapter ?: return
+        recordChapterCompletion(session, chapter)
+    }
+
+    /** Keep adjacent chapters in the same Webtoon list so crossing a chapter boundary does not replace the reader. */
+    fun preloadWebtoonNeighbor(session: MangaReaderSession, pageIndex: Int, direction: Int) {
+        if (direction != -1 && direction != 1) return
+        val state = _state.value
+        if (state.stage != MangaStage.READER || state.mode != MangaReaderMode.WEBTOON || state.session !== session) return
+        if (!session.canPreload()) return
+        val current = session.pageAt(pageIndex)?.chapter ?: return
+        val neighbors = chapterNeighbors(state.manga?.chapters.orEmpty(), current)
+        val chapter = (if (direction < 0) neighbors.previous else neighbors.next) ?: return
+        if (session.hasChapter(chapter.id)) return
+        val key = session to chapter.id
+        synchronized(adjacentChapterLoads) {
+            if (!adjacentChapterLoads.add(key)) return
+        }
+        viewModelScope.launch {
+            try {
+                val pages = repository.pages(chapter)
+                val latest = _state.value
+                if (latest.session === session && latest.mode == MangaReaderMode.WEBTOON &&
+                    !session.hasChapter(chapter.id)
+                ) {
+                    if (direction < 0) session.prepend(chapter, pages) else session.append(chapter, pages)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                repository.diagnostics.record("reader-adjacent", level = DiagnosticLevel.WARN, error = e)
+            } finally {
+                synchronized(adjacentChapterLoads) { adjacentChapterLoads.remove(key) }
+            }
         }
     }
 
@@ -802,8 +829,7 @@ internal class MangaViewModel(
             MangaStage.DETAILS -> if (openedFromShelf) MangaStage.SOURCES else MangaStage.CATALOG
             MangaStage.READER, MangaStage.EDIT, MangaStage.MIGRATE -> MangaStage.DETAILS
         }
-        if (s.stage == MangaStage.READER && s.incognito) tracker.setPrivate(false)
-        _state.update { it.copy(stage = stage, alternatives = false, incognito = if (stage != MangaStage.READER) false else it.incognito, session = null, chapter = null, loading = false, checkingDetails = false, pendingDetails = false, refreshing = false, error = null,
+        _state.update { it.copy(stage = stage, alternatives = false, session = null, chapter = null, loading = false, checkingDetails = false, pendingDetails = false, refreshing = false, error = null,
             mode = repository.positions.mode, crop = repository.positions.crop) }
         return true
     }

@@ -73,10 +73,14 @@ class ReaderPerformanceUiTest {
         fail("Timed out waiting for $description")
     }
 
-    private fun node(description: String? = null, text: String? = null): AccessibilityNodeInfo? {
+    private fun node(description: String? = null, text: String? = null, substring: Boolean = false): AccessibilityNodeInfo? {
         fun find(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            val textMatches = text?.let { expected ->
+                val actual = n.text?.toString()
+                if (substring) actual?.contains(expected) == true else actual == expected
+            } ?: false
             if ((description != null && n.contentDescription?.toString() == description) ||
-                (text != null && n.text?.toString() == text)) return n
+                textMatches) return n
             for (i in 0 until n.childCount) n.getChild(i)?.let { find(it)?.let { hit -> return hit } }
             return null
         }
@@ -594,14 +598,37 @@ class ReaderPerformanceUiTest {
                 goToChapter(uiText(R.string.manga_next_chapter), f.next)
                 goToChapter(uiText(R.string.manga_previous_chapter), f.chapter)
             }
+            instrumentation.runOnMainSync { f.vm.setMode(MangaReaderMode.WEBTOON) }
+            waitFor("Webtoon mode") { f.vm.state.value.mode == MangaReaderMode.WEBTOON }
+            val continuousSession = f.vm.state.value.session
+            if (controlsVisible()) {
+                tap(f.x(), f.y())
+                waitFor("hidden Webtoon controls") { !controlsVisible() }
+            }
+            repeat(10) {
+                if (f.vm.state.value.chapter?.id != f.next.id) swipe(f.x(), f.y(.82f), f.x(), f.y(.18f))
+            }
+            waitFor("continuous next chapter") { f.vm.state.value.chapter?.id == f.next.id }
+            assertSame("Webtoon chapter boundary replaced the reader session", continuousSession, f.vm.state.value.session)
+            instrumentation.runOnMainSync { f.vm.openChapter(f.chapter) }
+            waitFor("reset Webtoon test chapter") {
+                f.vm.state.value.session != null && f.vm.state.value.session !== continuousSession &&
+                    f.vm.state.value.chapter?.id == f.chapter.id
+            }
+            if (!controlsVisible()) {
+                tap(f.x(), f.y())
+                waitFor("reader controls after Webtoon") { controlsVisible() }
+            }
             if (!controlsVisible()) { tap(f.x(), f.y()); waitFor("menu") { controlsVisible() } }
             val settings = node(description = uiText(R.string.manga_reader_settings))!!
             val bounds = Rect()
             settings.getBoundsInScreen(bounds)
             tap(bounds.exactCenterX(), bounds.exactCenterY())
-            waitFor("reader settings sheet") { node(text = uiText(R.string.fuyu_reader_mode)) != null }
+            waitFor("reader settings page") { node(text = uiText(R.string.kt_page_gap), substring = true) != null }
+            check(node(text = uiText(R.string.manga_reader_settings)) != null)
+            check(node(description = uiText(R.string.reading_stats_chapters_list)) == null)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            waitFor("return from settings sheet") { controlsVisible() }
+            waitFor("return from reader settings") { controlsVisible() }
             val desc = uiText(R.string.reading_stats_chapters_list)
             node(description = desc)!!.getBoundsInScreen(bounds)
             tap(bounds.exactCenterX(), bounds.exactCenterY())

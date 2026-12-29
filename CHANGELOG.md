@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Remove Shikimori tracking and recommendations, private reading and estimated reading time; clear retired tracker credentials.
+- Keep adjacent chapters in a continuous Webtoon session and open reader preferences on a full-screen settings page.
+- Ignore reader volume-key navigation while a reader panel is open.
+
 ## 0.3.7
 
 - Restore access to a previously selected download folder after storage permission loss without moving or deleting existing chapters.
@@ -8,9 +14,8 @@
 ## 0.3.6
 
 - Port source selection, scoped sessions, custom domains, mirror checks, discovery filters and alternatives.
-- Update the reader sheet, continuous Webtoon zoom, progress, reading pace, private reading and gestures.
+- Update continuous Webtoon zoom, progress and reader gestures.
 - Add local CBZ/ZIP import, CBZ downloads, automatic chapter downloads and periodic backups.
-- Add opt-in Shikimori tracking with a separately registered public OAuth client.
 - Reduce launcher artwork and add Android 16 integration and visual checks. See `docs/KotatsuPort.md`.
 
 ## 0.3.5

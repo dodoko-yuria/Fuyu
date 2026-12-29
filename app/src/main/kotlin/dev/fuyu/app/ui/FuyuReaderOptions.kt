@@ -38,6 +38,7 @@ internal fun ReaderSwitch(label: Int, checked: Boolean, change: (Boolean) -> Uni
         R.string.reader_volume_keys -> Icons.Default.VolumeUp
         R.string.reader_keep_awake -> Icons.Default.Visibility
         R.string.reader_lock_orientation -> Icons.Default.ScreenRotation
+        R.string.manga_trim -> Icons.Default.Crop
         R.string.reader_custom_brightness -> Icons.Default.Brightness6
         R.string.reader_custom_zones -> Icons.Default.TouchApp
         R.string.update_wifi, R.string.update_unmetered -> Icons.Default.Wifi

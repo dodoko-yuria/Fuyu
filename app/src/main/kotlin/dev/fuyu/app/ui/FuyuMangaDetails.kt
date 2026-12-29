@@ -98,7 +98,6 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
-    var trackerDialog by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(false) }
     var assign by remember { mutableStateOf(false) }
     var cover by remember { mutableStateOf(false) }
@@ -136,7 +135,6 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
         lastFilter[2] = activeBranch
         lastFilter[3] = activeTranslator
     }
-    if (trackerDialog) ShikimoriLinkDialog(raw, vm) { trackerDialog = false }
     BackHandler(enabled = selecting || searchOpen) {
         if (selecting) { selected = emptySet(); anchor = null } else { searchOpen = false; query = "" }
     }
@@ -175,13 +173,8 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                                     enabled = favorite, onClick = { menu = false; assign = true })
                                 DropdownMenuItem(text = { Text(uiText(R.string.edit_manga)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
                                     enabled = !s.loading && s.error == null, onClick = { menu = false; vm.openEditor() })
-                                DropdownMenuItem(text = { Text(uiText(R.string.kt_tracker)) }, leadingIcon = { Icon(Icons.Default.Link, null) },
-                                    onClick = { menu = false; trackerDialog = true })
                                 DropdownMenuItem(text = { Text(uiText(R.string.kt_find_alternatives)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
                                     onClick = { menu = false; vm.openAlternatives() })
-                                val privateChapter = resume ?: inBranch.firstOrNull { translators.size < 2 || chapterTranslator(it) == activeTranslator }
-                                if (privateChapter != null) DropdownMenuItem(text = { Text(uiText(R.string.kt_incognito)) },
-                                    leadingIcon = { Icon(Icons.Default.VisibilityOff, null) }, onClick = { menu = false; vm.openPrivateChapter(privateChapter) })
                                 if (favorite) DropdownMenuItem(text = { Text(uiText(R.string.migration_title)) },
                                     leadingIcon = { Icon(Icons.Default.SwapHoriz, null) }, enabled = !s.loading && s.error == null,
                                     onClick = { menu = false; vm.openMigration() })
