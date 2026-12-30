@@ -11,8 +11,8 @@ android {
         applicationId = "dev.fuyu.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = System.getenv("FUYU_VERSION_CODE")?.toIntOrNull() ?: 1000
-        versionName = "0.3.9"
+        versionCode = System.getenv("FUYU_VERSION_CODE")?.toIntOrNull() ?: 220731809
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

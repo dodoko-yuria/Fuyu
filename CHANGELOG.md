@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0
+
 - Add page bookmarks with Webtoon offsets, cached thumbnails, and transfer and backup support.
 - Add a chapter gallery with multi-page original export and Android sharing, a configurable export folder, color inversion, and inverted volume navigation.
 - Group downloaded chapters by title and add manual and optional scheduled cleanup with ownership and reading-state checks.
