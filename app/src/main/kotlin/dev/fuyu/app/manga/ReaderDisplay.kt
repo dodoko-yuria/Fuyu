@@ -8,7 +8,7 @@ internal enum class ReaderFit { FIT, WIDTH }
 
 internal data class ReaderDisplay(
     val gap: Int = 0, val fit: ReaderFit = ReaderFit.FIT, val maxZoom: Float = 4f,
-    val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f,
+    val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f, val inverted: Boolean = false,
 )
 
 internal fun detectReaderMode(width: Int, heights: List<Int>): MangaReaderMode? {
@@ -35,3 +35,28 @@ internal fun zoomAnchorOffset(size: Int, actual: Float, offset: Int, center: Flo
     val fraction = ((center - offset) / size).coerceIn(0f, 1f)
     return (size * actual * fraction - center - pan).roundToInt()
 }
+
+/** RGBA transform. Inversion is applied after the other image adjustments. */
+internal fun readerColorMatrix(display: ReaderDisplay): FloatArray {
+    val s = display.saturation
+    val c = display.contrast
+    val b = 128f * (1f - c) + 255f * display.brightness
+    val r = .213f * (1f - s)
+    val g = .715f * (1f - s)
+    val blue = .072f * (1f - s)
+    val matrix = floatArrayOf(
+        (r + s)*c, g*c, blue*c, 0f, b, r*c, (g+s)*c, blue*c, 0f, b,
+        r*c, g*c, (blue+s)*c, 0f, b, 0f, 0f, 0f, 1f, 0f,
+    )
+    if (display.inverted) for (row in 0..2) {
+        for (column in 0..3) matrix[row * 5 + column] *= -1f
+        matrix[row * 5 + 4] = 255f - matrix[row * 5 + 4]
+    }
+    return matrix
+}
+
+internal fun volumeNavigationStep(step: Int, inverted: Boolean): Int = if (inverted) -step else step
+
+/** An offset belongs to one source page, even when chapters are prepended to the reader. */
+internal fun pageOffsetFor(anchor: Pair<String, Float>?, pageKey: String?): Float =
+    anchor?.takeIf { it.first == pageKey }?.second?.coerceIn(0f, 1f) ?: 0f

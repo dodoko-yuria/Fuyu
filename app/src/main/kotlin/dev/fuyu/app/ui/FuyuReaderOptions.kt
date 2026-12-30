@@ -58,6 +58,9 @@ internal fun ReaderOptionsSection(vm: MangaViewModel) {
     val prefs by vm.readerPreferences.collectAsStateWithLifecycle()
     var zone by remember { mutableStateOf<Int?>(null) }
     ReaderSwitch(R.string.reader_volume_keys, prefs.volume) { vm.setReaderPreferences(prefs.copy(volume = it)) }
+    if (prefs.volume) ReaderSwitch(R.string.fuyu_invert_volume, prefs.volumeInverted) {
+        vm.setReaderPreferences(prefs.copy(volumeInverted = it))
+    }
     ReaderSwitch(R.string.reader_keep_awake, prefs.awake) { vm.setReaderPreferences(prefs.copy(awake = it)) }
     ReaderSwitch(R.string.reader_lock_orientation, prefs.lockOrientation) { vm.setReaderPreferences(prefs.copy(lockOrientation = it)) }
     ReaderSwitch(R.string.reader_custom_brightness, prefs.brightness >= 0f) {

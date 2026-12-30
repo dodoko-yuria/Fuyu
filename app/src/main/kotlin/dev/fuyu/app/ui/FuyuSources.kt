@@ -83,7 +83,8 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
     var autoMirrors by remember { mutableStateOf(prefs.getBoolean("autoMirrors", true)) }
     var optionsMenu by remember { mutableStateOf(false) }
     val health by vm.sourceSelection.health.collectAsStateWithLifecycle()
-    var hidden by remember { mutableStateOf(prefs.getStringSet("hidden", emptySet()).orEmpty().toSet()) }
+    val visibleLanguages by vm.sourceSelection.languages.collectAsStateWithLifecycle()
+    var profiles by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -103,9 +104,9 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
         vm.sources.sortedWith(compareByDescending<ParserMangaSource> { if (ranked) localSourceScore(health[it.name]) else .5 }
             .thenBy { it.title.lowercase(Locale.ROOT) })
     }
-    val shown = remember(sorted, enabled, hidden, q, domains) {
+    val shown = remember(sorted, enabled, visibleLanguages, q, domains) {
         sorted.filter { source ->
-            (source.name in enabled || source.locale !in hidden) &&
+            (source.name in enabled || source.locale in visibleLanguages) &&
                 (q.isEmpty() || listOf(source.title, source.name, source.locale, sourceLanguage(source.locale), domains[source.name].orEmpty())
                     .any { it.contains(q, true) })
         }
@@ -126,18 +127,23 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
         SourceSettingsPage(settingSource, vm, { settings = null }, { onOpenSourceWeb(settingSource, it) })
         return
     }
+    if (profiles) {
+        BackHandler { profiles = false }
+        SourceProfilesScreen(vm) { profiles = false }
+        return
+    }
     if (languages) {
-        var draft by remember { mutableStateOf(hidden) }
+        var draft by remember { mutableStateOf(visibleLanguages) }
         Scaffold(topBar = {
             TopAppBar(title = { Text(uiText(R.string.ui_296)) },
                 navigationIcon = { IconButton(onClick = { languages = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
-                actions = { TextButton(onClick = { hidden = draft; prefs.edit().putStringSet("hidden", draft).apply(); languages = false }) { Text(uiText(R.string.ui_162)) } })
+                actions = { TextButton(onClick = { vm.sourceSelection.setLanguages(draft); languages = false }) { Text(uiText(R.string.ui_162)) } })
         }) { pad ->
             LazyColumn(Modifier.padding(pad)) {
                 items(vm.sources.groupBy { it.locale }.entries.sortedBy { sourceRank(it.key) }, key = { it.key }) { (lang, sources) ->
                     Row(Modifier.fillMaxWidth().clickable { draft = if (lang in draft) draft - lang else draft + lang }
                         .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(lang !in draft, null)
+                        Checkbox(lang in draft, null)
                         Text("${sourceLanguage(lang)} (${sources.size})", Modifier.padding(start = 12.dp))
                     }
                 }
@@ -159,6 +165,8 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
                         Box {
                             IconButton(onClick = { optionsMenu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.home_settings)) }
                             DropdownMenu(expanded = optionsMenu, onDismissRequest = { optionsMenu = false }) {
+                                DropdownMenuItem(text = { Text(uiText(R.string.fuyu_source_profiles)) },
+                                    onClick = { profiles = true; optionsMenu = false })
                                 DropdownMenuItem(text = { Text(uiText(R.string.kt_rank_sources)) },
                                     trailingIcon = { Switch(ranked, null) },
                                     onClick = { vm.sourceSelection.setRankLocally(!ranked); optionsMenu = false })

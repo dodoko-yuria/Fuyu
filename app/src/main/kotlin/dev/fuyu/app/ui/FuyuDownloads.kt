@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -33,6 +34,7 @@ import dev.fuyu.app.R
 import dev.fuyu.app.manga.*
 import dev.fuyu.app.ui.settings.SettingsRadioRow
 import dev.fuyu.app.uiText
+import kotlinx.coroutines.launch
 
 /** Adapted from Sakura's batch download dialog. */
 @Composable
@@ -167,48 +169,93 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
         dismissButton = { TextButton(onClick = { confirmation = "" }) { Text(uiText(R.string.action_cancel)) } })
 }
 
-/** Completed files are managed independently of the queue and its history. */
+private data class DownloadRemovalPlan(val keys: Set<String>, val bytes: Long?, val readOnly: Boolean)
+
 @Composable
 internal fun DownloadInventory(vm: MangaViewModel) {
     val downloads by vm.downloads.collectAsStateWithLifecycle()
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val shelf by vm.entries.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var expanded by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var removing by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var plan by remember { mutableStateOf<DownloadRemovalPlan?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val physical = downloads.distinctBy(::downloadLocation)
+    LaunchedEffect(downloads) { selected = selected.intersect(physical.mapTo(hashSetOf()) { it.key }) }
+    fun preview(title: String?) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val candidates = vm.previewCleanup(title)
+                plan = DownloadRemovalPlan(candidates.mapTo(hashSetOf()) { it.key }, knownDownloadBytes(candidates), true)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { android.widget.Toast.makeText(context, uiText(R.string.fuyu_operation_failed), android.widget.Toast.LENGTH_LONG).show() }
+            finally { busy = false }
+        }
+    }
+    fun sizeLabel(bytes: Long?) = bytes?.let { android.text.format.Formatter.formatFileSize(context, it) }
+        ?: uiText(R.string.reading_storage_unknown)
     SectionTitle(uiText(R.string.fuyu_downloaded))
-    if (downloads.isEmpty()) Text(uiText(R.string.fuyu_downloads_empty), Modifier.padding(16.dp))
-    downloads.groupBy { it.entry.key }.forEach { (key, group) ->
+    TextButton(onClick = { preview(null) }, enabled = !busy, modifier = Modifier.padding(horizontal = 16.dp)) {
+        Text(uiText(R.string.fuyu_clean_read_all))
+    }
+    if (physical.isEmpty()) Text(uiText(R.string.fuyu_downloads_empty), Modifier.padding(16.dp))
+    if (selected.isNotEmpty()) {
+        val chosen = physical.filter { it.key in selected }
+        Text(uiText(R.string.fuyu_chapters_count, chosen.size) + " · " + sizeLabel(knownDownloadBytes(chosen)), Modifier.padding(16.dp))
+        Row(Modifier.padding(horizontal = 16.dp)) {
+            TextButton(onClick = { plan = DownloadRemovalPlan(selected, knownDownloadBytes(chosen), false) }) {
+                Text(uiText(R.string.action_delete))
+            }
+            TextButton(onClick = { selected = emptySet() }) { Text(uiText(R.string.action_cancel)) }
+        }
+    }
+    physical.groupBy { it.entry.key }.forEach { (key, group) ->
         val entry = group.first().entry
         val open = key in expanded
-        ListItem(
-            headlineContent = { Text(entry.title) },
-            supportingContent = {
-                Text(uiText(R.string.fuyu_chapters_count, group.size) + " · " +
-                    android.text.format.Formatter.formatFileSize(context, group.sumOf { it.bytes }))
-            },
+        ListItem(headlineContent = { Text(entry.title) },
+            supportingContent = { Text(uiText(R.string.fuyu_chapters_count, group.size) + " · " + sizeLabel(knownDownloadBytes(group))) },
             leadingContent = { ShelfCover(entry, vm, Modifier.size(40.dp, 56.dp)) },
-            trailingContent = {
-                IconButton(onClick = { removing = group.mapTo(hashSetOf()) { it.key } }) {
-                    Icon(Icons.Default.Delete, uiText(R.string.title_remove_downloads))
-                }
-            },
-            modifier = Modifier.clickable { expanded = ArrayList(if (open) expanded - key else expanded + key) },
-        )
+            trailingContent = { Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null) },
+            modifier = Modifier.clickable { expanded = ArrayList(if (open) expanded - key else expanded + key) })
         if (open) {
+            TextButton(onClick = { preview(key) }, enabled = !busy, modifier = Modifier.padding(start = 16.dp)) {
+                Text(uiText(R.string.fuyu_clean_read))
+            }
             ListItem(headlineContent = { Text(uiText(R.string.ui_205)) },
-                leadingContent = { Icon(Icons.Default.OpenInNew, null) },
-                modifier = Modifier.clickable { vm.openSaved(entry) })
+                leadingContent = { Icon(Icons.Default.OpenInNew, null) }, modifier = Modifier.clickable { vm.openSaved(entry) })
+            val completed = shelf.find { it.key == key }?.completedChapters.orEmpty()
             group.forEach { item ->
                 ListItem(headlineContent = { Text(item.chapterTitle.ifBlank { item.chapterId.toString() }) },
-                    supportingContent = { Text("${item.pages} · " + android.text.format.Formatter.formatFileSize(context, item.bytes)) },
-                    trailingContent = { IconButton(onClick = { removing = setOf(item.key) }) {
-                        Icon(Icons.Default.Delete, uiText(R.string.action_delete))
-                    } }, modifier = Modifier.padding(start = 16.dp))
+                    supportingContent = { Text(sizeLabel(item.bytes.takeIf { it > 0 }) + " · " +
+                        uiText(if (item.chapterId in completed) R.string.fuyu_read_status else R.string.fuyu_unread_status)) },
+                    leadingContent = { Checkbox(item.key in selected, onCheckedChange = null) },
+                    modifier = Modifier.padding(start = 16.dp).clickable {
+                        selected = if (item.key in selected) selected - item.key else selected + item.key
+                    })
             }
         }
     }
-    if (removing.isNotEmpty()) FuyuAlertDialog(onDismissRequest = { removing = emptySet() },
-        title = { Text(uiText(R.string.fuyu_remove_download)) },
-        text = { Text(uiText(R.string.fuyu_chapters_count, removing.size)) },
-        confirmButton = { TextButton(onClick = { removing.forEach(vm::removeDownload); removing = emptySet() }) { Text(uiText(R.string.action_delete)) } },
-        dismissButton = { TextButton(onClick = { removing = emptySet() }) { Text(uiText(R.string.action_cancel)) } })
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    plan?.let { p ->
+        FuyuAlertDialog(onDismissRequest = { plan = null }, title = { Text(uiText(R.string.fuyu_remove_download)) },
+            text = { Text(uiText(R.string.fuyu_chapters_count, p.keys.size) + " · " + sizeLabel(p.bytes) +
+                "\n" + uiText(R.string.fuyu_offline_warning)) },
+            confirmButton = { TextButton(enabled = p.keys.isNotEmpty(), onClick = {
+                plan = null; busy = true
+                scope.launch {
+                    try {
+                        val result = if (p.readOnly) vm.cleanupRead(p.keys) else vm.removeDownloads(p.keys)
+                        selected = emptySet()
+                        android.widget.Toast.makeText(context, uiText(R.string.fuyu_cleanup_result, result.removed, result.failed, result.skipped),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { android.widget.Toast.makeText(context, uiText(R.string.fuyu_operation_failed), android.widget.Toast.LENGTH_LONG).show() }
+                    finally { busy = false }
+                }
+            }) { Text(uiText(R.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { plan = null }) { Text(uiText(R.string.action_cancel)) } })
+    }
 }

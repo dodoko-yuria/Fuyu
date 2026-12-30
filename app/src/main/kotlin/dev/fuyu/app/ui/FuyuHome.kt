@@ -69,6 +69,12 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
         overlay = null
     }
     val state by vm.state.collectAsStateWithLifecycle()
+    val fallback by vm.bookmarkFallback.collectAsStateWithLifecycle()
+    if (fallback != null) FuyuAlertDialog(onDismissRequest = { vm.answerBookmarkFallback(false) },
+        title = { Text(uiText(R.string.fuyu_bookmark_page_missing)) },
+        text = { Text(uiText(R.string.fuyu_bookmark_open_start_hint)) },
+        confirmButton = { TextButton(onClick = { vm.answerBookmarkFallback(true) }) { Text(uiText(R.string.fuyu_open_chapter_start)) } },
+        dismissButton = { TextButton(onClick = { vm.answerBookmarkFallback(false) }) { Text(uiText(R.string.action_cancel)) } })
     val pendingDownloads by vm.pendingDownloads.collectAsStateWithLifecycle()
     if (pendingDownloads.isNotEmpty()) {
         FuyuAlertDialog(onDismissRequest = vm::dismissPendingDownloads,
@@ -88,6 +94,13 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
         if (action.updates) {
             while (vm.back()) Unit
             closeOverlay(); webUrl = null; select("feed"); updateRequest++
+        } else if (action.widgetSource != null && action.widgetId != null) {
+            val entry = vm.entries.value.find { it.source == action.widgetSource && it.id == action.widgetId }
+            while (vm.back()) Unit
+            closeOverlay(); webUrl = null
+            if (entry == null || !(if (action.resume) vm.continueSaved(entry) else vm.openSaved(entry))) linkError = true
+        } else if (action.fileUri != null) {
+            vm.importLocalArchive(android.net.Uri.parse(action.fileUri))
         } else if (action.url != null) {
             try {
                 val manga = vm.resolveLink(action.url)

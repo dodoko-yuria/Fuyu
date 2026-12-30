@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add page bookmarks with Webtoon offsets, cached thumbnails, and transfer and backup support.
+- Add a chapter gallery with multi-page original export and Android sharing, a configurable export folder, color inversion, and inverted volume navigation.
+- Group downloaded chapters by title and add manual and optional scheduled cleanup with ownership and reading-state checks.
+- Add source profiles, optional PIN and biometric app protection, and independent recent and library widgets.
+
 ## 0.3.9
 
 - Render long Webtoon pages and every decoded tile at the full available width using the true image ratio; preserve crop and add pixel-edge checks through 100,000 px pages.

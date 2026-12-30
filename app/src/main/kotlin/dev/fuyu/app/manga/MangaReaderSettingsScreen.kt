@@ -51,6 +51,9 @@ internal fun MangaReaderSettingsScreen(
         }
 
         SectionTitle(uiText(R.string.kt_color))
+        ReaderSwitch(R.string.fuyu_invert_colors, state.display.inverted) {
+            vm.setReaderDisplay(state.display.copy(inverted = it))
+        }
         ReaderSlider(R.string.kt_image_brightness, state.display.brightness, -1f..1f) {
             vm.setReaderDisplay(state.display.copy(brightness = it))
         }

@@ -16,6 +16,7 @@ internal class MangaBackup(
     private val updates: MangaUpdates,
     private val overrides: MangaOverrides,
     private val stats: MangaReadingStats,
+    private val sources: () -> MangaSourceSelection,
 ) {
     private val app = context.applicationContext
     private val sections = mapOf(
@@ -23,6 +24,7 @@ internal class MangaBackup(
         "fuyu_manga_positions" to BackupGroup.READING, "fuyu_bookmarks" to BackupGroup.READING,
         "fuyu_cover_backup" to BackupGroup.COVERS, "fuyu_updates" to BackupGroup.READING, "fuyu_reading_stats" to BackupGroup.READING, "fuyu_overrides" to BackupGroup.EDITS,
         "fuyu_title_preferences" to BackupGroup.SETTINGS, "fuyu_catalog_preferences" to BackupGroup.SETTINGS,
+        "fuyu_source_profiles" to BackupGroup.SETTINGS,
         "fuyu_reader_preferences" to BackupGroup.SETTINGS, "fuyu_recommendation_preferences" to BackupGroup.SETTINGS,
     )
     private fun prefs(name: String) = app.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -33,11 +35,13 @@ internal class MangaBackup(
         JSONObject().put("format", 2).put("sections", JSONObject().apply {
             sections.filterValues { it in groups }.keys.forEach { name ->
                 put(name, JSONObject().apply {
-                    if (name == "fuyu_cover_backup") put("entries", overrides.exportCovers().toString())
+                    if (name == "fuyu_source_profiles") put("state", sources().exportState().toString())
+                    else if (name == "fuyu_bookmarks") put("entries", MangaBookmarks.backup(bookmarks.entries.value))
+                    else if (name == "fuyu_cover_backup") put("entries", overrides.exportCovers().toString())
                     else if (name == "fuyu_overrides") put("entries", overrides.exportMetadata().toString())
                     else {
                         when (name) {
-                            "fuyu_shelf", "fuyu_bookmarks" -> put("entries", "[]")
+                            "fuyu_shelf" -> put("entries", "[]")
                             "fuyu_library_categories" -> put("state", "{}")
                             "fuyu_updates" -> put("events", "[]")
                             "fuyu_reader_preferences", "fuyu_recommendation_preferences" -> put("settings", "{}")
@@ -60,6 +64,7 @@ internal class MangaBackup(
             fun string(key: String) = section.getString(key)
             fun array(key: String) = string(key).also { JSONArray(it) }
             result[name] = when (name) {
+                "fuyu_source_profiles" -> mapOf("state" to string("state").also { validateSourceProfiles(JSONObject(it)) })
                 "fuyu_shelf" -> {
                     val rawEntries = array("entries")
                     val entries = JSONArray(rawEntries)
@@ -72,7 +77,7 @@ internal class MangaBackup(
                     val entries = JSONArray(rawEntries)
                     for (i in 0 until entries.length()) {
                         val item = entries.getJSONObject(i)
-                        ShelfEntry.from(item.getJSONObject("entry")); item.getLong("chapterId"); item.getString("chapterTitle")
+                        MangaBookmark.from(item)
                     }
                     mapOf("entries" to rawEntries)
                 }
@@ -161,23 +166,31 @@ internal class MangaBackup(
     }
 
     @Synchronized
-    fun restore(data: Map<String, Map<String, Any>>) {
+    fun restore(data: Map<String, Map<String, Any>>) = LibraryMaintenance.exclusive { restoreLocked(data) }
+
+    private fun restoreLocked(data: Map<String, Map<String, Any>>) {
         require(data.isNotEmpty() && data.keys.all { it in sections })
         val names = data.keys.filterNot { it == "fuyu_cover_backup" }.toSet() +
             if ("fuyu_cover_backup" in data) setOf("fuyu_overrides") else emptySet()
-        val previous = names.associateWith { prefs(it).all }
+        val previous = names.filterNot { it == "fuyu_source_profiles" }.associateWith { prefs(it).all }
+        val previousSources = if ("fuyu_source_profiles" in data) sources().exportState() else null
         val oldCovers = overrides.entries.value.values.mapNotNull { it.coverFile }.toSet()
         var staged: Map<String, String> = emptyMap()
         var committed = false
         try {
             data["fuyu_cover_backup"]?.let { staged = overrides.stageCovers(it.getValue("entries") as String) }
-            data.filterKeys { it != "fuyu_cover_backup" }.forEach { (name, values) ->
-                check(write(name, values)) { "Could not save backup" }
+            data.filterKeys { it != "fuyu_cover_backup" && it != "fuyu_source_profiles" }.forEach { (name, values) ->
+                val merged = if (name == "fuyu_bookmarks") mapOf("entries" to MangaBookmarks.serialize(
+                    mergeBookmarks(bookmarks.entries.value, MangaBookmarks.parse(values.getValue("entries") as String))
+                )) else values
+                check(write(name, merged)) { "Could not save backup" }
             }
             if (staged.isNotEmpty()) check(write("fuyu_overrides", mapOf("entries" to overrides.metadataWithCovers(staged))))
+            data["fuyu_source_profiles"]?.let { sources().restoreState(JSONObject(it.getValue("state") as String)) }
             committed = true
         } catch (e: Exception) {
             previous.forEach { (name, values) -> runCatching { write(name, values) } }
+            if (previousSources != null) runCatching { sources().restoreState(previousSources) }
             throw e
         } finally {
             shelf.reload(); categories.reload(); bookmarks.reload(); updates.reload(); overrides.reload(); stats.reload()

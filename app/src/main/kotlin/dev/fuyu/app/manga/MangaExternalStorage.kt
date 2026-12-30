@@ -131,6 +131,27 @@ internal class MangaExternalStorage(context: Context) {
         }
     }
 
+    fun isOwnedFolder(folder: String, key: String): Boolean = runCatching {
+        val uri = Uri.parse(folder)
+        val cursor = resolver.query(uri, arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE), null, null, null)
+            ?: return@runCatching false
+        cursor.use {
+            if (!it.moveToFirst() || it.getString(1) != Document.MIME_TYPE_DIR) return@use false
+            val name = it.getString(0).orEmpty()
+            val prefix = "Fuyu-${key.take(16)}-"
+            name.startsWith(prefix) && runCatching { UUID.fromString(name.removePrefix(prefix)) }.isSuccess
+        }
+    }.getOrDefault(false)
+
+    fun deleteOwned(folder: String, expected: Set<String>) {
+        require(names(folder) == expected)
+        val root = Uri.parse(folder)
+        val children = deletionOrder(expected).map { requireNotNull(child(root, it)) }
+        children.forEach { check(DocumentsContract.deleteDocument(resolver, it)) }
+        check(names(folder).isEmpty())
+        check(DocumentsContract.deleteDocument(resolver, root))
+    }
+
     fun delete(folder: String) {
         check(DocumentsContract.deleteDocument(resolver, Uri.parse(folder))) { "Cannot remove chapter folder" }
     }
@@ -140,3 +161,7 @@ internal class MangaExternalStorage(context: Context) {
 
 private fun safeChapterFile(name: String): Boolean = name == "manifest.json" || name == "chapter.cbz" ||
     name.matches(Regex("-?[0-9]+\\.(img|jpg|png|webp|gif|avif|bmp)"))
+
+/** Leave the ownership manifest intact until all page files have been removed. */
+internal fun deletionOrder(names: Set<String>): List<String> =
+    names.filterNot { it == "manifest.json" }.sorted() + names.filter { it == "manifest.json" }

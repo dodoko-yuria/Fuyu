@@ -46,6 +46,10 @@ internal class MangaDownloads(context: Context) {
     var format: DownloadFormat
         get() = if (formatPrefs.getString("format", null) == "CBZ") DownloadFormat.CBZ else DownloadFormat.FOLDER
         set(value) { formatPrefs.edit().putString("format", value.name).apply() }
+    private val active = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    val inFlight: Set<String> get() = active.toSet()
+    @Volatile var movingStorage: Boolean = false
+        private set
     private val pageNames = java.util.concurrent.ConcurrentHashMap<String, Map<Long, String>>()
     val external = MangaExternalStorage(context)
     private val prefs = context.getSharedPreferences("fuyu_downloads", Context.MODE_PRIVATE)
@@ -143,7 +147,10 @@ internal class MangaDownloads(context: Context) {
         withContext(Dispatchers.IO) {
             require(pages.isNotEmpty())
             val key = mangaKey(manga.source.name, manga.id, chapter.id)
-            if (_entries.value.any { it.key == key }) return@withContext
+            synchronized(this@MangaDownloads) {
+                if (movingStorage || _entries.value.any { it.key == key } || !active.add(key)) return@withContext
+            }
+            try {
             check(directory.exists() || directory.mkdirs())
             val staging = File(directory, ".$key-${UUID.randomUUID()}")
             check(staging.mkdir())
@@ -199,10 +206,16 @@ internal class MangaDownloads(context: Context) {
                     save(listOf(entry.copy(externalFolder = folder)) + _entries.value.filterNot { it.key == key })
                 }
             } finally { staging.deleteRecursively() }
+            } finally { active.remove(key) }
         }
 
     /** Copy and verify before changing the index. The old copy is removed only after the index is durable. */
     suspend fun moveStorage(tree: String?, progress: (Int, Int) -> Unit): Int = withContext(Dispatchers.IO) {
+        synchronized(this@MangaDownloads) {
+            check(!movingStorage && active.isEmpty()) { "Storage is busy" }
+            movingStorage = true
+        }
+        try {
         val items = _entries.value.toList()
         var failed = 0
         items.forEachIndexed { index, item ->
@@ -241,6 +254,7 @@ internal class MangaDownloads(context: Context) {
             finally { staging?.deleteRecursively(); progress(index + 1, items.size) }
         }
         failed
+        } finally { movingStorage = false }
     }
 
 
@@ -346,17 +360,63 @@ internal class MangaDownloads(context: Context) {
         Verification(available + restored, unavailable, restored, folderUnavailable)
     }
 
-    suspend fun remove(key: String) = withContext(Dispatchers.IO) {
+    private data class Ownership(val names: Set<String>, val fingerprint: String)
+
+    /** A recorded partial deletion may resume while its original manifest is still present. */
+    private fun ownership(item: MangaDownload): Ownership? = runCatching {
+        if (item.entry.source == LocalMangaSource.name || item.key != mangaKey(item.entry.source, item.entry.id, item.chapterId))
+            return@runCatching null
+        val folder = item.externalFolder
+        if (folder != null && !external.isOwnedFolder(folder, item.key)) return@runCatching null
+        val input = if (folder == null) File(directory, "${item.key}/manifest.json").inputStream()
+            else external.open(folder, "manifest.json") ?: return@runCatching null
+        val bytes = java.io.ByteArrayOutputStream()
+        input.use { copyLimited(it, bytes, 4L * 1024 * 1024) { true } }
+        val manifest = JSONObject(bytes.toString("UTF-8"))
+        val owner = MangaDownload.from(manifest.getJSONObject("download"))
+        if (owner.key != item.key || owner.chapterUrl != item.chapterUrl || owner.pages != item.pages ||
+            owner.format != item.format) return@runCatching null
+        val pages = manifest.getJSONArray("pages")
+        if (pages.length() != item.pages || pages.length() !in 1..20000) return@runCatching null
+        val expected = if (item.format == DownloadFormat.CBZ) setOf("manifest.json", "chapter.cbz")
+            else (0 until pages.length()).mapTo(hashSetOf("manifest.json")) { pageName(pages.getJSONObject(it)) }
+        val actual = if (folder != null) external.names(folder) else {
+            val files = File(directory, item.key).listFiles() ?: return@runCatching null
+            if (files.any { !it.isFile || java.nio.file.Files.isSymbolicLink(it.toPath()) }) return@runCatching null
+            files.mapTo(hashSetOf()) { it.name }
+        }
+        val fingerprint = mangaKey(item.key, folder.orEmpty(), bytes.toString("UTF-8"))
+        val resuming = prefs.getString("deleting:${item.key}", null) == fingerprint
+        val owned = ownedFileSet(expected, actual, resuming) ?: return@runCatching null
+        Ownership(owned, fingerprint)
+    }.getOrNull()
+
+    fun isOwned(item: MangaDownload): Boolean = ownership(item) != null
+
+    /** Recheck both ownership and eligibility immediately before touching files. */
+    suspend fun removeOwned(key: String, allowed: () -> Boolean): Boolean = withContext(Dispatchers.IO) {
         synchronized(this@MangaDownloads) {
-            val item = _entries.value.find { it.key == key } ?: return@synchronized
-            if (item.externalFolder != null) external.delete(item.externalFolder)
+            val item = _entries.value.find { it.key == key } ?: return@synchronized false
+            if (movingStorage || key in active) return@synchronized false
+            if (_entries.value.count { downloadLocation(it) == downloadLocation(item) } != 1) return@synchronized false
+            val owned = ownership(item) ?: throw java.io.IOException("Chapter ownership or access cannot be verified")
+            if (!allowed()) return@synchronized false
+            check(prefs.edit().putString("deleting:$key", owned.fingerprint).commit())
+            if (item.externalFolder != null) external.deleteOwned(item.externalFolder, owned.names)
             else {
                 val folder = File(directory, item.key)
-                check(!folder.exists() || folder.deleteRecursively()) { "Could not remove chapter" }
+                check(folder.listFiles()?.map { it.name }?.toSet() == owned.names)
+                deletionOrder(owned.names).forEach { name -> check(File(folder, name).delete()) { "Could not remove chapter file" } }
+                check(folder.delete()) { "Could not remove chapter folder" }
             }
             save(_entries.value.filterNot { it.key == key })
+            prefs.edit().remove("deleting:$key").apply()
+            true
         }
     }
+
+    suspend fun remove(key: String) { removeOwned(key) { true } }
+
 }
 
 private fun imageExtension(file: File): String {

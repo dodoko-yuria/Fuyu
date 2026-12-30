@@ -82,6 +82,8 @@ internal class MangaViewModel(
         repository.readerPreferences.save(value)
         _readerPreferences.value = value
         if (previous.autoDownload != value.autoDownload) repository.clearAutoDownloadBaseline()
+        if (previous.autoCleanup != value.autoCleanup)
+            DownloadCleanupScheduler.schedule(repository.context, value.autoCleanup)
         if (previous.updateHours != value.updateHours || previous.updateWifi != value.updateWifi ||
             previous.updateUnmetered != value.updateUnmetered || previous.updateCharging != value.updateCharging)
             MangaUpdateScheduler.schedule(repository.context, value, startup = false)
@@ -91,6 +93,7 @@ internal class MangaViewModel(
         _readerPreferences.value = restored
         repository.recommendationPreferences.reload()
         MangaUpdateScheduler.schedule(repository.context, restored, startup = false)
+        DownloadCleanupScheduler.schedule(repository.context, restored.autoCleanup)
     }
     fun titlePreferences(manga: Manga) = repository.titlePreferences.get(manga.source.name, manga.id)
     fun saveTitlePreferences(manga: Manga, value: TitlePreferences) =
@@ -140,6 +143,12 @@ internal class MangaViewModel(
     suspend fun migrate(from: Manga, to: Manga, matches: List<ChapterMatch>, move: Boolean) =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repository.migration.execute(from, to, matches, move) }
     val downloads = repository.downloads.entries
+    suspend fun previewCleanup(titleKey: String? = null): List<MangaDownload> =
+        cleanupCandidates(repository.cleanupFacts(), titleKey)
+    suspend fun cleanupRead(keys: Set<String>): CleanupResult = repository.runCleanup(keys, automatic = false)
+    suspend fun removeDownloads(keys: Set<String>): CleanupResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        repository.removeDownloads(keys)
+    }
     suspend fun availableDownloadCount(items: List<MangaDownload>) = repository.downloads.availableCount(items)
     suspend fun verifyDownloads() = repository.downloads.verifyIndex()
     private val _downloadFormat = MutableStateFlow(repository.downloads.format)
@@ -281,14 +290,43 @@ internal class MangaViewModel(
 
     val updates = repository.updates.events
     val bookmarks = repository.bookmarks.entries
+    suspend fun bookmarkThumbnail(mark: MangaBookmark) = repository.bookmarkThumbnails.load(repository, mark)
     fun toggleBookmark(manga: Manga, chapter: MangaChapter) = repository.bookmarks.toggle(manga, chapter)
+    private var readingAnchor: Pair<String, Float>? = null
+    fun recordPageOffset(session: MangaReaderSession, index: Int, offset: Float) {
+        val key = session.pageKey(index) ?: return
+        readingAnchor = key to offset.coerceIn(0f, 1f)
+    }
+    fun readerOffset(session: MangaReaderSession, chapterId: Long, index: Int): Float {
+        val global = session.pageIndex(chapterId, index) ?: return 0f
+        return pageOffsetFor(readingAnchor, session.pageKey(global))
+    }
+    fun togglePageBookmark(session: MangaReaderSession, chapterId: Long, index: Int) {
+        val global = session.pageIndex(chapterId, index) ?: return
+        val page = session.pageAt(global) ?: return
+        val offset = readingAnchor?.takeIf { it.first == session.pageKey(global) }?.second ?: 0f
+        repository.bookmarks.togglePage(session.manga, page, offset)
+    }
+    fun bookmarkOnPage(mark: MangaBookmark, session: MangaReaderSession, chapterId: Long, index: Int): Boolean {
+        val ref = session.pageIndex(chapterId, index)?.let(session::pageAt) ?: return false
+        return mark.entry.source == session.manga.source.name && mark.entry.id == session.manga.id &&
+            mark.chapterId == chapterId && mark.pageIndex != null &&
+            (mark.pageId?.let { it == ref.page.id } ?: (mark.pageIndex == index))
+    }
     fun removeBookmark(key: String) = repository.bookmarks.remove(key)
+    private val _bookmarkFallback = MutableStateFlow<MangaChapter?>(null)
+    val bookmarkFallback = _bookmarkFallback.asStateFlow()
+    fun answerBookmarkFallback(open: Boolean) {
+        val chapter = _bookmarkFallback.value ?: return
+        _bookmarkFallback.value = null
+        if (open) openChapterAt(chapter, null, startAtBeginning = true)
+    }
 
     fun openBookmark(mark: MangaBookmark): Boolean {
         val manga = repository.restore(mark.entry) ?: return false
         loadManga(manga, fromShelf = true) { details ->
             val chapter = details.chapters.orEmpty().find { it.id == mark.chapterId }
-            if (chapter != null) openChapter(chapter)
+            if (chapter != null) openChapterAt(chapter, mark, startAtBeginning = true)
             else _messages.tryEmit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_chapter_missing))
         }
         return true
@@ -622,7 +660,9 @@ internal class MangaViewModel(
         }
     }
 
-    fun openChapter(chapter: MangaChapter) {
+    fun openChapter(chapter: MangaChapter) = openChapterAt(chapter, null, startAtBeginning = false)
+
+    private fun openChapterAt(chapter: MangaChapter, bookmark: MangaBookmark?, startAtBeginning: Boolean) {
         val manga = _state.value.manga ?: return
         if (_state.value.stage != MangaStage.READER) { preloadConsent = null; _preloadPrompt.value = false }
         _state.value.session?.setVisible(emptyList())
@@ -633,7 +673,17 @@ internal class MangaViewModel(
         perform {
             val pages = repository.pages(chapter)
             currentCoroutineContext().ensureActive()
-            val index = repository.positions.page(manga.source.name, manga.id, chapter.id).coerceIn(pages.indices)
+            require(pages.isNotEmpty()) { "Chapter has no pages" }
+            val index = if (bookmark != null) {
+                val resolved = bookmarkPageIndex(bookmark, pages.map { it.id })
+                if (resolved == null) {
+                    _state.update { it.copy(stage = MangaStage.DETAILS, session = null, chapter = null) }
+                    _bookmarkFallback.value = chapter
+                    return@perform
+                }
+                resolved
+            } else if (startAtBeginning) 0 else
+                repository.positions.page(manga.source.name, manga.id, chapter.id).coerceIn(pages.indices)
             val downloaded = repository.downloads.entries.value.any {
                 it.key == mangaKey(manga.source.name, manga.id, chapter.id)
             }
@@ -659,6 +709,8 @@ internal class MangaViewModel(
                 }
             }
             currentCoroutineContext().ensureActive()
+            readingAnchor = bookmark?.let { mark -> session.pageKey(index)?.let { it to mark.offset } }
+            repository.activeReadingKey = mangaKey(manga.source.name, manga.id, chapter.id)
             _state.update { it.copy(session = session, pageIndex = index, mode = detected ?: mode) }
         }
     }
@@ -679,18 +731,19 @@ internal class MangaViewModel(
             repository.readingStats.merge(from, to, title, shelf[from]?.completedChapters.orEmpty(), shelf[to]?.completedChapters.orEmpty())
         }
 
-    fun selectPage(index: Int) {
+    fun selectPage(index: Int, completeOnLast: Boolean = true) {
         val state = _state.value
         val session = state.session ?: return
         val page = session.pageAt(index) ?: return
         val chapter = page.chapter
+        repository.activeReadingKey = mangaKey(session.manga.source.name, session.manga.id, chapter.id)
         val lastPage = page.chapterIndex == session.chapterPageCount(chapter.id) - 1
-        if (lastPage) recordChapterCompletion(session, chapter)
+        if (lastPage && completeOnLast) recordChapterCompletion(session, chapter)
         if (chapter.id == state.chapter?.id && page.chapterIndex == state.pageIndex &&
             repository.positions.get(session.manga.source.name, session.manga.id) == MangaPosition(chapter.id, page.chapterIndex)
         ) return
         repository.positions.save(session.manga.source.name, session.manga.id, chapter.id, page.chapterIndex)
-        repository.shelf.markRead(session.manga, chapter.id, lastPage)
+        repository.shelf.markRead(session.manga, chapter.id, lastPage && completeOnLast)
         _state.update { it.copy(chapter = chapter, pageIndex = page.chapterIndex) }
     }
 
@@ -822,6 +875,7 @@ internal class MangaViewModel(
         }
         cancelRequest()
         s.session?.setVisible(emptyList())
+        repository.activeReadingKey = null
         _preloadPrompt.value = false
         val stage = when (s.stage) {
             MangaStage.SOURCES -> return false
@@ -836,6 +890,7 @@ internal class MangaViewModel(
 
     override fun onCleared() {
         _state.value.session?.setVisible(emptyList())
+        repository.activeReadingKey = null
         super.onCleared()
     }
     init {

@@ -20,6 +20,8 @@ internal data class ReaderPreferences(
     val skipCompleted: Boolean = false,
     val autoDownload: Boolean = false, val autoUnmetered: Boolean = true,
     val autoMinFreeMb: Int = 1024, val autoSources: Set<String> = emptySet(), val autoCategories: Set<String> = emptySet(),
+    val volumeInverted: Boolean = false,
+    val autoCleanup: Boolean = false, val cleanupKeep: Int = 3,
 )
 
 internal fun defaultTapZones(): List<ReaderTap> = List(9) { index ->
@@ -46,7 +48,7 @@ internal class MangaReaderPreferences(context: Context) {
             o.optBoolean("notifications", true), o.optBoolean("skipRead", true), o.optBoolean("metadata", true),
             set("excludedSources"), set("excludedCategories"), o.optBoolean("skipCompleted", false),
             o.optBoolean("autoDownload"), o.optBoolean("autoUnmetered", true),
-            o.optInt("autoMinFreeMb", 1024).coerceIn(100, 10240), set("autoSources"), set("autoCategories"))
+            o.optInt("autoMinFreeMb", 1024).coerceIn(100, 10240), set("autoSources"), set("autoCategories"), o.optBoolean("volumeInverted"), o.optBoolean("autoCleanup"), o.optInt("cleanupKeep", 3).coerceIn(0, 1000))
     }.getOrDefault(ReaderPreferences())
 
     fun save(p: ReaderPreferences) {
@@ -59,7 +61,8 @@ internal class MangaReaderPreferences(context: Context) {
             .put("excludedCategories", JSONArray(p.excludedCategories.toList())).put("skipCompleted", p.skipCompleted)
             .put("autoDownload", p.autoDownload).put("autoUnmetered", p.autoUnmetered)
             .put("autoMinFreeMb", p.autoMinFreeMb.coerceIn(100, 10240)).put("autoSources", JSONArray(p.autoSources.toList()))
-            .put("autoCategories", JSONArray(p.autoCategories.toList()))
+            .put("autoCategories", JSONArray(p.autoCategories.toList())).put("volumeInverted", p.volumeInverted)
+            .put("autoCleanup", p.autoCleanup).put("cleanupKeep", p.cleanupKeep.coerceIn(0, 1000))
         prefs.edit().putString("settings", o.toString()).apply()
     }
 }

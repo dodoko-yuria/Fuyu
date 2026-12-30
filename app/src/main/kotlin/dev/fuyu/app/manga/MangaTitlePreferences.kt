@@ -76,7 +76,7 @@ internal class MangaTitlePreferences(context: Context) {
                     obj.optDouble("maxZoom", 4.0).toFloat().coerceIn(1f, 6f),
                     obj.optDouble("readerBrightness", 0.0).toFloat().coerceIn(-1f, 1f),
                     obj.optDouble("contrast", 1.0).toFloat().coerceIn(.5f, 2f),
-                    obj.optDouble("saturation", 1.0).toFloat().coerceIn(0f, 2f)),
+                    obj.optDouble("saturation", 1.0).toFloat().coerceIn(0f, 2f), obj.optBoolean("inverted")),
             )
         }.getOrDefault(TitlePreferences())
     }
@@ -90,7 +90,7 @@ internal class MangaTitlePreferences(context: Context) {
         value.crop?.let { obj.put("crop", it) }
         obj.put("gap", value.display.gap).put("fit", value.display.fit.name).put("maxZoom", value.display.maxZoom)
             .put("readerBrightness", value.display.brightness).put("contrast", value.display.contrast)
-            .put("saturation", value.display.saturation)
+            .put("saturation", value.display.saturation).put("inverted", value.display.inverted)
         prefs.edit().putString(mangaKey(source, id), obj.toString()).apply()
     }
 }

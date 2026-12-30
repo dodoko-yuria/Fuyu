@@ -45,6 +45,7 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
     fun clearAutoDownloadBaseline() = autoChapters.clear()
     val local = LocalMangaStore(context)
     val downloads = MangaDownloads(context)
+    @Volatile var activeReadingKey: String? = null
     val downloadHistory = MangaDownloadHistory(context)
     val pageCache = MangaPageCache(context, host, downloads, local)
     val coverLoader: ImageLoader by lazy {
@@ -54,6 +55,7 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
     }
     val overrides = MangaOverrides(context)
     val bookmarks = MangaBookmarks(context)
+    val bookmarkThumbnails = BookmarkThumbnails(context)
     val updates = MangaUpdates(context)
     val positions = MangaPositions(context)
     val readingStats = MangaReadingStats(context)
@@ -66,7 +68,7 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
     val shelf = MangaShelf(context)
     val categories = LibraryCategories(context)
     val migration = MangaMigration(this)
-    val backup = MangaBackup(context, shelf, categories, bookmarks, updates, overrides, readingStats)
+    val backup = MangaBackup(context, shelf, categories, bookmarks, updates, overrides, readingStats) { sourceSelection }
     val periodicBackup = PeriodicBackup(context, backup)
     val canLoadSourceIcons get() = networkEnabled
 

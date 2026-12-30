@@ -49,7 +49,10 @@ internal class MangaMigration(private val repository: MangaRepository) {
             matches.isNotEmpty() && required.all { it in ids }, matches.size, required.size)
     }
 
-    @Synchronized fun execute(from: Manga, to: Manga, matches: List<ChapterMatch>, move: Boolean) {
+    @Synchronized fun execute(from: Manga, to: Manga, matches: List<ChapterMatch>, move: Boolean) =
+        LibraryMaintenance.exclusive { executeLocked(from, to, matches, move) }
+
+    private fun executeLocked(from: Manga, to: Manga, matches: List<ChapterMatch>, move: Boolean) {
         val fromKey = mangaKey(from.source.name, from.id)
         val toKey = mangaKey(to.source.name, to.id)
         require(fromKey != toKey)

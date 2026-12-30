@@ -22,6 +22,8 @@ class FuyuApp : Application() {
         }
         dev.fuyu.app.manga.MangaUpdateScheduler.schedule(this,
             dev.fuyu.app.manga.MangaReaderPreferences(this).get(), startup = true)
+        dev.fuyu.app.manga.DownloadCleanupScheduler.schedule(this,
+            dev.fuyu.app.manga.MangaReaderPreferences(this).get().autoCleanup)
         startKoin {
             androidContext(this@FuyuApp)
             modules(module {
@@ -30,7 +32,9 @@ class FuyuApp : Application() {
                 viewModel { MangaViewModel(get()) }
             })
         }
-        org.koin.core.context.GlobalContext.get().get<MangaRepository>().periodicBackup.schedule()
+        val repository = org.koin.core.context.GlobalContext.get().get<MangaRepository>()
+        repository.periodicBackup.schedule()
+        dev.fuyu.app.widget.WidgetUpdater.observe(this, repository)
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

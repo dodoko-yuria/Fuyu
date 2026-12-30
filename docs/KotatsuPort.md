@@ -48,7 +48,7 @@ GitHub Actions. Проверки внешних сайтов и учётной �
 | 23 | Ручной экспорт и импорт | `backups/ui/periodical/PeriodicalBackupService.kt`, `PeriodicalBackupSettingsViewModel.kt` | Периодическое резервирование в выбранную папку, проверка и ротация только собственных копий | `readingProgressAndBackupRestore` проверяет формат и восстановление; SAF и JobScheduler требуют проверки на устройстве |
 | 27 | Внешние каталоги рекомендаций | `MangaRecommendations.kt` | Каталог Shikimori удалён по ТЗ; AniList и MangaUpdates остаются отдельными явными источниками | Настройки рекомендаций и список доступных каталогов |
 
-№9, 10, 17, 24–26, 28–33 не входят в перенос. Комментарии, общие рейтинги и
+На первом этапе №9, 10, 17, 24–26, 28–33 не входили в перенос. Комментарии, общие рейтинги и
 передача оценки источников сообществу отсутствуют.
 
 ## Геометрия длинных страниц Webtoon
@@ -72,7 +72,7 @@ PNG-фрагменты, проверяет цвет изображения на 
 
 ## Проверка и ограничения
 
-Сборка и тесты запускаются только в GitHub Actions. Workflow Android UI с
+Обычная сборка и JVM-тесты доступны локально и в GitHub Actions. Существующий workflow Android UI с
 KVM, API 36 и x86_64 запускает `tools/kotatsu_ui_check.sh`, сохраняет снимки
 светлой и AMOLED-тем, лаунчера и запись щипка. Видео собирается из снимков
 экрана с временными метками во время реальных жестов. Это сохраняет изображение
@@ -85,3 +85,35 @@ KVM, API 36 и x86_64 запускает `tools/kotatsu_ui_check.sh`, сохра
 `tools/upgrade_ui_check.sh` устанавливает исходную 0.3.5, создаёт данные
 старого формата и обновляет APK с сохранением данных. Проверяются позиции,
 настройки, библиотека, закладки и скачанные страницы.
+
+## Второй этап
+
+Перенос выполнен с той же ревизии Kotatsu-Redo. Пути Fuyu ниже указаны относительно
+`app/src/main/kotlin/dev/fuyu/app/`. Новые строки доступны на русском и английском.
+Изменения предназначены для обычной сборки в `main`. Публикация релиза и запуск
+проверок интерфейса в этот этап не входят.
+
+| № | Исходник Kotatsu-Redo | Файлы Fuyu | Сценарий и ограничения | JVM-проверка |
+| --- | --- | --- | --- | --- |
+| 9 | `explore/data/SourcePreset.kt`, `SourcePresetsRepository.kt`, `explore/ui/preset/` | `manga/MangaSourceSelection.kt`, `ui/SourceProfilesScreen.kt`, `ui/FuyuSources.kt` | Создание, редактирование, удаление и применение профиля сохраняют языки и идентификаторы источников. Неизвестные идентификаторы остаются в профиле. Данные авторизации не входят в профиль. | `profilesPreserveUnknownAndEmptySelectionsAndDeletingKeepsCurrent` |
+| 26 | `widget/recent/RecentWidgetProvider.kt`, `RecentListFactory.kt`, `widget/shelf/ShelfWidgetProvider.kt`, `widget/WidgetUpdater.kt` | `widget/FuyuWidgets.kt`, `WidgetConfigurationActivity.kt`, `res/layout/widget_fuyu*`, `res/xml/widget_*` | Недавние продолжают чтение, библиотека открывает карточку. Настройки независимы для каждого экземпляра. При защите названия и обложки скрываются. Обновление лаунчера требует Android. | `WidgetPolicyTest` |
+| 30 | `main/ui/protect/ProtectActivity.kt` | `MainActivity.kt`, `lock/AppLockStore.kt`, `lock/LockUi.kt`, `lock/AccessPolicy.kt` | PIN хранится как зашифрованные проверочные данные Android Keystore. Есть ограничение попыток и необязательная биометрия. Внешнее действие ожидает разблокировки. Системные диалоги требуют проверки на устройстве. | `AccessPolicyTest` |
+| 34 | `bookmarks/domain/Bookmark.kt`, `BookmarksRepository.kt`, `backups/data/model/BookmarkBackup.kt` | `manga/MangaBookmarks.kt`, `MangaViewModel.kt`, `MangaReaderScreen.kt`, `MangaBackup.kt`, `MangaMigration.kt` | Закладки страницы сохраняют идентификатор, нулевой индекс и относительное смещение. Старые закладки открывают начало главы. При переносе копии со страницами сохраняют исходную запись, если точное соответствие страницы неизвестно. | `legacyAndPageBookmarksSurviveMergeAndTransfer` |
+| 35 | `bookmarks/ui/adapter/BookmarkLargeAD.kt`, `details/ui/pager/bookmarks/` | `manga/BookmarkThumbnails.kt`, `ui/FuyuBookmarks.kt` | Миниатюра Webtoon показывает область возле отметки. Используется уменьшенное декодирование и ограниченный дисковый кэш. При ошибке остаётся строка с заглушкой. | Проверка идентичности закладок в `StageTwoTest`; декодирование Android не проверяется JVM |
+| 36 | `details/ui/pager/pages/PagesFragment.kt`, `PagesViewModel.kt`, `PageThumbnailAdapter.kt` | `manga/ReaderGalleryUi.kt`, `MangaReaderScreen.kt`, `MangaReaderSession.kt` | Ленивый список текущей главы поддерживает переход, выбор и сброс. Просмотр миниатюр не меняет прогресс чтения. | `selectionOrderingNamesAndPartialExportRetry`, `webtoonChapterBoundariesAndRelativeOffsets` |
+| 37 | `reader/ui/PageSaveHelper.kt`, `details/ui/pager/pages/PagesSavedObserver.kt` | `manga/ReaderGallery.kt`, `ReaderGalleryUi.kt` | Последовательная запись оригиналов с прогрессом, отменой и повтором неудачных страниц. Имена проверяются на совпадения. При ошибке удаляется незавершённая копия. | `selectionOrderingNamesAndPartialExportRetry` |
+| 38 | `core/util/ShareHelper.kt`, `image/ui/ImageActivity.kt` | `manga/ReaderGallery.kt`, `ReaderGalleryUi.kt`, `MangaReaderScreen.kt`, `res/xml/shared_image_paths.xml` | Системное меню получает временные content URI отдельных файлов через FileProvider. Для нескольких файлов используется ACTION_SEND_MULTIPLE. Выдача разрешения получателю зависит от Android. | `selectionOrderingNamesAndPartialExportRetry` проверяет общую логику выбора, системное меню требует устройства |
+| 40 | `reader/domain/ReaderColorFilter.kt` | `manga/ReaderDisplay.kt`, `MangaTitlePreferences.kt`, `MangaReaderSettingsScreen.kt`, `MangaReaderScreen.kt` | Инверсия для тайтла объединена с яркостью, контрастом и насыщенностью. Матрица сохраняет альфа-канал и применяется к изображениям и плиткам. | `inversionPreservesAlphaAndVolumeDirection` |
+| 42 | `reader_navigation_inverted` в настройках читалки Kotatsu-Redo | `manga/MangaReaderPreferences.kt`, `MangaReaderScreen.kt`, `ui/FuyuReaderOptions.kt` | При включённом листании громкостью меняется знак шага. Открытые панели сохраняют системное поведение кнопок. | `inversionPreservesAlphaAndVolumeDirection` |
+| 43 | `default_page_save_dir`, `reader/ui/PageSaveHelper.kt` | `manga/ReaderGallery.kt`, `ui/FuyuStorageSettings.kt` | Системная галерея используется по умолчанию. Отдельная папка выбирается через SAF. При потере доступа экспорт завершается ошибкой до повторного подключения. | `selectionOrderingNamesAndPartialExportRetry` |
+| 44 | `local/domain/DeleteReadChaptersUseCase.kt`, `settings/userdata/storage/ManageDownloadsViewModel.kt` | `manga/DownloadCleanup.kt`, `MangaDownloads.kt`, `ui/FuyuDownloads.kt` | Ручная очистка использует явный статус прочтения. Перед удалением показываются количество и объём, после него фактический результат. История и закладки сохраняются. | `cleanupUsesExplicitReadStatusAndProtectsLastNAndBookmarks`, `interruptedDeletionCanResumeOnlyWithItsOriginalManifest` |
+| 45 | `local/ui/LocalStorageCleanupWorker.kt`, `local/domain/DeleteReadChaptersUseCase.kt` | `manga/DownloadCleanup.kt`, `DownloadCleanupJob.kt`, `MangaDownloads.kt`, `MangaExternalStorage.kt` | Очистка выключена по умолчанию. Один периодический JobScheduler сохраняет последние N прочитанных глав и пропускает закладки, активные операции, импорт и неоднозначные пути. Частичное удаление можно продолжить при сохранённом исходном манифесте. | `cleanupUsesExplicitReadStatusAndProtectsLastNAndBookmarks`, `sharedArchivesAndUnknownSizesAreNeverDoubleCounted`, `interruptedDeletionCanResumeOnlyWithItsOriginalManifest` |
+| 46 | `settings/userdata/storage/ManageDownloadsViewModel.kt` | `ui/FuyuDownloads.kt`, `manga/DownloadCleanup.kt`, `MangaDownloads.kt` | Загрузки сгруппированы по тайтлу. Выбор показывает объём без двойного подсчёта общего файла. Неизвестный размер обозначается отдельно. | `sharedArchivesAndUnknownSizesAreNeverDoubleCounted` |
+
+### Проверка второго этапа
+
+Команды Gradle `:app:testDebugUnitTest` и `:app:assembleDebug` проверяют JVM-логику
+и собирают APK. Тесты `StageTwoTest`, `AccessPolicyTest` и `WidgetPolicyTest`
+используют изолированные данные. Они не подтверждают работу системных диалогов,
+Keystore, SAF, MediaStore, JobScheduler и лаунчера на устройстве. Проверки
+интерфейса не запускались. Существующие процессы CI сохранены.

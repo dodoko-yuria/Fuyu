@@ -6,6 +6,7 @@
         <exclude domain="sharedpref" path="fuyu_cookie_paths.xml" />
         <exclude domain="sharedpref" path="fuyu_source_sessions.xml" />
         <exclude domain="sharedpref" path="fuyu_parser_preferences.xml" />
+        <exclude domain="sharedpref" path="fuyu_app_lock.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="fuyu_shiki_vault.xml" />
@@ -13,5 +14,6 @@
         <exclude domain="sharedpref" path="fuyu_cookie_paths.xml" />
         <exclude domain="sharedpref" path="fuyu_source_sessions.xml" />
         <exclude domain="sharedpref" path="fuyu_parser_preferences.xml" />
+        <exclude domain="sharedpref" path="fuyu_app_lock.xml" />
     </device-transfer>
 </data-extraction-rules>

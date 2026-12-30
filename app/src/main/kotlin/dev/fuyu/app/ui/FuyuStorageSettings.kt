@@ -91,6 +91,26 @@ internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
             }
         }
     }
+    PageExportSettings()
+    val reader by vm.readerPreferences.collectAsStateWithLifecycle()
+    ReaderSwitch(R.string.fuyu_auto_cleanup, reader.autoCleanup) { vm.setReaderPreferences(reader.copy(autoCleanup = it)) }
+    if (reader.autoCleanup) {
+        var keepDialog by remember { mutableStateOf(false) }
+        ListItem(headlineContent = { Text(uiText(R.string.fuyu_cleanup_keep, reader.cleanupKeep)) },
+            modifier = Modifier.clickable { keepDialog = true })
+        if (keepDialog) {
+            var value by remember { mutableStateOf(reader.cleanupKeep.toString()) }
+            val count = value.toIntOrNull()?.takeIf { it in 0..1000 }
+            FuyuAlertDialog(onDismissRequest = { keepDialog = false }, title = { Text(uiText(R.string.fuyu_cleanup_keep_title)) },
+                text = { OutlinedTextField(value, { if (it.length <= 4 && it.all(Char::isDigit)) value = it },
+                    singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)) },
+                confirmButton = { TextButton(enabled = count != null, onClick = {
+                    vm.setReaderPreferences(reader.copy(cleanupKeep = requireNotNull(count))); keepDialog = false
+                }) { Text(uiText(R.string.network_save)) } },
+                dismissButton = { TextButton(onClick = { keepDialog = false }) { Text(uiText(R.string.action_cancel)) } })
+        }
+    }
     SectionTitle(uiText(R.string.fuyu_downloads))
     ListItem(headlineContent = { Text(uiText(R.string.port_storage_folder)) },
         leadingContent = { SettingsIcon(Icons.Default.Folder) },
@@ -190,4 +210,43 @@ internal fun DeleteDataSettings(vm: MangaViewModel) {
             }
         }) { Text(uiText(R.string.action_delete)) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(uiText(R.string.action_cancel)) } })
+}
+
+@Composable
+private fun PageExportSettings() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val exports = remember(context) { dev.fuyu.app.manga.ReaderImageExports(context) }
+    var tree by remember { mutableStateOf(exports.tree) }
+    var error by remember { mutableStateOf(false) }
+    var choose by remember { mutableStateOf(false) }
+    fun setTree(uri: Uri?) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { exports.setTree(uri) }
+                tree = exports.tree
+                error = false
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = true }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) setTree(it) }
+    SectionTitle(uiText(R.string.fuyu_page_export_folder))
+    ListItem(headlineContent = { Text(uiText(R.string.fuyu_page_export_folder)) },
+        supportingContent = { Text(folderLabel(tree) ?: uiText(R.string.fuyu_system_gallery)) },
+        leadingContent = { SettingsIcon(Icons.Default.PhotoLibrary) }, modifier = Modifier.clickable { choose = true })
+    val accessible = tree?.let { raw ->
+        context.contentResolver.persistedUriPermissions.any { it.uri.toString() == raw && it.isReadPermission && it.isWritePermission }
+    } ?: true
+    if (!accessible || error) {
+        Text(uiText(R.string.storage_access_error), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = { picker.launch(tree?.let(Uri::parse)) }, modifier = Modifier.padding(horizontal = 16.dp)) {
+            Text(uiText(R.string.storage_reconnect))
+        }
+    }
+    if (choose) FuyuAlertDialog(onDismissRequest = { choose = false }, title = { Text(uiText(R.string.fuyu_page_export_folder)) },
+        text = { Column {
+            TextButton(onClick = { choose = false; setTree(null) }) { Text(uiText(R.string.fuyu_system_gallery)) }
+            TextButton(onClick = { choose = false; picker.launch(tree?.let(Uri::parse)) }) { Text(uiText(R.string.port_choose_folder)) }
+        } }, confirmButton = { TextButton(onClick = { choose = false }) { Text(uiText(R.string.action_cancel)) } })
 }

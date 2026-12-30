@@ -5,4 +5,5 @@
     <exclude domain="sharedpref" path="fuyu_cookie_paths.xml" />
     <exclude domain="sharedpref" path="fuyu_source_sessions.xml" />
     <exclude domain="sharedpref" path="fuyu_parser_preferences.xml" />
+    <exclude domain="sharedpref" path="fuyu_app_lock.xml" />
 </full-backup-content>
