@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0
+
 - Restore the public Shikimori recommendation catalog with explicit opt-in and isolated requests.
 - Add scoped search history, local suggestions, random catalog selection, related works and local recommendation ranking.
 - Add Wi-Fi-only recommendations and optional recommendation notifications.
