@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.7.1
+
+- Open global search directly from the History toolbar and keep sorting and appearance in its menu.
+- Keep winter title snow caps visible while the History menu is open.
+
 ## 0.7.0
 
 - Add seven color schemes, including three winter palettes with animated snowfall and snow on top bar titles.
