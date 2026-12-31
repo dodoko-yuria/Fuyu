@@ -171,7 +171,7 @@ internal fun BatchMigrationScreen(source: ParserMangaSource, vm: MangaViewModel,
                     if (retry) Button(onClick = {
                         runWork {
                             for (row in rows.filter { it.confirmed && results[it.entry.key] in setOf(null, "error") }) {
-                                ensureActive()
+                                currentCoroutineContext().ensureActive()
                                 results[row.entry.key] = try { vm.applyBatch(row) }
                                     catch (e: CancellationException) { throw e } catch (_: Exception) { "error" }
                             }
@@ -196,7 +196,7 @@ internal fun BatchMigrationScreen(source: ParserMangaSource, vm: MangaViewModel,
                 runWork {
                     val chosen = rows.filter { it.confirmed }
                     for (row in chosen) {
-                        ensureActive()
+                        currentCoroutineContext().ensureActive()
                         results[row.entry.key] = try { vm.applyBatch(row) }
                             catch (e: CancellationException) { throw e } catch (_: Exception) { "error" }
                     }
