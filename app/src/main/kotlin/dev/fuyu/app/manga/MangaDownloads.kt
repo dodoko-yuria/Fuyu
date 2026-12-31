@@ -152,39 +152,45 @@ internal class MangaDownloads(context: Context) {
             }
             try {
             check(directory.exists() || directory.mkdirs())
-            val staging = File(directory, ".$key-${UUID.randomUUID()}")
-            check(staging.mkdir())
-            try {
-                val slots = DownloadSlots()
-                val outputFormat = format
-                var bytes = 0L
-                val pageData = JSONArray()
-                pages.forEachIndexed { index, page ->
+            val outputFormat = format
+            val staging = File(directory, ".$key.partial")
+            val identity = downloadIdentity(manga.source.name, manga.id, chapter.id, chapter.url,
+                outputFormat, session, pages.map { it.id to it.url })
+            val partial = DownloadPartial(staging, identity)
+            val slots = DownloadSlots()
+            var bytes = 0L
+            val pageData = JSONArray()
+            pages.forEachIndexed { index, page ->
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val target = partial.verified(index) ?: run {
                     val cached = cache.load(chapter, page, slots)
-                    val ext = imageExtension(cached.file)
-                    val name = "%05d.%s".format(java.util.Locale.ROOT, index + 1, ext)
-                    val target = File(staging, name)
-                    cached.file.copyTo(target); bytes += target.length()
-                    pageData.put(JSONObject().put("id", page.id).put("url", page.url).put("preview", page.preview).put("file", name))
-                    progress(index + 1, pages.size)
+                    partial.add(index, cached.file, imageExtension(cached.file))
                 }
-                val chapters = JSONArray().apply {
-                    manga.chapters.orEmpty().forEach { c ->
-                        put(JSONObject().put("id", c.id).put("title", c.title ?: JSONObject.NULL)
-                            .put("number", c.number.takeIf { it.isFinite() }?.toDouble() ?: -1.0)
-                            .put("volume", c.volume).put("url", c.url).put("scanlator", c.scanlator ?: JSONObject.NULL)
-                            .put("date", c.uploadDate).put("branch", c.branch ?: JSONObject.NULL))
-                    }
+                bytes += target.length()
+                pageData.put(JSONObject().put("id", page.id).put("url", page.url).put("preview", page.preview).put("file", target.name))
+                progress(index + 1, pages.size)
+            }
+            val chapters = JSONArray().apply {
+                manga.chapters.orEmpty().forEach { c ->
+                    put(JSONObject().put("id", c.id).put("title", c.title ?: JSONObject.NULL)
+                        .put("number", c.number.takeIf { it.isFinite() }?.toDouble() ?: -1.0)
+                        .put("volume", c.volume).put("url", c.url).put("scanlator", c.scanlator ?: JSONObject.NULL)
+                        .put("date", c.uploadDate).put("branch", c.branch ?: JSONObject.NULL))
                 }
-                val entry = MangaDownload(ShelfEntry.from(manga, false, 0), chapter.id, chapter.url,
-                    chapter.title?.takeIf { it.isNotBlank() } ?: chapter.numberString().orEmpty(), pages.size, bytes, System.currentTimeMillis(),
-                    format = outputFormat)
-                val manifest = JSONObject().put("download", entry.json()).put("chapters", chapters).put("pages", pageData)
-                    .put("description", manga.description.orEmpty()).put("sourceSession", session)
-                File(staging, "manifest.json").writeText(manifest.toString())
+            }
+            val entry = MangaDownload(ShelfEntry.from(manga, false, 0), chapter.id, chapter.url,
+                chapter.title?.takeIf { it.isNotBlank() } ?: chapter.numberString().orEmpty(), pages.size, bytes, System.currentTimeMillis(),
+                format = outputFormat)
+            val manifest = JSONObject().put("download", entry.json()).put("chapters", chapters).put("pages", pageData)
+                .put("description", manga.description.orEmpty()).put("sourceSession", session)
+            // Publish from a separate directory. A failed SAF copy or archive leaves verified pages intact.
+            val publish = File(directory, ".publish-$key-${UUID.randomUUID()}")
+            check(publish.mkdir())
+            try {
+                File(publish, "manifest.json").writeText(manifest.toString())
+                val files = (0 until pageData.length()).map { File(staging, pageName(pageData.getJSONObject(it))) }
                 if (outputFormat == DownloadFormat.CBZ) {
-                    val archive = File(staging, "chapter.cbz")
-                    val files = (0 until pageData.length()).map { File(staging, pageName(pageData.getJSONObject(it))) }
+                    val archive = File(publish, "chapter.cbz")
                     java.util.zip.ZipOutputStream(archive.outputStream().buffered()).use { zip ->
                         files.forEach { image ->
                             kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -196,18 +202,30 @@ internal class MangaDownloads(context: Context) {
                     java.util.zip.ZipFile(archive).use { zip ->
                         require(files.all { zip.getEntry(it.name)?.size == it.length() })
                     }
-                    files.forEach { check(it.delete()) }
+                } else {
+                    files.forEach {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        it.copyTo(File(publish, it.name))
+                    }
                 }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val tree = external.tree
-                val folder = if (tree != null) external.copyFrom(staging, tree, key) else null
+                val folder = if (tree != null) external.copyFrom(publish, tree, key) else null
                 val dest = File(directory, key)
                 synchronized(this@MangaDownloads) {
-                    if (folder == null) check(!dest.exists() && staging.renameTo(dest)) { "Could not save chapter" }
+                    if (folder == null) check(!dest.exists() && publish.renameTo(dest)) { "Could not save chapter" }
                     save(listOf(entry.copy(externalFolder = folder)) + _entries.value.filterNot { it.key == key })
                 }
-            } finally { staging.deleteRecursively() }
+                staging.deleteRecursively()
+            } finally { publish.deleteRecursively() }
             } finally { active.remove(key) }
         }
+
+    fun discardPartial(key: String) {
+        synchronized(this) {
+            if (key !in active && key.matches(Regex("[a-f0-9]{64}"))) File(directory, ".$key.partial").deleteRecursively()
+        }
+    }
 
     /** Copy and verify before changing the index. The old copy is removed only after the index is durable. */
     suspend fun moveStorage(tree: String?, progress: (Int, Int) -> Unit): Int = withContext(Dispatchers.IO) {

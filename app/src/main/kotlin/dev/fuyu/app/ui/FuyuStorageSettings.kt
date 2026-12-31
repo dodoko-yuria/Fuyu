@@ -115,10 +115,10 @@ internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
     ListItem(headlineContent = { Text(uiText(R.string.port_storage_folder)) },
         leadingContent = { SettingsIcon(Icons.Default.Folder) },
         supportingContent = { Text(folderLabel(tree) ?: if (tree == null) uiText(R.string.storage_internal) else uiText(R.string.reading_storage_unknown)) },
-        modifier = Modifier.clickable(enabled = !moving && tasks.isEmpty()) { choose = true })
+        modifier = Modifier.settingsAnchor(R.string.port_storage_folder).clickable(enabled = !moving && tasks.isEmpty()) { choose = true })
     ListItem(headlineContent = { Text(uiText(R.string.kt_download_format)) },
         supportingContent = { Text(uiText(if (format == DownloadFormat.CBZ) R.string.kt_format_cbz else R.string.kt_format_folder)) },
-        leadingContent = { SettingsIcon(Icons.Default.Inventory2) }, modifier = Modifier.clickable { formatDialog = true })
+        leadingContent = { SettingsIcon(Icons.Default.Inventory2) }, modifier = Modifier.settingsAnchor(R.string.kt_download_format).clickable { formatDialog = true })
     if (formatDialog) FuyuAlertDialog(onDismissRequest = { formatDialog = false },
         title = { Text(uiText(R.string.kt_download_format)) },
         text = { Column {
@@ -130,7 +130,7 @@ internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
     ListItem(headlineContent = { Text(uiText(R.string.port_verify)) },
         supportingContent = { Text(uiText(R.string.port_verify_hint)) },
         leadingContent = { SettingsIcon(Icons.Default.Build) },
-        modifier = Modifier.clickable(enabled = !moving && tasks.isEmpty() && !checking) {
+        modifier = Modifier.settingsAnchor(R.string.port_verify).clickable(enabled = !moving && tasks.isEmpty() && !checking) {
             checking = true
             scope.launch {
                 try {
@@ -195,7 +195,7 @@ internal fun DeleteDataSettings(vm: MangaViewModel) {
     ListItem(headlineContent = { Text(uiText(R.string.fuyu_clear_cache)) },
         supportingContent = { Text(uiText(R.string.fuyu_cache_hint)) },
         leadingContent = { SettingsIcon(Icons.Default.CleaningServices) },
-        modifier = Modifier.clickable(enabled = !busy) { confirm = true })
+        modifier = Modifier.settingsAnchor(R.string.fuyu_clear_cache).clickable(enabled = !busy) { confirm = true })
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     DownloadInventory(vm)
     if (confirm) FuyuAlertDialog(onDismissRequest = { confirm = false },
@@ -234,7 +234,7 @@ private fun PageExportSettings() {
     SectionTitle(uiText(R.string.fuyu_page_export_folder))
     ListItem(headlineContent = { Text(uiText(R.string.fuyu_page_export_folder)) },
         supportingContent = { Text(folderLabel(tree) ?: uiText(R.string.fuyu_system_gallery)) },
-        leadingContent = { SettingsIcon(Icons.Default.PhotoLibrary) }, modifier = Modifier.clickable { choose = true })
+        leadingContent = { SettingsIcon(Icons.Default.PhotoLibrary) }, modifier = Modifier.settingsAnchor(R.string.fuyu_page_export_folder).clickable { choose = true })
     val accessible = tree?.let { raw ->
         context.contentResolver.persistedUriPermissions.any { it.uri.toString() == raw && it.isReadPermission && it.isWritePermission }
     } ?: true

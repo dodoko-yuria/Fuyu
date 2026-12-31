@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_orientation_system">Системная</string>
+    <string name="reader_orientation_portrait">Портретная</string>
+    <string name="reader_orientation_landscape">Альбомная</string>
+    <string name="reader_orientation_lock">Зафиксировать текущую</string>
+    <string name="reader_erase_gesture">Жест скрытия изображений</string>
+    <string name="reader_adaptive_pace">Подстраиваться под мой темп</string>
+    <string name="reader_pace_learning">Обучение темпу: %1$d/%2$d</string>
+    <string name="reader_pace_ready">Темп определён</string>
+    <string name="reader_hidden_images">Скрытые изображения</string>
+    <string name="reader_erase_tutorial">Показать инструкцию</string>
+    <string name="reader_erase_hint">Проведите пальцем несколько раз влево и вправо по фрагменту. Настройте рамку и подтвердите скрытие.</string>
+    <string name="reader_hide_forever">Скрыть навсегда</string>
+    <string name="reader_hide_repeat">Скрывать повторы</string>
+    <string name="reader_hide_local">Только на этой странице</string>
+    <string name="reader_hide_remove">Вернуть изображение</string>
+    <string name="reader_hidden_empty">Нет скрытых изображений</string>
+    <string name="reader_erase_select">Выберите область для скрытия</string>
+    <string name="download_pause">Пауза</string>
+    <string name="download_paused">Приостановлено</string>
+    <string name="download_resume">Продолжить</string>
+    <string name="download_pause_all">Приостановить очередь</string>
+    <string name="download_resume_all">Продолжить очередь</string>
+    <string name="download_branch">Скачать выбранную ветку</string>
+    <string name="settings_search">Поиск настроек</string>
+    <string name="chapters_grid">Сетка глав</string>
+    <string name="chapters_list">Список глав</string>
+</resources>

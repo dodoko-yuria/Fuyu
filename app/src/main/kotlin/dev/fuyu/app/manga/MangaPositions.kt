@@ -33,6 +33,13 @@ internal class MangaPositions(context: Context) {
     fun page(source: String, mangaId: Long, chapterId: Long): Int =
         prefs.getInt("page:${mangaKey(source, mangaId, chapterId)}", 0).coerceAtLeast(0)
 
+    fun offset(source: String, mangaId: Long, chapterId: Long, pageId: Long): Float =
+        prefs.getFloat("offset:" + mangaKey(source, mangaId, chapterId, pageId), 0f).coerceIn(0f, 1f)
+
+    fun saveOffset(source: String, mangaId: Long, chapterId: Long, pageId: Long, fraction: Float) {
+        prefs.edit().putFloat("offset:" + mangaKey(source, mangaId, chapterId, pageId), fraction.coerceIn(0f, 1f)).apply()
+    }
+
     fun save(source: String, mangaId: Long, chapterId: Long, pageIndex: Int) {
         val key = mangaKey(source, mangaId)
         prefs.edit()

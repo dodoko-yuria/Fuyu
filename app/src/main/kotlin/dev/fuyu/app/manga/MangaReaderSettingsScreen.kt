@@ -5,7 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,7 +28,12 @@ internal fun MangaReaderSettingsScreen(
     onBack: () -> Unit,
 ) {
     val preferences by vm.readerPreferences.collectAsStateWithLifecycle()
-    BackHandler { onBack() }
+    var hidden by rememberSaveable { mutableStateOf(false) }
+    BackHandler { if (hidden) hidden = false else onBack() }
+    if (hidden) {
+        HiddenImagesScreen { hidden = false }
+        return
+    }
     SettingsScaffold(uiText(R.string.manga_reader_appearance), onBack) {
         SectionTitle(uiText(R.string.fuyu_reader_mode))
         ReaderModeSelector(state.mode, vm::setMode)
@@ -68,7 +74,7 @@ internal fun MangaReaderSettingsScreen(
         }
 
         SectionTitle(uiText(R.string.reader_defaults))
-        ReaderOptionsSection(vm)
+        ReaderOptionsSection(vm) { hidden = true }
         TextButton(onClick = vm::resetTitleReader, modifier = Modifier.padding(16.dp)) {
             Text(uiText(R.string.settings_reset))
         }

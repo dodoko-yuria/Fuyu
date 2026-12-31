@@ -258,8 +258,60 @@ internal class MangaViewModel(
         _pendingDownloads.value = emptyList()
         pending.forEach { enqueueChapters(it.manga, it.chapters) }
     }
-    fun cancelAllDownloads() { downloadJobs.values.toList().forEach { it.cancel() } }
+    val unfinishedDownloads = repository.downloadHistory.unfinished
+    val downloadQueuePaused = repository.downloadHistory.queuePaused
+    private val cancelledDownloads = mutableSetOf<String>()
+    private val resumingDownloads = mutableSetOf<String>()
+
+    fun pauseDownload(key: String) {
+        val record = unfinishedDownloads.value.find { it.key == key } ?: return
+        repository.downloadHistory.start(record.copy(status = "paused"))
+        downloadJobs[key]?.cancel()
+    }
+    fun pauseDownloadQueue() {
+        repository.downloadHistory.setQueuePaused(true)
+        unfinishedDownloads.value.filter { it.status != "paused" }.forEach {
+            repository.downloadHistory.start(it.copy(status = "queued"))
+        }
+        downloadJobs.values.toList().forEach { it.cancel() }
+    }
+    fun resumeDownloadQueue() {
+        repository.downloadHistory.setQueuePaused(false)
+        unfinishedDownloads.value.filter { resumeAfterQueuePause(it.status) }.forEach { resumeDownload(it.key) }
+    }
+    fun cancelAllDownloads() { unfinishedDownloads.value.map { it.key }.forEach(::cancelDownload) }
     fun clearCompletedDownloads() = repository.downloadHistory.clearCompleted()
+
+    fun resumeDownload(key: String) {
+        val record = unfinishedDownloads.value.find { it.key == key } ?: return
+        if (!resumingDownloads.add(key)) return
+        if (downloadQueuePaused.value) {
+            repository.downloadHistory.start(record.copy(status = "queued"))
+            resumingDownloads.remove(key)
+            return
+        }
+        repository.downloadHistory.start(record.copy(status = "resuming"))
+        viewModelScope.launch {
+            try {
+                downloadJobs[key]?.join()
+                downloadJobs.remove(key)
+                _tasks.update { it - key }
+                if (unfinishedDownloads.value.none { it.key == key && it.status == "resuming" } || downloadQueuePaused.value) return@launch
+                val manga = repository.restore(record.entry) ?: error("Source unavailable")
+                val details = repository.details(manga)
+                val chapter = details.chapters.orEmpty().find { it.id == record.chapterId } ?: error("Chapter unavailable")
+                if (unfinishedDownloads.value.none { it.key == key && it.status == "resuming" } || downloadQueuePaused.value) return@launch
+                val wait = _readerPreferences.value.downloads == NetworkPolicy.UNMETERED &&
+                    (!repository.hasNetwork() || repository.metered())
+                enqueueChapters(details, listOf(chapter), waitForNetwork = wait, restoring = true)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                val current = unfinishedDownloads.value.find { it.key == key }
+                if (current?.status == "resuming") repository.downloadHistory.finish(current.copy(status = "failed", time = System.currentTimeMillis()))
+                _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_operation_failed))
+            } finally { resumingDownloads.remove(key) }
+        }
+    }
     fun retryDownload(item: DownloadResult) {
         viewModelScope.launch {
             try {
@@ -288,15 +340,18 @@ internal class MangaViewModel(
         enqueueChapters(manga, chapters)
     }
 
-    private fun enqueueChapters(manga: Manga, chapters: List<MangaChapter>, waitForNetwork: Boolean = false) {
+    private fun enqueueChapters(manga: Manga, chapters: List<MangaChapter>, waitForNetwork: Boolean = false, restoring: Boolean = false) {
         chapters.distinctBy { it.id }.forEach { chapter ->
             val key = mangaKey(manga.source.name, manga.id, chapter.id)
-            if (key in downloadJobs || repository.downloads.entries.value.any { it.key == key }) return@forEach
+            if (key in downloadJobs || repository.downloads.entries.value.any { it.key == key } ||
+                (!restoring && unfinishedDownloads.value.any { it.key == key })) return@forEach
             val task = MangaDownloadTask(key, ShelfEntry.from(manga, false, 0), chapter.title ?: chapter.numberString().orEmpty(),
                 0, 0, chapter.id, waitingForNetwork = waitForNetwork)
-            _tasks.update { it + (key to task) }
-            val record = DownloadResult(ShelfEntry.from(manga, false, 0), chapter.id, task.chapter, "pending", System.currentTimeMillis())
+            val record = DownloadResult(ShelfEntry.from(manga, false, 0), chapter.id, task.chapter,
+                if (downloadQueuePaused.value) "queued" else "pending", System.currentTimeMillis())
             repository.downloadHistory.start(record)
+            if (downloadQueuePaused.value) return@forEach
+            _tasks.update { it + (key to task) }
             var started = false
             val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 started = true
@@ -311,15 +366,34 @@ internal class MangaViewModel(
                             _tasks.update { current -> current[key]?.let { current + (key to it.copy(done = done, total = total)) } ?: current }
                         }
                     }
-                } catch (e: CancellationException) { outcome = "cancelled"; throw e }
+                } catch (e: CancellationException) { outcome = "interrupted"; throw e }
                 catch (_: Exception) { outcome = "failed"; _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.fuyu_operation_failed)) }
-                finally { repository.downloadHistory.finish(record.copy(status = outcome, time = System.currentTimeMillis())) }
+                finally {
+                    val current = unfinishedDownloads.value.find { it.key == key }
+                    val completed = repository.downloads.entries.value.any { it.key == key }
+                    if (current != null && (completed || current.status !in setOf("paused", "queued"))) {
+                        val status = when {
+                            completed -> "completed"
+                            key in cancelledDownloads -> "cancelled"
+                            else -> outcome
+                        }
+                        repository.downloadHistory.finish(record.copy(status = status, time = System.currentTimeMillis()))
+                    }
+                }
             }
             downloadJobs[key] = job
             job.invokeOnCompletion {
-                if (!started) repository.downloadHistory.finish(record.copy(status = "cancelled", time = System.currentTimeMillis()))
                 viewModelScope.launch {
+                    if (!started) {
+                        val current = unfinishedDownloads.value.find { it.key == key }
+                        if (current?.status == "pending") repository.downloadHistory.finish(current.copy(
+                            status = if (key in cancelledDownloads) "cancelled" else "interrupted"))
+                    }
                     if (downloadJobs[key] === job) { downloadJobs.remove(key); _tasks.update { it - key } }
+                    if (key in cancelledDownloads) {
+                        repository.downloads.discardPartial(key)
+                        cancelledDownloads.remove(key)
+                    }
                 }
             }
             job.start()
@@ -349,7 +423,20 @@ internal class MangaViewModel(
         }
     }
 
-    fun cancelDownload(key: String) { downloadJobs[key]?.cancel() }
+    fun cancelDownload(key: String) {
+        val record = unfinishedDownloads.value.find { it.key == key } ?: return
+        cancelledDownloads.add(key)
+        val job = downloadJobs[key]
+        if (job != null) {
+            // Cancellation takes precedence over an earlier pause.
+            repository.downloadHistory.start(record.copy(status = "pending"))
+            job.cancel()
+        } else {
+            repository.downloadHistory.finish(record.copy(status = "cancelled", time = System.currentTimeMillis()))
+            repository.downloads.discardPartial(key)
+            cancelledDownloads.remove(key)
+        }
+    }
     fun removeDownload(key: String) {
         if (_movingDownloads.value) return
         viewModelScope.launch {
@@ -367,13 +454,31 @@ internal class MangaViewModel(
     suspend fun bookmarkThumbnail(mark: MangaBookmark) = repository.bookmarkThumbnails.load(repository, mark)
     fun toggleBookmark(manga: Manga, chapter: MangaChapter) = repository.bookmarks.toggle(manga, chapter)
     private var readingAnchor: Pair<String, Float>? = null
+    private data class OffsetTarget(val source: String, val manga: Long, val chapter: Long, val page: Long)
+    private var offsetTarget: OffsetTarget? = null
+    private var lastOffsetWrite = 0L
+    private fun flushReaderOffset() {
+        val target = offsetTarget ?: return
+        val fraction = readingAnchor?.second ?: return
+        repository.positions.saveOffset(target.source, target.manga, target.chapter, target.page, fraction)
+        lastOffsetWrite = android.os.SystemClock.elapsedRealtime()
+    }
     fun recordPageOffset(session: MangaReaderSession, index: Int, offset: Float) {
+        val page = session.pageAt(index) ?: return
         val key = session.pageKey(index) ?: return
+        val target = OffsetTarget(session.manga.source.name, session.manga.id, page.chapter.id, page.page.id)
+        if (offsetTarget != null && offsetTarget != target) flushReaderOffset()
+        val changed = offsetTarget != target
+        offsetTarget = target
         readingAnchor = key to offset.coerceIn(0f, 1f)
+        if (changed || android.os.SystemClock.elapsedRealtime() - lastOffsetWrite >= 500) flushReaderOffset()
     }
     fun readerOffset(session: MangaReaderSession, chapterId: Long, index: Int): Float {
         val global = session.pageIndex(chapterId, index) ?: return 0f
-        return pageOffsetFor(readingAnchor, session.pageKey(global))
+        val page = session.pageAt(global) ?: return 0f
+        val key = session.pageKey(global)
+        return readingAnchor?.takeIf { it.first == key }?.second ?:
+            repository.positions.offset(session.manga.source.name, session.manga.id, chapterId, page.page.id)
     }
     fun togglePageBookmark(session: MangaReaderSession, chapterId: Long, index: Int) {
         val global = session.pageIndex(chapterId, index) ?: return
@@ -796,7 +901,12 @@ internal class MangaViewModel(
                 }
             }
             currentCoroutineContext().ensureActive()
-            readingAnchor = bookmark?.let { mark -> session.pageKey(index)?.let { it to mark.offset } }
+            offsetTarget = null
+            val ref = session.pageAt(index)
+            val fraction = bookmark?.offset ?: ref?.let {
+                repository.positions.offset(manga.source.name, manga.id, chapter.id, it.page.id)
+            } ?: 0f
+            readingAnchor = session.pageKey(index)?.let { it to fraction }
             repository.activeReadingKey = mangaKey(manga.source.name, manga.id, chapter.id)
             _state.update { it.copy(session = session, pageIndex = index, mode = detected ?: mode) }
         }
@@ -970,6 +1080,7 @@ internal class MangaViewModel(
             }
         }
         cancelRequest()
+        if (s.stage == MangaStage.READER) { flushReaderOffset(); offsetTarget = null }
         s.session?.setVisible(emptyList())
         repository.activeReadingKey = null
         _preloadPrompt.value = false
@@ -985,14 +1096,15 @@ internal class MangaViewModel(
     }
 
     override fun onCleared() {
+        flushReaderOffset()
         _state.value.session?.setVisible(emptyList())
         repository.activeReadingKey = null
         super.onCleared()
     }
     init {
-        // A process death leaves pending records behind. Keep them available for an explicit retry.
-        repository.downloadHistory.interrupted().forEach {
-            repository.downloadHistory.finish(it.copy(status = "interrupted", time = System.currentTimeMillis()))
+        // Pending work remains resumable after process death. Explicit pauses survive unchanged.
+        repository.downloadHistory.interrupted().filter { it.status == "pending" }.forEach {
+            repository.downloadHistory.start(it.copy(status = "interrupted"))
         }
     }
 

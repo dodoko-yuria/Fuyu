@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.ui.graphics.vector.ImageVector
 
 import dev.fuyu.app.uiText
+import dev.fuyu.app.ui.settingsAnchor
 import dev.fuyu.app.ui.SectionTitle
 import dev.fuyu.app.R
 
@@ -83,13 +84,13 @@ fun AppearanceSection(prefs: AppThemePrefs) {
     AppearanceChoice(Icons.Default.Palette, uiText(R.string.ui_405), mode, themes, onSelect = prefs::setMode)
     var orderOpen by remember { mutableStateOf(false) }
     ListItem(headlineContent = { Text(uiText(R.string.main_tabs_order)) },
-            leadingContent = { SettingsIcon(Icons.Default.Reorder) }, modifier = Modifier.clickable { orderOpen = true })
+            leadingContent = { SettingsIcon(Icons.Default.Reorder) }, modifier = Modifier.settingsAnchor(R.string.main_tabs_order).clickable { orderOpen = true })
     if (orderOpen) MainTabOrderDialog(prefs) { orderOpen = false }
     val schedule by prefs.schedule.collectAsStateWithLifecycle()
     val dayHour by prefs.dayHour.collectAsStateWithLifecycle()
     val nightHour by prefs.nightHour.collectAsStateWithLifecycle()
     ListItem(headlineContent = { Text(uiText(R.string.theme_schedule)) },
-            leadingContent = { SettingsIcon(Icons.Default.Schedule) }, trailingContent = { Switch(schedule, prefs::setSchedule) })
+            leadingContent = { SettingsIcon(Icons.Default.Schedule) }, trailingContent = { Switch(schedule, prefs::setSchedule) }, modifier = Modifier.settingsAnchor(R.string.theme_schedule))
     if (schedule) {
         SettingsLabel(Icons.Default.LightMode, modifier = Modifier.padding(horizontal = 16.dp)) { Text(uiText(R.string.theme_day_hour, dayHour)) }
         androidx.compose.material3.Slider(dayHour.toFloat(), { prefs.setDayHour(it.toInt()) }, valueRange = 0f..23f, steps = 22, modifier = Modifier.padding(horizontal = 16.dp))
@@ -160,7 +161,7 @@ private fun AppearanceChoice(
         headlineContent = { Text(title) },
         leadingContent = { SettingsIcon(icon) },
         supportingContent = { Text(items.firstOrNull { it.first == current }?.second.orEmpty()) },
-        modifier = Modifier.clickable(onClick = { open = true }),
+        modifier = Modifier.settingsAnchor(title).clickable(onClick = { open = true }),
     )
     if (open) SettingsRadioDialog(
         title = title,

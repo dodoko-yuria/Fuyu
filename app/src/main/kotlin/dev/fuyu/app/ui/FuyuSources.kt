@@ -141,10 +141,12 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
         return
     }
     if (languages) {
+        val closeLanguages = { languages = false }
+        BackHandler(onBack = closeLanguages)
         var draft by remember { mutableStateOf(visibleLanguages) }
         Scaffold(topBar = {
             TopAppBar(title = { Text(uiText(R.string.ui_296)) },
-                navigationIcon = { IconButton(onClick = { languages = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
+                navigationIcon = { IconButton(onClick = closeLanguages) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
                 actions = { TextButton(onClick = { vm.sourceSelection.setLanguages(draft); languages = false }) { Text(uiText(R.string.ui_162)) } })
         }) { pad ->
             LazyColumn(Modifier.padding(pad)) {

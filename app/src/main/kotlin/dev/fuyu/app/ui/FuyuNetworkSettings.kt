@@ -134,7 +134,7 @@ private fun NetworkSettingRow(icon: ImageVector, label: Int, summary: String?, o
     ListItem(headlineContent = { Text(uiText(label)) },
         leadingContent = { SettingsIcon(icon) },
         supportingContent = if (summary == null) null else { { Text(summary) } },
-        modifier = Modifier.clickable(onClick = onClick))
+        modifier = Modifier.settingsAnchor(label).clickable(onClick = onClick))
 }
 
 private fun dnsLabel(provider: SourceDns): String = when (provider) {

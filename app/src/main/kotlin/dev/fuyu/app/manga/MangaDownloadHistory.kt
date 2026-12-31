@@ -5,6 +5,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 
 internal data class DownloadResult(val entry: ShelfEntry, val chapterId: Long, val chapter: String,
     val status: String, val time: Long) {
@@ -25,6 +26,14 @@ internal class MangaDownloadHistory(context: Context) {
         (0 until array.length()).mapNotNull { runCatching { DownloadResult.from(array.getJSONObject(it)) }.getOrNull() }
     }.getOrDefault(emptyList())
     private var pending = load("pending")
+    private val _unfinished = MutableStateFlow(pending)
+    val unfinished = _unfinished.asStateFlow()
+    private val _queuePaused = MutableStateFlow(prefs.getBoolean("queuePaused", false))
+    val queuePaused = _queuePaused.asStateFlow()
+    @Synchronized fun setQueuePaused(value: Boolean) {
+        check(prefs.edit().putBoolean("queuePaused", value).commit())
+        _queuePaused.value = value
+    }
     private val _results = kotlinx.coroutines.flow.MutableStateFlow(load("results"))
     val results = _results.asStateFlow()
     fun interrupted(): List<DownloadResult> = synchronized(this) { pending.toList() }
@@ -34,10 +43,12 @@ internal class MangaDownloadHistory(context: Context) {
     @Synchronized fun start(item: DownloadResult) {
         pending = pending.filterNot { it.key == item.key } + item
         write("pending", pending)
+        _unfinished.value = pending
     }
     @Synchronized fun finish(item: DownloadResult) {
         pending = pending.filterNot { it.key == item.key }
         write("pending", pending)
+        _unfinished.value = pending
         val next = (listOf(item) + _results.value.filterNot { it.key == item.key }).take(300)
         write("results", next); _results.value = next
     }

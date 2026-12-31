@@ -48,7 +48,7 @@ internal class MangaPageCache(context: Context, private val host: MangaParserCon
                 return@withContext readInfo(file) ?: throw IOException("Invalid local page")
             }
             downloads.pageFile(chapter, page)?.let { readInfo(it) }?.let { return@withContext it }
-            val name = mangaKey(chapter.source.name, chapter.id, page.id)
+            val name = mangaKey(chapter.source.name, chapter.id, page.id, page.url)
             val lock = locks[(name.hashCode() and Int.MAX_VALUE) % locks.size]
             lock.withLock {
                 val destination = File(directory, "$name.img")
@@ -93,7 +93,7 @@ internal class MangaPageCache(context: Context, private val host: MangaParserCon
         }
 
     suspend fun invalidate(chapter: MangaChapter, page: MangaPage) = withContext(Dispatchers.IO) {
-        val name = mangaKey(chapter.source.name, chapter.id, page.id)
+        val name = mangaKey(chapter.source.name, chapter.id, page.id, page.url)
         locks[(name.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
             File(directory, "$name.img").delete()
         }

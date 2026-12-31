@@ -17,7 +17,16 @@ internal data class TitlePreferences(
     val readerMode: String? = null,
     val crop: Boolean? = null,
     val display: ReaderDisplay = ReaderDisplay(),
+    val chapterGrid: Boolean = false,
 )
+
+/** Width is measured in dp, with extra room for larger text. */
+internal fun chapterGridSpan(widthDp: Int, fontScale: Float): Int =
+    ((widthDp - 24) / (112 * fontScale.coerceIn(0.85f, 2f)).toInt()).coerceIn(1, 6)
+
+internal fun selectedTranslationBranch(chapters: List<MangaChapter>, branch: String, translator: String?, multiple: Boolean) =
+    chapters.filter { chapterBranch(it) == branch && (!multiple || chapterTranslator(it) == translator) }
+        .distinctBy { it.id }
 
 internal fun chapterBranch(chapter: MangaChapter) = chapter.branch?.trim().orEmpty()
 internal fun chapterTranslator(chapter: MangaChapter) = chapter.scanlator?.trim().orEmpty()
@@ -83,6 +92,7 @@ internal class MangaTitlePreferences(context: Context) {
                     obj.optDouble("readerBrightness", 0.0).toFloat().coerceIn(-1f, 1f),
                     obj.optDouble("contrast", 1.0).toFloat().coerceIn(.5f, 2f),
                     obj.optDouble("saturation", 1.0).toFloat().coerceIn(0f, 2f), obj.optBoolean("inverted")),
+                obj.optBoolean("chapterGrid"),
             )
         }.getOrDefault(TitlePreferences())
     }
@@ -94,6 +104,7 @@ internal class MangaTitlePreferences(context: Context) {
         value.translator?.let { obj.put("translator", it) }
         value.readerMode?.let { obj.put("readerMode", it) }
         value.crop?.let { obj.put("crop", it) }
+        obj.put("chapterGrid", value.chapterGrid)
         obj.put("gap", value.display.gap).put("fit", value.display.fit.name).put("maxZoom", value.display.maxZoom)
             .put("readerBrightness", value.display.brightness).put("contrast", value.display.contrast)
             .put("saturation", value.display.saturation).put("inverted", value.display.inverted)

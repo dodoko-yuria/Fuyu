@@ -7,6 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -52,17 +57,31 @@ internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: Ma
                     if (readerSettings) MangaReaderSettingsScreen(state, vm) { readerSettings = false }
                 }
             }
-            else Scaffold(topBar = {
-                @OptIn(ExperimentalMaterial3Api::class)
-                TopAppBar(title = { Text(state.manga?.title.orEmpty()) }, navigationIcon = {
-                    IconButton(onClick = ::back) { Text("‹") }
-                })
-            }) { pad ->
-                Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (state.loading) CircularProgressIndicator()
-                    else state.error?.let { MangaError(it, vm::retry, onOpenWeb, { vm.enableSource(it) }) }
-                }
-            }
+            else ReaderLoadingScreen(state.error, ::back, vm::retry, onOpenWeb, { vm.enableSource(it) })
+        }
+    }
+}
+
+/** Sakura keeps system bars visible until the reader session is ready. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReaderLoadingScreen(error: Throwable?, onBack: () -> Unit, retry: () -> Unit,
+    onOpenWeb: (String) -> Unit, onEnableSource: (String) -> Unit) {
+    val view = LocalView.current
+    LaunchedEffect(view) {
+        val window = (view.context as? android.app.Activity)?.window
+            ?: generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()?.window
+        if (window != null) WindowCompat.getInsetsController(window, window.decorView)
+            .show(WindowInsetsCompat.Type.systemBars())
+    }
+    Scaffold(topBar = {
+        TopAppBar(title = {}, navigationIcon = {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
+        })
+    }) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (error != null) MangaError(error, retry, onOpenWeb, onEnableSource) else CircularProgressIndicator()
         }
     }
 }

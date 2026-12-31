@@ -75,7 +75,7 @@ private fun decodeTile(file: File, bounds: Rect, tile: MangaTile, sample: Int): 
 }
 
 /** Determine a crop on a small preview, then map it back to the original image. */
-private fun tileBounds(page: CachedMangaPage, crop: Boolean): Rect? {
+internal fun tileBounds(page: CachedMangaPage, crop: Boolean): Rect? {
     val orientation = runCatching {
         android.media.ExifInterface(page.file.absolutePath).getAttributeInt(
             android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)

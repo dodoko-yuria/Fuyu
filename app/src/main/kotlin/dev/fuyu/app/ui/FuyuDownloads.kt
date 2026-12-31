@@ -75,11 +75,16 @@ private data class QueueChapter(
 internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val history by vm.downloadHistory.collectAsStateWithLifecycle()
+    val unfinished by vm.unfinishedDownloads.collectAsStateWithLifecycle()
+    val queuePaused by vm.downloadQueuePaused.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf("") }
     val rows = tasks.values.map { QueueChapter(it.key, it.entry, it.chapter, "active", 0, task = it) } +
-        history.filterNot { it.key in tasks }.map { QueueChapter(it.key, it.entry, it.chapter, it.status, it.time, result = it) }
-    val sections = listOf("active", "failed", "interrupted", "cancelled", "completed")
+        unfinished.filterNot { it.key in tasks }.map {
+            QueueChapter(it.key, it.entry, it.chapter, if (it.status == "paused" || queuePaused) "paused" else "interrupted", it.time, result = it)
+        } + history.filterNot { item -> item.key in tasks || unfinished.any { it.key == item.key } }
+            .map { QueueChapter(it.key, it.entry, it.chapter, it.status, it.time, result = it) }
+    val sections = listOf("active", "paused", "failed", "interrupted", "cancelled", "completed")
     Scaffold(topBar = {
         TopAppBar(title = { Text(uiText(R.string.fuyu_downloads)) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
@@ -87,6 +92,11 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.port_more)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(uiText(if (queuePaused) R.string.download_resume_all else R.string.download_pause_all)) },
+                        enabled = unfinished.isNotEmpty(), onClick = {
+                            menu = false
+                            if (queuePaused) vm.resumeDownloadQueue() else vm.pauseDownloadQueue()
+                        })
                     DropdownMenuItem(text = { Text(uiText(R.string.port_clear_completed)) },
                         enabled = history.any { it.status == "completed" }, onClick = { menu = false; confirmation = "clear" })
                 }
@@ -101,6 +111,7 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
                     item(key = "section:$status") {
                         SectionTitle(uiText(when (status) {
                             "active" -> R.string.port_active
+                            "paused" -> R.string.download_paused
                             "failed" -> R.string.port_failed
                             "interrupted" -> R.string.download_interrupted
                             "cancelled" -> R.string.download_cancelled
@@ -142,13 +153,25 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
                                                 progress = { (row.task.done.toFloat() / row.task.total).coerceIn(0f, 1f) },
                                                 modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                                             else CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            IconButton(onClick = { vm.pauseDownload(row.key) }) {
+                                                Text("Ⅱ", style = MaterialTheme.typography.titleLarge)
+                                            }
                                             IconButton(onClick = { vm.cancelDownload(row.key) }) {
                                                 Icon(Icons.Default.Close, uiText(R.string.action_cancel))
                                             }
                                         }
                                         row.status == "completed" -> Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
-                                        row.result != null -> IconButton(onClick = { vm.retryDownload(row.result) }) {
-                                            Icon(Icons.Default.Refresh, uiText(R.string.catalog_retry))
+                                        row.result != null -> Row {
+                                            if (unfinished.any { it.key == row.key }) {
+                                                IconButton(onClick = { vm.resumeDownload(row.key) }) {
+                                                    Icon(Icons.Default.Refresh, uiText(R.string.download_resume))
+                                                }
+                                                IconButton(onClick = { vm.cancelDownload(row.key) }) {
+                                                    Icon(Icons.Default.Close, uiText(R.string.action_cancel))
+                                                }
+                                            } else IconButton(onClick = { vm.retryDownload(row.result) }) {
+                                                Icon(Icons.Default.Refresh, uiText(R.string.catalog_retry))
+                                            }
                                         }
                                     } },
                                             modifier = Modifier.padding(start = 16.dp))

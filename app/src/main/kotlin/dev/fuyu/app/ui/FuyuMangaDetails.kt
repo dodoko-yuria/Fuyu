@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,6 +126,15 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             chapterLabel(c).contains(query.trim(), true) && matches(c.id, read, options.read) &&
             matches(c.id, marked, options.bookmarked) && matches(c.id, downloadedIds, options.downloaded)
     }.let { if (options.reverse) it.asReversed() else it }
+    val gridSpan = chapterGridSpan(LocalConfiguration.current.screenWidthDp, LocalDensity.current.fontScale)
+    var gridAnchor by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    fun captureGridAnchor() {
+        gridAnchor = listState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
+            val key = item.key as? String ?: return@firstNotNullOfOrNull null
+            val id = key.removePrefix("chapter:").removePrefix("grid:").toLongOrNull()
+            if (id != null && (key.startsWith("chapter:") || key.startsWith("grid:"))) id to item.offset else null
+        }
+    }
     val chapterStart = 2 + (if (resume != null) 1 else 0) +
         (if (branches.size > 1) 1 else 0) + (if (translators.size > 1) 1 else 0)
     // Capture the old layout before the refreshed model is measured.
@@ -151,7 +162,15 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     BackHandler(enabled = selecting || searchOpen) {
         if (selecting) { selected = emptySet(); anchor = null } else { searchOpen = false; query = "" }
     }
-    LaunchedEffect(query, options, activeBranch, activeTranslator) { selected = emptySet(); anchor = null }
+    LaunchedEffect(options.chapterGrid, gridSpan) {
+        val saved = gridAnchor ?: return@LaunchedEffect
+        val index = chapters.indexOfFirst { it.id == saved.first }
+        if (index >= 0) listState.scrollToItem(chapterStart + if (options.chapterGrid) index / gridSpan else index, -saved.second)
+        gridAnchor = null
+    }
+    LaunchedEffect(query, options.reverse, options.read, options.downloaded, options.bookmarked, activeBranch, activeTranslator) {
+        selected = emptySet(); anchor = null
+    }
     LaunchedEffect(chapters) { selected = selected.intersect(chapters.mapTo(hashSetOf()) { it.id }) }
     Scaffold(
         snackbarHost = { FuyuSnackbarHost(snackbar) },
@@ -201,6 +220,17 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                                     onClick = { menu = false; onOpenWeb(manga.publicUrl) })
                                 DropdownMenuItem(text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
                                     onClick = { menu = false; searchOpen = true })
+                                val branchChapters = selectedTranslationBranch(all, activeBranch, activeTranslator, translators.size > 1)
+                                    .filterNot { it.id in downloadedIds || mangaKey(manga.source.name, manga.id, it.id) in tasks }
+                                val branchName = activeBranch.ifBlank { uiText(R.string.title_default_branch) } +
+                                    if (translators.size > 1) " · " + activeTranslator.ifBlank { uiText(R.string.title_unknown_translator) } else ""
+                                DropdownMenuItem(text = {
+                                    Column {
+                                        Text(uiText(R.string.download_branch))
+                                        Text("$branchName · ${branchChapters.size}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }, leadingIcon = { Icon(Icons.Default.Download, null) }, enabled = branchChapters.isNotEmpty(),
+                                    onClick = { menu = false; vm.downloadChapters(raw, branchChapters) })
                                 DropdownMenuItem(text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) },
                                     onClick = { menu = false; filters = true })
                             }
@@ -273,32 +303,55 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             if (chapters.isEmpty()) item(key = "empty") {
                 Text(uiText(if (all.isEmpty()) R.string.manga_no_chapters else R.string.manga_empty), Modifier.padding(16.dp))
             }
-            itemsIndexed(chapters, key = { _, c -> "chapter:${c.id}" }) { index, chapter ->
+            @Composable
+            fun ChapterEntry(index: Int, chapter: MangaChapter, grid: Boolean) {
                 val downloadKey = mangaKey(manga.source.name, manga.id, chapter.id)
-                val isDownloaded = downloads.any { it.key == downloadKey }
+                val isDownloaded = chapter.id in downloadedIds
                 val task = tasks[downloadKey]
-                ChapterRow(chapter, chapter.id in read, chapter.id in marked, chapter.id in selected,
-                    downloaded = isDownloaded, downloading = task != null,
-                    onDownload = {
-                        when {
-                            task != null -> Unit
-                            isDownloaded -> removeDownload = setOf(downloadKey)
-                            else -> vm.downloadChapters(raw, listOf(chapter))
+                val open = {
+                    if (selecting) {
+                        if (chapter.id in selected) selected = selected - chapter.id
+                        else { selected = selected + chapter.id; anchor = chapter.id }
+                    } else vm.openChapter(chapter)
+                }
+                val long = {
+                    val from = anchor?.let { id -> chapters.indexOfFirst { it.id == id } } ?: -1
+                    selected = if (selecting && from >= 0 && chapter.id !in selected)
+                        selected + chapters.subList(minOf(from, index), maxOf(from, index) + 1).map { it.id }
+                    else selected + chapter.id
+                    anchor = chapter.id
+                }
+                val download = {
+                    when {
+                        task != null -> Unit
+                        isDownloaded -> removeDownload = setOf(downloadKey)
+                        else -> vm.downloadChapters(raw, listOf(chapter))
+                    }
+                }
+                if (grid) {
+                    ChapterGridTile(chapter, chapter.id in read, chapter.id in marked, chapter.id in selected,
+                        isDownloaded, task != null, chapter.id == resume?.id, open, long, download)
+                } else {
+                    ChapterRow(chapter, chapter.id in read, chapter.id in marked, chapter.id in selected,
+                        downloaded = isDownloaded, downloading = task != null, onDownload = download,
+                        onClick = open, onLongClick = long, onBookmark = { vm.toggleBookmark(raw, chapter) },
+                        onRead = { vm.setChaptersRead(raw, setOf(chapter.id), chapter.id !in read) })
+                }
+            }
+            if (options.chapterGrid) {
+                val rows = chapters.chunked(gridSpan)
+                items(rows.size, key = { "grid:${rows[it].first().id}" }) { row ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        rows[row].forEachIndexed { column, chapter ->
+                            Box(Modifier.weight(1f)) { ChapterEntry(row * gridSpan + column, chapter, true) }
                         }
-                    },
-                    onClick = {
-                        if (selecting) {
-                            if (chapter.id in selected) selected = selected - chapter.id
-                            else { selected = selected + chapter.id; anchor = chapter.id }
-                        } else vm.openChapter(chapter)
-                    }, onLongClick = {
-                        val from = anchor?.let { id -> chapters.indexOfFirst { it.id == id } } ?: -1
-                        selected = if (selecting && from >= 0 && chapter.id !in selected)
-                            selected + chapters.subList(minOf(from, index), maxOf(from, index) + 1).map { it.id }
-                        else selected + chapter.id
-                        anchor = chapter.id
-                    }, onBookmark = { vm.toggleBookmark(raw, chapter) },
-                    onRead = { vm.setChaptersRead(raw, setOf(chapter.id), chapter.id !in read) })
+                        repeat(gridSpan - rows[row].size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            } else {
+                itemsIndexed(chapters, key = { _, c -> "chapter:${c.id}" }) { index, chapter ->
+                    ChapterEntry(index, chapter, false)
+                }
             }
             if (related.isNotEmpty()) item(key = "related") {
                 Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -330,8 +383,13 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     if (filters) {
         var draft by remember { mutableStateOf(options) }
         SortFilterDialog(onDismiss = { filters = false }, onConfirm = {
-            updateOptions(draft); filters = false; selected = emptySet(); anchor = null
+            if (draft.chapterGrid != options.chapterGrid) captureGridAnchor()
+            updateOptions(draft); filters = false
+            if (draft.copy(chapterGrid = options.chapterGrid) != options) { selected = emptySet(); anchor = null }
         }) {
+            SortFilterRows(listOf(R.string.chapters_list, R.string.chapters_grid), if (draft.chapterGrid) 1 else 0) {
+                draft = draft.copy(chapterGrid = it == 1)
+            }
             SortFilterRows(listOf(R.string.history_newest, R.string.history_oldest), if (draft.reverse) 0 else 1) { draft = draft.copy(reverse = it == 0) }
             TriStateFilter(R.string.title_read_filter, R.string.title_unread_filter, draft.read) { draft = draft.copy(read = it) }
             TriStateFilter(R.string.title_downloaded_filter, R.string.title_not_downloaded_filter, draft.downloaded) { draft = draft.copy(downloaded = it) }
@@ -409,6 +467,35 @@ private fun ChapterRow(c: MangaChapter, read: Boolean, bookmarked: Boolean, sele
         IconButton(onClick = onRead) {
             Icon(if (read) Icons.Default.CheckCircle else Icons.Default.CheckCircleOutline, uiText(R.string.ui_210),
                 tint = if (read) accent else idle)
+        }
+    }
+}
+
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChapterGridTile(chapter: MangaChapter, read: Boolean, bookmarked: Boolean, selected: Boolean,
+    downloaded: Boolean, downloading: Boolean, current: Boolean, onClick: () -> Unit, onLongClick: () -> Unit,
+    onDownload: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("chapter-${chapter.id}")
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = RoundedCornerShape(12.dp), color = if (selected) colors.primaryContainer else colors.surfaceContainer) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(chapterLabel(chapter), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (!chapter.scanlator.isNullOrBlank()) Text(chapter.scanlator.orEmpty(), style = MaterialTheme.typography.labelSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (read) Icon(Icons.Default.CheckCircle, uiText(R.string.ui_210), Modifier.size(16.dp), tint = colors.primary)
+                if (bookmarked) Icon(Icons.Default.Bookmark, uiText(R.string.fuyu_bookmarks), Modifier.size(16.dp), tint = colors.primary)
+                if (current) Icon(Icons.Default.PlayArrow, uiText(R.string.port_active), Modifier.size(16.dp), tint = colors.primary)
+                Spacer(Modifier.weight(1f))
+                if (downloading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                else IconButton(onClick = onDownload, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.Download, uiText(R.string.library_download_title), Modifier.size(18.dp),
+                        tint = if (downloaded) colors.primary else colors.onSurfaceVariant)
+                }
+            }
         }
     }
 }

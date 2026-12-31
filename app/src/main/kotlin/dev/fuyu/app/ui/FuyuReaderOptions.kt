@@ -50,11 +50,13 @@ internal fun ReaderSwitch(label: Int, checked: Boolean, change: (Boolean) -> Uni
     ListItem(headlineContent = { Text(uiText(label)) },
         leadingContent = { SettingsIcon(icon) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        modifier = Modifier.clickable { change(!checked) })
+        modifier = Modifier.settingsAnchor(if (label == R.string.reader_volume_keys && !checked &&
+            dev.fuyu.app.ui.LocalSettingsTarget.current == R.string.fuyu_invert_volume) R.string.fuyu_invert_volume else label)
+            .clickable { change(!checked) })
 }
 
 @Composable
-internal fun ReaderOptionsSection(vm: MangaViewModel) {
+internal fun ReaderOptionsSection(vm: MangaViewModel, onHidden: () -> Unit) {
     val prefs by vm.readerPreferences.collectAsStateWithLifecycle()
     var zone by remember { mutableStateOf<Int?>(null) }
     ReaderSwitch(R.string.reader_volume_keys, prefs.volume) { vm.setReaderPreferences(prefs.copy(volume = it)) }
@@ -62,7 +64,40 @@ internal fun ReaderOptionsSection(vm: MangaViewModel) {
         vm.setReaderPreferences(prefs.copy(volumeInverted = it))
     }
     ReaderSwitch(R.string.reader_keep_awake, prefs.awake) { vm.setReaderPreferences(prefs.copy(awake = it)) }
-    ReaderSwitch(R.string.reader_lock_orientation, prefs.lockOrientation) { vm.setReaderPreferences(prefs.copy(lockOrientation = it)) }
+    var orientationDialog by remember { mutableStateOf(false) }
+    val orientationLabels = listOf(R.string.reader_orientation_system, R.string.reader_orientation_portrait,
+        R.string.reader_orientation_landscape, R.string.reader_orientation_lock)
+    ListItem(headlineContent = { Text(uiText(R.string.reader_lock_orientation)) },
+        supportingContent = { Text(uiText(orientationLabels[prefs.orientation.ordinal])) },
+        leadingContent = { SettingsIcon(Icons.Default.ScreenRotation) }, modifier = Modifier.settingsAnchor(R.string.reader_lock_orientation).clickable { orientationDialog = true })
+    if (orientationDialog) FuyuAlertDialog(onDismissRequest = { orientationDialog = false },
+        title = { Text(uiText(R.string.reader_lock_orientation)) }, text = { Column {
+            ReaderOrientation.entries.forEach { option ->
+                SettingsRadioRow(uiText(orientationLabels[option.ordinal]), prefs.orientation == option) {
+                    vm.setReaderPreferences(prefs.copy(orientation = option, lockOrientation = option == ReaderOrientation.LOCK_CURRENT))
+                    orientationDialog = false
+                }
+            }
+        } }, confirmButton = { TextButton(onClick = { orientationDialog = false }) { Text(uiText(R.string.action_close)) } })
+    ReaderSwitch(R.string.reader_erase_gesture, prefs.eraseGesture) { vm.setReaderPreferences(prefs.copy(eraseGesture = it)) }
+    ListItem(headlineContent = { Text(uiText(R.string.reader_hidden_images)) },
+        leadingContent = { SettingsIcon(Icons.Default.VisibilityOff) },
+        modifier = Modifier.settingsAnchor(R.string.reader_hidden_images).clickable(onClick = onHidden))
+    var tutorial by remember { mutableStateOf(false) }
+    TextButton(onClick = { tutorial = true }, modifier = Modifier.padding(horizontal = 16.dp)) {
+        Text(uiText(R.string.reader_erase_tutorial))
+    }
+    if (tutorial) dev.fuyu.app.manga.EraseTutorial { tutorial = false }
+    ReaderSwitch(R.string.reader_adaptive_pace, prefs.adaptivePace) { vm.setReaderPreferences(prefs.copy(adaptivePace = it)) }
+    if (prefs.adaptivePace) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val status = remember(context) { dev.fuyu.app.reader.pace.ReaderPaceTracker(context).state.value }
+        for ((name, reading) in listOf("Webtoon" to status.webtoon, uiText(R.string.fuyu_reader_mode) to status.paged)) {
+            Text(name + " · " + if (reading.isReady) uiText(R.string.reader_pace_ready)
+                else uiText(R.string.reader_pace_learning, reading.have, reading.need),
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
+        }
+    }
     ReaderSwitch(R.string.reader_custom_brightness, prefs.brightness >= 0f) {
         vm.setReaderPreferences(prefs.copy(brightness = if (it) .5f else -1f))
     }

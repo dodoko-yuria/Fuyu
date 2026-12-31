@@ -48,25 +48,45 @@ import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.util.Date
 
-private enum class SettingsPage { HUB, APPEARANCE, LOCK, LIBRARY, READER, UPDATES, RECOMMENDATIONS, SHORTCUTS, NETWORK, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
+internal enum class SettingsPage { HUB, SEARCH, HIDDEN, APPEARANCE, LOCK, LIBRARY, READER, UPDATES, RECOMMENDATIONS, SHORTCUTS, NETWORK, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
 
 @Composable
 internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.HUB) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val searchList = androidx.compose.foundation.lazy.rememberLazyListState()
+    var target by rememberSaveable { mutableStateOf<Int?>(null) }
+    var fromSearch by rememberSaveable { mutableStateOf(false) }
     fun back() {
-        page = when (page) {
-            SettingsPage.APP_LOG, SettingsPage.NETWORK_LOG, SettingsPage.CRASH -> SettingsPage.LOGS
-            SettingsPage.DELETE_DATA -> SettingsPage.STORAGE
-            else -> SettingsPage.HUB
+        page = when {
+            fromSearch && page != SettingsPage.SEARCH -> {
+                fromSearch = false
+                target = null
+                SettingsPage.SEARCH
+            }
+            else -> when (page) {
+                SettingsPage.APP_LOG, SettingsPage.NETWORK_LOG, SettingsPage.CRASH -> SettingsPage.LOGS
+                SettingsPage.DELETE_DATA -> SettingsPage.STORAGE
+                SettingsPage.HIDDEN -> SettingsPage.READER
+                else -> SettingsPage.HUB
+            }
         }
+        if (page == SettingsPage.HUB) { query = ""; target = null }
     }
     BackHandler(enabled = page != SettingsPage.HUB) { back() }
+    CompositionLocalProvider(LocalSettingsTarget provides target) {
     when (page) {
         SettingsPage.HUB -> SettingsHub(root, vm) { page = it }
+        SettingsPage.SEARCH -> SettingsSearchScreen(query, { query = it }, searchList, ::back) {
+            target = it.label
+            fromSearch = true
+            page = it.page
+        }
+        SettingsPage.HIDDEN -> dev.fuyu.app.manga.HiddenImagesScreen(::back)
         SettingsPage.LOCK -> SettingsScaffold(uiText(R.string.fuyu_app_lock), ::back) { dev.fuyu.app.lock.AppLockSettings() }
         SettingsPage.LIBRARY -> CategoryManageScreen(vm) { back() }
         SettingsPage.APPEARANCE -> SettingsScaffold(uiText(R.string.settings_appearance), ::back) { AppearanceSection(theme) }
-        SettingsPage.READER -> SettingsScaffold(uiText(R.string.reader_defaults), ::back) { ReaderSettings(vm) }
+        SettingsPage.READER -> SettingsScaffold(uiText(R.string.reader_defaults), ::back) { ReaderSettings(vm) { page = SettingsPage.HIDDEN } }
         SettingsPage.UPDATES -> UpdateSettingsPage(vm, ::back)
         SettingsPage.RECOMMENDATIONS -> RecommendationSettings(vm, ::back)
         SettingsPage.SHORTCUTS -> ShortcutSettings(::back)
@@ -82,6 +102,7 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Compo
         SettingsPage.CRASH -> CrashPage(::back)
         SettingsPage.ABOUT -> SettingsScaffold(uiText(R.string.ui_403), ::back) { AboutSettings(theme) }
     }
+    }
 }
 
 /** Adapted from Sakura's settings hub. */
@@ -95,7 +116,9 @@ private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> U
     val available by produceState<Int?>(null, downloads) { value = vm.availableDownloadCount(downloads) }
     @OptIn(ExperimentalMaterial3Api::class)
     root {
-    Scaffold(topBar = { TopAppBar(title = { Text(uiText(R.string.home_settings)) }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(title = { Text(uiText(R.string.home_settings)) }, actions = {
+        IconButton(onClick = { open(SettingsPage.SEARCH) }) { Icon(Icons.Default.Search, uiText(R.string.settings_search)) }
+    }) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
             SectionTitle(uiText(R.string.ui_395))
             HubItem(Icons.Default.Palette, uiText(R.string.settings_appearance), uiText(R.string.port_appearance_hint)) { open(SettingsPage.APPEARANCE) }
@@ -137,13 +160,13 @@ internal fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun ReaderSettings(vm: MangaViewModel) {
+private fun ReaderSettings(vm: MangaViewModel, onHidden: () -> Unit) {
     val reader by vm.state.collectAsStateWithLifecycle()
     var modes by remember { mutableStateOf(false) }
     ListItem(headlineContent = { Text(uiText(R.string.fuyu_reader_mode)) }, supportingContent = { Text(modeLabel(reader.mode)) },
-        leadingContent = { SettingsIcon(Icons.AutoMirrored.Filled.MenuBook) }, modifier = Modifier.clickable { modes = true })
+        leadingContent = { SettingsIcon(Icons.AutoMirrored.Filled.MenuBook) }, modifier = Modifier.settingsAnchor(R.string.fuyu_reader_mode).clickable { modes = true })
     SwitchRow(Icons.Default.Crop, uiText(R.string.manga_trim), null, reader.crop, true) { vm.toggleCrop() }
-    ReaderOptionsSection(vm)
+    ReaderOptionsSection(vm, onHidden)
     if (modes) dev.fuyu.app.ui.settings.SettingsRadioDialog(uiText(R.string.fuyu_reader_mode),
         listOf(uiText(R.string.kt_auto_mode)) + MangaReaderMode.entries.map(::modeLabel),
         if (vm.readerAutoMode()) 0 else MangaReaderMode.entries.indexOf(reader.mode) + 1,
@@ -157,7 +180,7 @@ private fun SwitchRow(icon: ImageVector, title: String, subtitle: String?, check
     ListItem(headlineContent = { Text(title) }, leadingContent = { SettingsIcon(icon, enabled) },
         supportingContent = if (subtitle == null) null else { { Text(subtitle) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
-        modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) })
+        modifier = Modifier.settingsAnchor(title).clickable(enabled = enabled) { onChange(!checked) })
 }
 
 @Composable
