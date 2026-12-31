@@ -6,6 +6,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import org.koitharu.kotatsu.parsers.DirectParsersAccess
+import org.koitharu.kotatsu.parsers.ParsersBundle
 import org.koitharu.kotatsu.parsers.core.ParsersBundleImpl
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
@@ -13,6 +15,8 @@ import org.koitharu.kotatsu.parsers.model.MangaSource
 import kotlin.random.Random
 
 class StageThreeTest {
+    @OptIn(DirectParsersAccess::class)
+    private val bundle: ParsersBundle = ParsersBundleImpl
     private val source = object : MangaSource { override val name = "fixture" }
     private fun entry(id: Long = 1, title: String = "Title") =
         ShelfEntry("fixture", id, "/$id", "https://example.invalid/$id", title, null, null,
@@ -138,7 +142,7 @@ class StageThreeTest {
     }
 
     @Test fun planningUsesFakeNetworkAndNeverWritesBeforeConfirmation() = runTest {
-        val site = ParsersBundleImpl.sources.first()
+        val site = bundle.sources.first()
         val target = manga(src = site)
         var searches = 0
         var details = 0
@@ -157,7 +161,7 @@ class StageThreeTest {
     }
 
     @Test fun plannerDistinguishesTimeoutAndCancellation() = runTest {
-        val site = ParsersBundleImpl.sources.first()
+        val site = bundle.sources.first()
         val planner = BatchMigrationPlanner(search = { _, _ -> delay(16_000); emptyList() },
             details = { it }, restore = { manga() })
         val result = planner.compare(listOf(entry()), listOf(site)).single()
