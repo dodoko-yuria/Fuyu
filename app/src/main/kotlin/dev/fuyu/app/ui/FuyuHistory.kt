@@ -118,11 +118,10 @@ internal fun FuyuHistory(vm: MangaViewModel, root: @Composable (content: @Compos
                     }
                 }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             ) else TopAppBar(title = { WinterBarTitle(uiText(R.string.home_history)) }, actions = {
+                IconButton(onClick = onGlobalSearch) { Icon(Icons.Default.Search, uiText(R.string.history_global_search)) }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
-                    FuyuDropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text(uiText(R.string.fuyu_global_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
-                            onClick = { menu = false; onGlobalSearch() })
+                    FuyuDropdownMenu(menu, { menu = false }, preserveWinterTitle = true) {
                         DropdownMenuItem(text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) },
                             onClick = { menu = false; sortDialog = true })
                         DropdownMenuItem(text = { Text(uiText(R.string.library_view)) }, leadingIcon = { Icon(Icons.Default.GridView, null) },

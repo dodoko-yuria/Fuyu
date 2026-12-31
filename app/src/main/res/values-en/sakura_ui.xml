@@ -32,6 +32,7 @@
     <string name="fuyu_downloads_empty">No downloaded chapters yet</string>
     <string name="fuyu_downloads_summary">Queue and downloaded chapters</string>
     <string name="fuyu_feed">Feed</string>
+    <string name="history_global_search">Global search</string>
     <string name="fuyu_global_search">Search sources</string>
     <string name="fuyu_log_empty">No entries yet</string>
     <string name="fuyu_log_hint">Application and source errors</string>

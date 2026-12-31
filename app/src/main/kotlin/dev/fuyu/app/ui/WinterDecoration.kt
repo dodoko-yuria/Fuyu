@@ -38,33 +38,33 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.fuyu.app.data.ThemePalette
 
-private class WinterVisibility {
-    val blockers = mutableStateMapOf<Any, Unit>()
+private class WinterBlockers {
+    val blockers = mutableStateMapOf<Any, WinterBlock>()
 }
-private val LocalWinterVisibility = staticCompositionLocalOf<WinterVisibility?> { null }
-private val LocalWinterEnabled = compositionLocalOf { false }
+private val LocalWinterVisibility = staticCompositionLocalOf<WinterBlockers?> { null }
+private val LocalWinterCaps = compositionLocalOf { false }
 
 /** Register only while a modal, browser or input is present. */
 @Composable
-internal fun SuppressWinterDecoration() {
+internal fun SuppressWinterDecoration(block: WinterBlock = WinterBlock.ALL) {
     val visibility = LocalWinterVisibility.current ?: return
     val token = remember { Any() }
-    DisposableEffect(visibility, token) {
-        visibility.blockers[token] = Unit
+    DisposableEffect(visibility, token, block) {
+        visibility.blockers[token] = block
         onDispose { visibility.blockers.remove(token) }
     }
 }
 
 @Composable
 internal fun WinterDecorationHost(palette: ThemePalette, reader: Boolean, visible: Boolean = true, content: @Composable () -> Unit) {
-    val visibility = remember { WinterVisibility() }
+    val visibility = remember { WinterBlockers() }
     val density = LocalDensity.current
     val input = WindowInsets.ime.getBottom(density) > 0
-    val enabled = showWinterDecoration(palette, reader || !visible, visibility.blockers.isNotEmpty(), input)
-    CompositionLocalProvider(LocalWinterVisibility provides visibility, LocalWinterEnabled provides enabled) {
+    val decoration = winterVisibility(palette, reader || !visible, visibility.blockers.values, input)
+    CompositionLocalProvider(LocalWinterVisibility provides visibility, LocalWinterCaps provides decoration.caps) {
         Box(Modifier.fillMaxSize()) {
             content()
-            if (enabled) Snowfall(Modifier.matchParentSize().windowInsetsPadding(WindowInsets.systemBars)
+            if (decoration.snow) Snowfall(Modifier.matchParentSize().windowInsetsPadding(WindowInsets.systemBars)
                 .padding(bottom = 80.dp))
         }
     }
@@ -120,7 +120,7 @@ private fun Snowfall(modifier: Modifier) {
 /** A title is decorated only when explicitly used in a top app bar's ordinary title slot. */
 @Composable
 internal fun WinterBarTitle(text: String, modifier: Modifier = Modifier) {
-    if (!LocalWinterEnabled.current) {
+    if (!LocalWinterCaps.current) {
         Text(text, modifier, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         return
     }

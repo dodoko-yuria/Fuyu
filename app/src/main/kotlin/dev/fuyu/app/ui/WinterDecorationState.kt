@@ -16,8 +16,20 @@ internal class SnowClock {
     }
 }
 
-internal fun showWinterDecoration(palette: ThemePalette, reader: Boolean, suppressed: Boolean, input: Boolean): Boolean =
-    palette.winter && !reader && !suppressed && !input
+/** A menu may hide falling snow while leaving the static title decoration in place. */
+internal enum class WinterBlock { SNOW_ONLY, ALL }
+
+internal data class WinterVisibility(val caps: Boolean, val snow: Boolean)
+
+internal fun winterVisibility(
+    palette: ThemePalette,
+    reader: Boolean,
+    blocks: Collection<WinterBlock>,
+    input: Boolean,
+): WinterVisibility {
+    val caps = palette.winter && !reader && !input && WinterBlock.ALL !in blocks
+    return WinterVisibility(caps = caps, snow = caps && WinterBlock.SNOW_ONLY !in blocks)
+}
 
 internal data class SnowParticle(
     var x: Float, var y: Float, val radius: Float, val speed: Float, val phase: Float, val opacity: Float,

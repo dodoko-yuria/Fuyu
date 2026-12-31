@@ -6,7 +6,9 @@ import dev.fuyu.app.reader.erase.PageMask
 import dev.fuyu.app.reader.erase.SourceRegion
 import dev.fuyu.app.ui.SnowClock
 import dev.fuyu.app.ui.SnowField
-import dev.fuyu.app.ui.showWinterDecoration
+import dev.fuyu.app.ui.WinterBlock
+import dev.fuyu.app.ui.WinterVisibility
+import dev.fuyu.app.ui.winterVisibility
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -23,12 +25,24 @@ class Winter2027Test {
             ThemePalette.MIKU, ThemePalette.FROST_NIGHT, ThemePalette.CHRISTMAS, ThemePalette.AURORA), ThemePalette.cards)
     }
 
-    @Test fun onlyWinterOnVisibleUnblockedScreens() {
+    @Test fun winterTitleSurvivesHistoryMenuAndRespectsOtherBlocks() {
         ThemePalette.entries.forEach { palette ->
-            assertEquals(palette.winter, showWinterDecoration(palette, false, false, false))
-            assertFalse(showWinterDecoration(palette, true, false, false))
-            assertFalse(showWinterDecoration(palette, false, true, false))
-            assertFalse(showWinterDecoration(palette, false, false, true))
+            val visible = WinterVisibility(palette.winter, palette.winter)
+            val blocks = mutableListOf<WinterBlock>()
+            assertEquals(visible, winterVisibility(palette, false, blocks, false))
+            blocks.add(WinterBlock.SNOW_ONLY)
+            assertEquals(WinterVisibility(palette.winter, false), winterVisibility(palette, false, blocks, false))
+            blocks.add(WinterBlock.ALL)
+            assertEquals(WinterVisibility(false, false), winterVisibility(palette, false, blocks, false))
+            blocks.remove(WinterBlock.ALL)
+            assertEquals(WinterVisibility(palette.winter, false), winterVisibility(palette, false, blocks, false))
+            blocks.add(WinterBlock.ALL)
+            blocks.remove(WinterBlock.SNOW_ONLY)
+            assertEquals(WinterVisibility(false, false), winterVisibility(palette, false, blocks, false))
+            blocks.remove(WinterBlock.ALL)
+            assertEquals(visible, winterVisibility(palette, false, blocks, false))
+            assertEquals(WinterVisibility(false, false), winterVisibility(palette, true, emptyList(), false))
+            assertEquals(WinterVisibility(false, false), winterVisibility(palette, false, emptyList(), true))
         }
     }
 

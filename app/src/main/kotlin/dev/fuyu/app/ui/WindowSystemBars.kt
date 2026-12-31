@@ -94,8 +94,9 @@ internal fun FuyuAlertDialog(
 internal fun FuyuDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    preserveWinterTitle: Boolean = false,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    if (expanded) SuppressWinterDecoration()
+    if (expanded) SuppressWinterDecoration(if (preserveWinterTitle) WinterBlock.SNOW_ONLY else WinterBlock.ALL)
     androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, content = content)
 }

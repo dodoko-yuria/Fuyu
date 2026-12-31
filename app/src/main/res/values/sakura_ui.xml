@@ -32,6 +32,7 @@
     <string name="fuyu_downloads_empty">Скачанных глав пока нет</string>
     <string name="fuyu_downloads_summary">Очередь и скачанные главы</string>
     <string name="fuyu_feed">Лента</string>
+    <string name="history_global_search">Глобальный поиск</string>
     <string name="fuyu_global_search">Поиск по источникам</string>
     <string name="fuyu_log_empty">Записей пока нет</string>
     <string name="fuyu_log_hint">Ошибки приложения и источников</string>
