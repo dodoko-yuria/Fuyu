@@ -173,9 +173,10 @@ internal fun WinterBarTitle(text: String, modifier: Modifier = Modifier) {
                 i++
             }
         }
+        val shadowOffset = 1.dp.toPx()
         onDrawWithContent {
             drawContent()
-            withTransform({ translate(0f, 1.dp.toPx()) }) {
+            withTransform({ translate(0f, shadowOffset) }) {
                 paths.forEach { drawPath(it, Color(0xFF85A8C9).copy(alpha = .8f)) }
             }
             paths.forEach { drawPath(it, Color(0xFFE9F5FF)) }
