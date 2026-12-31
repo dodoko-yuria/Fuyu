@@ -75,7 +75,7 @@ internal fun FuyuCatalog(s: MangaState, vm: MangaViewModel, onBack: () -> Unit, 
             IconButton(onClick = { showFilters = true }) { Icon(Icons.Default.FilterList, uiText(R.string.library_sort_filter)) }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
-                DropdownMenu(menu, { menu = false }) {
+                FuyuDropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(uiText(R.string.random_manga)) }, leadingIcon = { Icon(Icons.Default.Casino, null) },
                         enabled = !s.loading && !s.pendingDetails, onClick = { menu = false; vm.openRandomCatalog() })
                     DropdownMenuItem(text = { Text(uiText(R.string.search_clear_history)) }, enabled = history.isNotEmpty(),

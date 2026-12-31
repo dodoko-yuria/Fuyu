@@ -137,7 +137,7 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
                 )
             } else {
                 TopAppBar(
-                    title = { if (searchOpen) ToolbarSearch(query, { query = it }, uiText(R.string.library_search)) else Text(uiText(R.string.ui_205)) },
+                    title = { if (searchOpen) ToolbarSearch(query, { query = it }, uiText(R.string.library_search)) else WinterBarTitle(uiText(R.string.ui_205)) },
                     navigationIcon = { if (searchOpen) IconButton(onClick = { searchOpen = false; query = "" }) {
                         Icon(Icons.Default.Close, uiText(R.string.ui_107))
                     } },
@@ -147,7 +147,7 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
                         }
                         if (!searchOpen) Box {
                             IconButton(modifier = Modifier.testTag("library-menu"), onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.library_view)) }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            FuyuDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(text = { Text(uiText(R.string.kt_import_archive)) }, leadingIcon = { Icon(Icons.Default.FileOpen, null) },
                                     onClick = { menuOpen = false; importArchive.launch(arrayOf("*/*")) })
                                 DropdownMenuItem(modifier = Modifier.testTag("library-action_search"), text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) }, onClick = { menuOpen = false; searchOpen = true })

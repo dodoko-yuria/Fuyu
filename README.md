@@ -52,7 +52,9 @@ in app-private files and survive cache clearing. Reading backups exclude image d
 ## Artwork
 
 `branding/fuyu.svg` is the supplied original. To regenerate launcher assets
-and `icon.png`, run `tools/render_icons.sh` with Inkscape, ImageMagick and Perl.
+and the normal launcher assets, run `tools/render_icons.sh` with Inkscape, ImageMagick and Perl.
+The winter artwork is preserved in `branding/fuyu-winter-2027.png`. Run
+`tools/render_winter_icons.sh` with ImageMagick to regenerate the winter launcher assets.
 
 ## License
 

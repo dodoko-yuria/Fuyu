@@ -4,13 +4,13 @@
     <string name="reader_orientation_portrait">Portrait</string>
     <string name="reader_orientation_landscape">Landscape</string>
     <string name="reader_orientation_lock">Lock current</string>
-    <string name="reader_erase_gesture">Image hiding gesture</string>
+    <string name="reader_erase_gesture">Hiding fragments</string>
     <string name="reader_adaptive_pace">Adapt to my reading pace</string>
     <string name="reader_pace_learning">Learning pace: %1$d/%2$d</string>
     <string name="reader_pace_ready">Pace learned</string>
     <string name="reader_hidden_images">Hidden images</string>
     <string name="reader_erase_tutorial">Show instructions</string>
-    <string name="reader_erase_hint">Scrub left and right over a fragment. Adjust the frame and confirm hiding.</string>
+    <string name="reader_erase_hint">Select an area with the frame. Drag its edges or draw a new area, then confirm hiding.</string>
     <string name="reader_hide_forever">Hide permanently</string>
     <string name="reader_hide_repeat">Hide repeats</string>
     <string name="reader_hide_local">Only on this page</string>

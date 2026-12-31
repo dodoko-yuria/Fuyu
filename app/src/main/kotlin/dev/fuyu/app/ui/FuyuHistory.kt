@@ -92,7 +92,7 @@ internal fun FuyuHistory(vm: MangaViewModel, root: @Composable (content: @Compos
                     IconButton(onClick = { deleteOpen = true }) { Icon(Icons.Default.Delete, uiText(R.string.ui_108)) }
                     Box {
                         IconButton(modifier = Modifier.testTag("history-menu"), onClick = { actionsOpen = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
-                        DropdownMenu(actionsOpen, { actionsOpen = false }) {
+                        FuyuDropdownMenu(actionsOpen, { actionsOpen = false }) {
                             val single = all.firstOrNull { it.key == selected.singleOrNull() }
                             DropdownMenuItem(modifier = Modifier.testTag("history-library_download_title"), text = { Text(uiText(R.string.library_download_title)) }, leadingIcon = { Icon(Icons.Default.Download, null) },
                                 enabled = selected.isNotEmpty(), onClick = { actionsOpen = false; downloadDialog = true })
@@ -117,10 +117,10 @@ internal fun FuyuHistory(vm: MangaViewModel, root: @Composable (content: @Compos
                         }
                     }
                 }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            ) else TopAppBar(title = { Text(uiText(R.string.home_history)) }, actions = {
+            ) else TopAppBar(title = { WinterBarTitle(uiText(R.string.home_history)) }, actions = {
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
-                    DropdownMenu(menu, { menu = false }) {
+                    FuyuDropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text(uiText(R.string.fuyu_global_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
                             onClick = { menu = false; onGlobalSearch() })
                         DropdownMenuItem(text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) },

@@ -42,6 +42,12 @@ internal class MangaReaderSession(
     private val slots = DownloadSlots()
     private val slotIds = mutableMapOf<Pair<Long, Long>, Long>()
     private var nextSlotId = 0L
+    private val _ready = MutableStateFlow<Map<Pair<Long, Long>, CachedMangaPage>>(emptyMap())
+    val ready = _ready.asStateFlow()
+
+    fun readyPage(index: Int): CachedMangaPage? = pageAt(index)?.let { ref ->
+        _ready.value[ref.chapter.id to ref.page.id]?.takeIf { it.file.isFile && it.file.length() > 0 }
+    }
     private var visible = emptySet<Pair<Long, Long>>()
     private val _content = MutableStateFlow(MangaReaderContent.create(listOf(ReaderChapterPages(chapter, pages))))
     val content = _content.asStateFlow()
@@ -60,11 +66,21 @@ internal class MangaReaderSession(
 
     suspend fun load(index: Int): CachedMangaPage {
         val ref = requireNotNull(pageAt(index))
-        return cache.load(ref.chapter, ref.page, slots, slotId(ref.chapter.id, ref.page.id))
+        val page = cache.load(ref.chapter, ref.page, slots, slotId(ref.chapter.id, ref.page.id))
+        synchronized(this) {
+            val next = LinkedHashMap(_ready.value)
+            val key = ref.chapter.id to ref.page.id
+            next.remove(key)
+            next[key] = page
+            while (next.size > 64) next.remove(next.keys.first())
+            _ready.value = next
+        }
+        return page
     }
 
     suspend fun retry(index: Int) {
         val ref = requireNotNull(pageAt(index))
+        synchronized(this) { _ready.value = _ready.value - (ref.chapter.id to ref.page.id) }
         cache.invalidate(ref.chapter, ref.page)
     }
 

@@ -27,6 +27,8 @@ private val entries = listOf(
     SettingsSearchEntry(R.string.language_title, SettingsPage.APPEARANCE, R.string.settings_appearance, "язык локализация language locale"),
     SettingsSearchEntry(R.string.startup_title, SettingsPage.APPEARANCE, R.string.settings_appearance, "запуск startup"),
     SettingsSearchEntry(R.string.ui_405, SettingsPage.APPEARANCE, R.string.settings_appearance, "тема светлая тёмная amoled theme dark light"),
+    SettingsSearchEntry(R.string.palette_title, SettingsPage.APPEARANCE, R.string.settings_appearance,
+        "цвет палитра тема color palette scheme material you winter зима снег"),
     SettingsSearchEntry(R.string.main_tabs_order, SettingsPage.APPEARANCE, R.string.settings_appearance, "вкладки порядок tabs order"),
     SettingsSearchEntry(R.string.theme_schedule, SettingsPage.APPEARANCE, R.string.settings_appearance, "расписание день ночь schedule"),
     SettingsSearchEntry(R.string.fuyu_reader_mode, SettingsPage.READER, R.string.reader_defaults, "режим чтения webtoon pages"),
@@ -35,7 +37,6 @@ private val entries = listOf(
     SettingsSearchEntry(R.string.fuyu_invert_volume, SettingsPage.READER, R.string.reader_defaults, "громкость volume"),
     SettingsSearchEntry(R.string.reader_keep_awake, SettingsPage.READER, R.string.reader_defaults, "экран сон awake sleep"),
     SettingsSearchEntry(R.string.reader_lock_orientation, SettingsPage.READER, R.string.reader_defaults, "поворот экран portrait landscape orientation"),
-    SettingsSearchEntry(R.string.reader_erase_gesture, SettingsPage.READER, R.string.reader_defaults, "стирание баннер жест erase gesture banner"),
     SettingsSearchEntry(R.string.reader_hidden_images, SettingsPage.READER, R.string.reader_defaults, "скрытие баннер реклама hidden images ads restore"),
     SettingsSearchEntry(R.string.reader_adaptive_pace, SettingsPage.READER, R.string.reader_defaults, "автопрокрутка темп autoscroll pace"),
     SettingsSearchEntry(R.string.reader_custom_brightness, SettingsPage.READER, R.string.reader_defaults, "яркость brightness"),
@@ -102,6 +103,7 @@ internal fun SettingsSearchScreen(query: String, change: (String) -> Unit, list:
     onBack: () -> Unit, open: (SettingsSearchEntry) -> Unit) {
     val results = entries.filter { settingsSearchMatches(query, uiText(it.label), uiText(it.section),
         it.keywords + " " + (it.hint?.let { hint -> uiText(hint) } ?: "")) }
+    SuppressWinterDecoration()
     Scaffold(topBar = {
         TopAppBar(title = { Text(uiText(R.string.settings_search)) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }

@@ -34,7 +34,33 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal data class EraseRequest(val file: File, val width: Int, val height: Int, val key: String,
-    val title: String, val stroke: SourceRegion)
+    val title: String, val window: SourceRegion)
+
+/** Maps the fitted preview back to source pixels, including letterboxing. */
+internal data class ErasePreview(val window: SourceRegion, val left: Float, val top: Float, val width: Float, val height: Float) {
+    fun point(x: Float, y: Float): Pair<Int, Int>? {
+        if (!x.isFinite() || !y.isFinite() || width <= 0f || height <= 0f) return null
+        return (window.left + ((x - left) / width).coerceIn(0f, 1f) * window.width).roundToInt().coerceIn(window.left, window.right) to
+            (window.top + ((y - top) / height).coerceIn(0f, 1f) * window.height).roundToInt().coerceIn(window.top, window.bottom)
+    }
+    fun x(value: Int) = left + (value - window.left).toFloat() / window.width * width
+    fun y(value: Int) = top + (value - window.top).toFloat() / window.height * height
+}
+
+internal fun erasePreview(window: SourceRegion, width: Float, height: Float): ErasePreview? {
+    if (window.width <= 0 || window.height <= 0 || width <= 0f || height <= 0f) return null
+    val scale = minOf(width / window.width, height / window.height)
+    val w = window.width * scale; val h = window.height * scale
+    return ErasePreview(window, (width - w) / 2f, (height - h) / 2f, w, h)
+}
+
+internal fun initialEraseRegion(window: SourceRegion): SourceRegion {
+    val dx = (window.width / 3).coerceAtLeast(1)
+    val dy = (window.height / 3).coerceAtLeast(1)
+    val l = window.left + (window.width - dx) / 2
+    val t = window.top + (window.height - dy) / 2
+    return SourceRegion(l, t, l + dx, t + dy)
+}
 
 internal fun moveEraseEdge(region: SourceRegion, window: SourceRegion, dx: Int, dy: Int, xEdge: Int, yEdge: Int): SourceRegion {
     val left = if (xEdge < 0) (region.left + dx).coerceIn(window.left, region.right - 1) else region.left
@@ -49,60 +75,69 @@ internal fun EraseEditor(request: EraseRequest, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val store = remember(context) { HiddenImagesStore.get(context) }
     val scope = rememberCoroutineScope()
+    val window = remember(request) { request.window.clamped(request.width, request.height) }
+    var region by remember(window) { mutableStateOf(window?.let(::initialEraseRegion)) }
     var busy by remember { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(true) }
-    val proposed by produceState<SourceRegion?>(null, request) {
-        value = withContext(Dispatchers.IO) { runCatching {
-            readerLuma(request.file, request.width, request.height)?.let { EraseProposer.propose(it, request.stroke, 1.8f).region }
-                ?.clamped(request.width, request.height)
-        }.getOrNull() ?: request.stroke.clamped(request.width, request.height) }
-    }
-    val initial = proposed
-    var region by remember(initial) { mutableStateOf(initial) }
-    val window = remember(initial) { initial?.let { r ->
-        val dx = maxOf(r.width / 4, request.width / 10); val dy = maxOf(r.height / 2, request.width / 10)
-        SourceRegion(r.left - dx, r.top - dy, r.right + dx, r.bottom + dy).clamped(request.width, request.height)
-    } }
-    val preview by produceState<android.graphics.Bitmap?>(null, request, window) {
-        val area = window ?: return@produceState
-        value = withContext(Dispatchers.IO) { runCatching { decodeReaderRegion(request.file, area, 1024) }.getOrNull() }
-        awaitDispose { value?.recycle(); value = null }
+    val preview by produceState<Pair<Boolean, android.graphics.Bitmap?>>(false to null, request, window) {
+        val area = window
+        val image = if (area == null) null else withContext(Dispatchers.IO) {
+            runCatching { decodeReaderRegion(request.file, area, 1024) }.getOrNull()
+        }
+        value = true to image
+        awaitDispose { image?.recycle(); value = false to null }
     }
     FuyuAlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(uiText(R.string.reader_erase_select)) },
         text = { Column {
-            if (initial == null || window == null || region == null) CircularProgressIndicator()
+            val image = preview.second
+            if (!preview.first) CircularProgressIndicator()
+            else if (window == null || image == null) Text(uiText(R.string.fuyu_operation_failed))
             else {
-                val image = preview
                 Box(Modifier.fillMaxWidth().height(300.dp).pointerInput(window) {
-                    var xEdge = 0; var yEdge = 0
+                    var start: Pair<Int, Int>? = null
+                    var original: SourceRegion? = null
+                    var edgeX = 0; var edgeY = 0; var create = false
                     detectDragGestures(onDragStart = { p ->
-                        val r = region ?: return@detectDragGestures
-                        fun x(v: Int) = (v - window.left).toFloat() / window.width * size.width
-                        fun y(v: Int) = (v - window.top).toFloat() / window.height * size.height
-                        val dl = abs(p.x - x(r.left)); val dr = abs(p.x - x(r.right))
-                        val dt = abs(p.y - y(r.top)); val db = abs(p.y - y(r.bottom))
-                        val threshold = 32.dp.toPx()
-                        xEdge = if (minOf(dl, dr) > threshold) 0 else if (dl < dr) -1 else 1
-                        yEdge = if (minOf(dt, db) > threshold) 0 else if (dt < db) -1 else 1
-                    }, onDrag = { change, amount ->
+                        val fit = erasePreview(window, size.width.toFloat(), size.height.toFloat())
+                        start = fit?.point(p.x, p.y)
+                        original = region
+                        val r = original
+                        if (fit != null && r != null) {
+                            val dl = abs(p.x - fit.x(r.left)); val dr = abs(p.x - fit.x(r.right))
+                            val dt = abs(p.y - fit.y(r.top)); val db = abs(p.y - fit.y(r.bottom))
+                            val threshold = 24.dp.toPx()
+                            edgeX = if (minOf(dl, dr) > threshold) 0 else if (dl < dr) -1 else 1
+                            edgeY = if (minOf(dt, db) > threshold) 0 else if (dt < db) -1 else 1
+                            create = edgeX == 0 && edgeY == 0 &&
+                                (p.x < fit.x(r.left) || p.x > fit.x(r.right) || p.y < fit.y(r.top) || p.y > fit.y(r.bottom))
+                        }
+                    }, onDrag = { change, _ ->
                         change.consume()
-                        val current = region ?: return@detectDragGestures
-                        val dx = (amount.x / size.width * window.width).roundToInt()
-                        val dy = (amount.y / size.height * window.height).roundToInt()
-                        region = if (xEdge == 0 && yEdge == 0) {
-                            val mx = dx.coerceIn(window.left - current.left, window.right - current.right)
-                            val my = dy.coerceIn(window.top - current.top, window.bottom - current.bottom)
-                            SourceRegion(current.left + mx, current.top + my, current.right + mx, current.bottom + my)
-                        } else moveEraseEdge(current, window, dx, dy, xEdge, yEdge)
+                        val fit = erasePreview(window, size.width.toFloat(), size.height.toFloat())
+                        val from = start
+                        val r = original
+                        val to = fit?.point(change.position.x, change.position.y)
+                        if (from != null && r != null && to != null) {
+                            val dx = to.first - from.first; val dy = to.second - from.second
+                            region = if (create) {
+                                val l = minOf(from.first, to.first).coerceIn(window.left, window.right - 1)
+                                val t = minOf(from.second, to.second).coerceIn(window.top, window.bottom - 1)
+                                SourceRegion(l, t, maxOf(from.first, to.first, l + 1).coerceAtMost(window.right),
+                                    maxOf(from.second, to.second, t + 1).coerceAtMost(window.bottom))
+                            } else if (edgeX == 0 && edgeY == 0) {
+                                val mx = dx.coerceIn(window.left - r.left, window.right - r.right)
+                                val my = dy.coerceIn(window.top - r.top, window.bottom - r.bottom)
+                                SourceRegion(r.left + mx, r.top + my, r.right + mx, r.bottom + my)
+                            } else moveEraseEdge(r, window, dx, dy, edgeX, edgeY)
+                        }
                     })
                 }) {
-                    image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
-                    val r = region!!
-                    Canvas(Modifier.fillMaxSize()) {
-                        val l = (r.left - window.left).toFloat() / window.width * size.width
-                        val t = (r.top - window.top).toFloat() / window.height * size.height
-                        val w = r.width.toFloat() / window.width * size.width
-                        val h = r.height.toFloat() / window.height * size.height
+                    Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    val r = region
+                    if (r != null) Canvas(Modifier.fillMaxSize()) {
+                        val fit = erasePreview(window, size.width, size.height) ?: return@Canvas
+                        val l = fit.x(r.left); val t = fit.y(r.top)
+                        val w = fit.x(r.right) - l; val h = fit.y(r.bottom) - t
                         drawRect(Color.Cyan.copy(alpha = .15f), Offset(l, t), Size(w, h))
                         drawRect(Color.Cyan, Offset(l, t), Size(w, h), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
                         for (x in listOf(l, l + w)) for (y in listOf(t, t + h)) drawCircle(Color.Cyan, 5.dp.toPx(), Offset(x, y))
@@ -110,7 +145,7 @@ internal fun EraseEditor(request: EraseRequest, onDismiss: () -> Unit) {
                 }
                 Row { Checkbox(repeat, onCheckedChange = { repeat = it }); Text(uiText(R.string.reader_hide_repeat), Modifier.padding(12.dp)) }
             }
-        } }, confirmButton = { TextButton(enabled = !busy && region != null, onClick = {
+        } }, confirmButton = { TextButton(enabled = !busy && preview.second != null && region != null, onClick = {
             val r = region ?: return@TextButton
             scope.launch {
                 busy = true

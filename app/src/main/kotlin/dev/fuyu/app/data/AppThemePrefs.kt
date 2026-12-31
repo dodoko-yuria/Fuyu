@@ -27,6 +27,16 @@ class AppThemePrefs(context: Context) {
     private val _accent = MutableStateFlow(prefs.getInt("accent", DEFAULT_ACCENT))
     val accent: StateFlow<Int> = _accent.asStateFlow()
 
+    private val _palette = MutableStateFlow(ThemePalette.restore(prefs.getString("palette", null), _materialYou.value))
+    val palette: StateFlow<ThemePalette> = _palette.asStateFlow()
+
+    init {
+        // Persist the resolved ID once, including after an unknown ID from a newer version.
+        if (prefs.getString("palette", null) != _palette.value.id) {
+            prefs.edit().putString("palette", _palette.value.id).apply()
+        }
+    }
+
     private val _schedule = MutableStateFlow(prefs.getBoolean("themeSchedule", false))
     val schedule = _schedule.asStateFlow()
     private val _dayHour = MutableStateFlow(prefs.getInt("themeDayHour", 7).coerceIn(0, 23))
@@ -56,7 +66,23 @@ class AppThemePrefs(context: Context) {
 
     fun setMode(v: String) { _mode.value = v; prefs.edit().putString("mode", v).apply() }
 
-    fun setMaterialYou(v: Boolean) { _materialYou.value = v; prefs.edit().putBoolean("materialYou", v).apply() }
+    fun setPalette(palette: ThemePalette) {
+        _palette.value = palette
+        val dynamic = palette == ThemePalette.DYNAMIC
+        _materialYou.value = dynamic
+        prefs.edit().putString("palette", palette.id).putBoolean("materialYou", dynamic).apply()
+    }
 
-    fun setAccent(c: Int) { _accent.value = c; prefs.edit().putInt("accent", c).apply() }
+    /** Kept for callers that still select the previous Material You preference. */
+    fun setMaterialYou(enabled: Boolean) {
+        setPalette(if (enabled) ThemePalette.DYNAMIC else ThemePalette.CUSTOM)
+    }
+
+    fun setAccent(c: Int) {
+        _accent.value = c
+        _palette.value = ThemePalette.CUSTOM
+        _materialYou.value = false
+        prefs.edit().putInt("accent", c).putString("palette", ThemePalette.CUSTOM.id)
+            .putBoolean("materialYou", false).apply()
+    }
 }

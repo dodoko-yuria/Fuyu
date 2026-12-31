@@ -4,13 +4,13 @@
     <string name="reader_orientation_portrait">Портретная</string>
     <string name="reader_orientation_landscape">Альбомная</string>
     <string name="reader_orientation_lock">Зафиксировать текущую</string>
-    <string name="reader_erase_gesture">Жест скрытия изображений</string>
+    <string name="reader_erase_gesture">Скрытие фрагментов</string>
     <string name="reader_adaptive_pace">Подстраиваться под мой темп</string>
     <string name="reader_pace_learning">Обучение темпу: %1$d/%2$d</string>
     <string name="reader_pace_ready">Темп определён</string>
     <string name="reader_hidden_images">Скрытые изображения</string>
     <string name="reader_erase_tutorial">Показать инструкцию</string>
-    <string name="reader_erase_hint">Проведите пальцем несколько раз влево и вправо по фрагменту. Настройте рамку и подтвердите скрытие.</string>
+    <string name="reader_erase_hint">Выделите область рамкой. Перетащите её края или нарисуйте новую область и подтвердите скрытие.</string>
     <string name="reader_hide_forever">Скрыть навсегда</string>
     <string name="reader_hide_repeat">Скрывать повторы</string>
     <string name="reader_hide_local">Только на этой странице</string>

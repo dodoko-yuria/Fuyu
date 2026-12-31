@@ -1,5 +1,6 @@
 package dev.fuyu.app.ui.settings
 
+import dev.fuyu.app.ui.WinterBarTitle
 import dev.fuyu.app.uiText
 import dev.fuyu.app.R
 
@@ -27,7 +28,7 @@ fun SettingsScaffold(title: String, onBack: () -> Unit, actions: @Composable and
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(title) },
+                title = { WinterBarTitle(title) },
                 actions = actions,
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.ui_092)) } },
             )

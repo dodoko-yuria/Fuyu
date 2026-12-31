@@ -86,12 +86,12 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
             .map { QueueChapter(it.key, it.entry, it.chapter, it.status, it.time, result = it) }
     val sections = listOf("active", "paused", "failed", "interrupted", "cancelled", "completed")
     Scaffold(topBar = {
-        TopAppBar(title = { Text(uiText(R.string.fuyu_downloads)) }, navigationIcon = {
+        TopAppBar(title = { WinterBarTitle(uiText(R.string.fuyu_downloads)) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
         }, actions = {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.port_more)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                FuyuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(uiText(if (queuePaused) R.string.download_resume_all else R.string.download_pause_all)) },
                         enabled = unfinished.isNotEmpty(), onClick = {
                             menu = false

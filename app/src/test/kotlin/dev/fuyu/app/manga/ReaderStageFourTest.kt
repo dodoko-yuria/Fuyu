@@ -53,17 +53,6 @@ class ReaderStageFourTest {
         } finally { file.delete() }
     }
 
-    @Test fun gestureRequiresReversalsAndRejectsSecondFinger() {
-        val detector = EraseGestureDetector(20f)
-        detector.onDown(0f, 0f, 0)
-        detector.onMove(30f, 0f, 100)
-        detector.onMove(0f, 0f, 200)
-        assertEquals(EraseGestureDetector.Phase.RECOGNIZED, detector.onMove(30f, 0f, 300))
-        detector.onDown(0f, 0f, 0)
-        detector.onExtraPointer()
-        assertEquals(EraseGestureDetector.Phase.REJECTED, detector.onMove(50f, 0f, 100))
-    }
-
     @Test fun fingerprintsDistinguishContentAndBlankSelections() {
         fun page(seed: Int): PageLuma {
             val width = 128

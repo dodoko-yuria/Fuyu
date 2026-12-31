@@ -79,7 +79,6 @@ internal fun ReaderOptionsSection(vm: MangaViewModel, onHidden: () -> Unit) {
                 }
             }
         } }, confirmButton = { TextButton(onClick = { orientationDialog = false }) { Text(uiText(R.string.action_close)) } })
-    ReaderSwitch(R.string.reader_erase_gesture, prefs.eraseGesture) { vm.setReaderPreferences(prefs.copy(eraseGesture = it)) }
     ListItem(headlineContent = { Text(uiText(R.string.reader_hidden_images)) },
         leadingContent = { SettingsIcon(Icons.Default.VisibilityOff) },
         modifier = Modifier.settingsAnchor(R.string.reader_hidden_images).clickable(onClick = onHidden))

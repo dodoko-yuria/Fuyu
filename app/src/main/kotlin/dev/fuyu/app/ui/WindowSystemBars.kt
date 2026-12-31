@@ -55,6 +55,7 @@ internal fun FuyuDialog(
     systemBarBackground: Color = MaterialTheme.colorScheme.background,
     content: @Composable () -> Unit,
 ) {
+    SuppressWinterDecoration()
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         ApplyDialogSystemBars(systemBarBackground)
         content()
@@ -73,6 +74,7 @@ internal fun FuyuAlertDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
 ) {
+    SuppressWinterDecoration()
     AlertDialog(
         onDismissRequest = onDismissRequest,
         modifier = Modifier.width(fuyuModalWidth()),
@@ -85,4 +87,15 @@ internal fun FuyuAlertDialog(
         title = title,
         text = text,
     )
+}
+
+
+@Composable
+internal fun FuyuDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    if (expanded) SuppressWinterDecoration()
+    androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, content = content)
 }

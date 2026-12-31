@@ -94,7 +94,7 @@ internal fun FuyuFeed(vm: MangaViewModel, cache: DiscoveryCache, root: @Composab
     fun switchTab(next: Int) { tab = next; expanded = null }
     root {
     Scaffold(topBar = {
-        TopAppBar(title = { Text(uiText(R.string.fuyu_feed)) }, navigationIcon = {
+        TopAppBar(title = { WinterBarTitle(uiText(R.string.fuyu_feed)) }, navigationIcon = {
             if (expanded != null) IconButton(onClick = { expanded = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
         }, actions = {
             IconButton(onClick = { if (tab == 0) vm.checkUpdates() else reload++ }, enabled = !busy && !loading) {
@@ -358,6 +358,7 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
         }
         if (generation == cache.searchGeneration) cache.searchComplete = true
     }
+    if (editing) SuppressWinterDecoration()
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -388,7 +389,7 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
                 IconButton(onClick = { chooser = true }) { Icon(Icons.Default.FilterList, uiText(R.string.home_sources)) }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
-                    DropdownMenu(menu, { menu = false }) {
+                    FuyuDropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text(uiText(R.string.kt_search_filters)) }, onClick = { menu = false; advanced = true })
                         DropdownMenuItem(text = { Text(uiText(R.string.search_clear_history)) }, enabled = history.isNotEmpty(),
                             onClick = { clearHistory = true; menu = false })
@@ -560,7 +561,7 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
         FuyuDialog(onDismissRequest = { chooser = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Scaffold(topBar = {
-                TopAppBar(title = { Text(uiText(R.string.home_sources)) }, navigationIcon = {
+                TopAppBar(title = { WinterBarTitle(uiText(R.string.home_sources)) }, navigationIcon = {
                     IconButton(onClick = { chooser = false }) { Icon(Icons.Default.Close, uiText(R.string.action_close)) }
                 }, actions = { TextButton(onClick = {
                     if (selected.toSet() != draft) {

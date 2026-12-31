@@ -50,8 +50,7 @@ internal fun LogPage(vm: MangaViewModel, network: Boolean, back: () -> Unit) {
     val export = log.joinToString("\n") { formatDiagnostic(it) }
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(uiText(if (network) R.string.fuyu_network_log else R.string.ui_389),
-                maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = { WinterBarTitle(uiText(if (network) R.string.fuyu_network_log else R.string.ui_389)) },
             navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
             actions = {
                 IconButton(enabled = log.isNotEmpty(), onClick = { clipboard.setText(AnnotatedString(export)) }) {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add seven color schemes, including three winter palettes with animated snowfall and snow on top bar titles.
+- Add the supplied winter launcher artwork and update the About credits.
+- Move fragment hiding to the reader menu with a manual selection editor; remove the scrubbing gesture.
+
 ## 0.6.0
 
 - Port Sakura's reader information bar and chapter loading screen, and fix Back on source-language selection.

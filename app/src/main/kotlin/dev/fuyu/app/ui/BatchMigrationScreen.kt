@@ -59,7 +59,7 @@ internal fun BatchMigrationScreen(source: ParserMangaSource, vm: MangaViewModel,
     }
     BackHandler { back() }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(uiText(R.string.batch_migration)) }, navigationIcon = {
+        TopAppBar(title = { WinterBarTitle(uiText(R.string.batch_migration)) }, navigationIcon = {
             IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
         }, actions = {
             if (stage == 0) IconButton(onClick = {

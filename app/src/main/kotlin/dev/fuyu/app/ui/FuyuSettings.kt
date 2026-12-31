@@ -116,7 +116,7 @@ private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> U
     val available by produceState<Int?>(null, downloads) { value = vm.availableDownloadCount(downloads) }
     @OptIn(ExperimentalMaterial3Api::class)
     root {
-    Scaffold(topBar = { TopAppBar(title = { Text(uiText(R.string.home_settings)) }, actions = {
+    Scaffold(topBar = { TopAppBar(title = { WinterBarTitle(uiText(R.string.home_settings)) }, actions = {
         IconButton(onClick = { open(SettingsPage.SEARCH) }) { Icon(Icons.Default.Search, uiText(R.string.settings_search)) }
     }) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -310,23 +310,16 @@ private fun AboutSettings(theme: AppThemePrefs) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val version = remember(context) { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
-    val icon = remember(context) { runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap(192, 192).asImageBitmap() }.getOrNull() }
-    val materialYou by theme.materialYou.collectAsStateWithLifecycle()
     Column(Modifier.padding(16.dp)) {
-        if (materialYou && android.os.Build.VERSION.SDK_INT >= 31) {
-            Box(Modifier.padding(bottom = 8.dp).size(72.dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                Icon(androidx.compose.ui.res.painterResource(R.drawable.fuyu_monochrome), "Fuyu",
-                    Modifier.size(72.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-        } else if (icon != null) Image(icon, "Fuyu", Modifier.padding(bottom = 8.dp).size(72.dp))
+        Image(androidx.compose.ui.res.painterResource(R.drawable.fuyu_winter_art), "Fuyu",
+            Modifier.padding(bottom = 8.dp).size(72.dp))
         Text("Fuyu", style = MaterialTheme.typography.headlineMedium)
         Text(uiText(R.string.ui_452, version), style = MaterialTheme.typography.bodyMedium)
         Text(uiText(R.string.fuyu_about), Modifier.padding(top = 8.dp))
     }
     SectionTitle(uiText(R.string.ui_454))
     val credits = listOf(
-        Triple("Sakura", R.string.port_credit_sakura, "https://github.com/dodoko-yuria/Sakura"),
+        Triple("Kotatsu", R.string.port_credit_original_kotatsu, "https://github.com/KotatsuApp/Kotatsu"),
         Triple("Kotatsu-Redo", R.string.port_credit_kotatsu, "https://github.com/Kotatsu-Redo/Kotatsu-Redo"),
         Triple("kotatsu-parsers-redo", R.string.port_credit_kotatsu, "https://github.com/Kotatsu-Redo/kotatsu-parsers-redo"),
         Triple("Jetpack Compose, Material 3", R.string.port_credit_compose, "https://developer.android.com/compose"),

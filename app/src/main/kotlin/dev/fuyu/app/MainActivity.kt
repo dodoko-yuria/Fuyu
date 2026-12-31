@@ -131,7 +131,8 @@ class MainActivity : ComponentActivity() {
                         val content = if (access.unlocked) Modifier.fillMaxSize() else
                             Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics { }
                         Box(content) {
-                            FuyuHome(theme, incoming = access.incoming.takeIf { access.unlocked }, onHandled = access::handled)
+                            FuyuHome(theme, incoming = access.incoming.takeIf { access.unlocked },
+                                decorationVisible = access.unlocked, onHandled = access::handled)
                         }
                     }
                     if (!access.unlocked) {

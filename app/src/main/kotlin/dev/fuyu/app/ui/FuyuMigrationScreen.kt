@@ -117,7 +117,7 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(uiText(if (alternatives) R.string.kt_find_alternatives else R.string.migration_title)) }, navigationIcon = {
+        TopAppBar(title = { WinterBarTitle(uiText(if (alternatives) R.string.kt_find_alternatives else R.string.migration_title)) }, navigationIcon = {
             IconButton(onClick = ::back, enabled = !busy && !committing) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back))
             }
@@ -226,7 +226,7 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
         FuyuDialog(onDismissRequest = { chooser = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Scaffold(topBar = {
-                TopAppBar(title = { Text(uiText(R.string.home_sources)) }, navigationIcon = {
+                TopAppBar(title = { WinterBarTitle(uiText(R.string.home_sources)) }, navigationIcon = {
                     IconButton(onClick = { chooser = false }) { Icon(Icons.Default.Close, uiText(R.string.action_close)) }
                 }, actions = {
                     TextButton(onClick = { selected = draft; chooser = false }) { Text(uiText(R.string.action_apply)) }

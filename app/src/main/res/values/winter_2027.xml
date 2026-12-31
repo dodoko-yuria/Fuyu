@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="palette_title">Цветовая схема</string>
+    <string name="palette_totoro">Тоторо</string>
+    <string name="palette_dynamic">Динамическая</string>
+    <string name="palette_expressive">Выразительная</string>
+    <string name="palette_miku">Мику</string>
+    <string name="palette_frost_night">Морозная ночь</string>
+    <string name="palette_christmas">Рождество</string>
+    <string name="palette_aurora">Северное сияние</string>
+    <string name="reader_hide_fragment">Скрыть фрагмент</string>
+    <string name="port_credit_original_kotatsu">Оригинальный Kotatsu — приложение и экосистема источников</string>
+</resources>

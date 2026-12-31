@@ -145,7 +145,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
         BackHandler(onBack = closeLanguages)
         var draft by remember { mutableStateOf(visibleLanguages) }
         Scaffold(topBar = {
-            TopAppBar(title = { Text(uiText(R.string.ui_296)) },
+            TopAppBar(title = { WinterBarTitle(uiText(R.string.ui_296)) },
                 navigationIcon = { IconButton(onClick = closeLanguages) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
                 actions = { TextButton(onClick = { vm.sourceSelection.setLanguages(draft); languages = false }) { Text(uiText(R.string.ui_162)) } })
         }) { pad ->
@@ -164,7 +164,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
     root {
         Scaffold(topBar = {
             TopAppBar(
-                title = { if (searching) ToolbarSearch(query, { query = it.take(128) }, uiText(R.string.ui_297)) else Text(uiText(R.string.home_sources)) },
+                title = { if (searching) ToolbarSearch(query, { query = it.take(128) }, uiText(R.string.ui_297)) else WinterBarTitle(uiText(R.string.home_sources)) },
                 navigationIcon = { if (searching) IconButton(onClick = ::closeSearch) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
                 actions = {
                     if (searching) {
@@ -174,7 +174,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
                         IconButton(onClick = { languages = true }) { Icon(Icons.Default.FilterList, uiText(R.string.ui_296)) }
                         Box {
                             IconButton(onClick = { optionsMenu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.home_settings)) }
-                            DropdownMenu(expanded = optionsMenu, onDismissRequest = { optionsMenu = false }) {
+                            FuyuDropdownMenu(expanded = optionsMenu, onDismissRequest = { optionsMenu = false }) {
                                 val suggest by vm.newSources.enabled.collectAsStateWithLifecycle()
                                 DropdownMenuItem(text = { Text(uiText(R.string.new_sources_suggest)) },
                                     trailingIcon = { Switch(suggest, onCheckedChange = null) },
@@ -242,7 +242,7 @@ private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, enabled: Bo
                 IconButton(onClick = onSettings, modifier = Modifier.testTag("source-settings:${source.name}")) { Icon(Icons.Default.Settings, uiText(R.string.home_settings)) }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
-                    DropdownMenu(menu, { menu = false }) {
+                    FuyuDropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text(uiText(R.string.pin_shortcut)) }, onClick = {
                             menu = false
                             scope.launch { shortcutFeedback(context, vm.pinSource(source)) }

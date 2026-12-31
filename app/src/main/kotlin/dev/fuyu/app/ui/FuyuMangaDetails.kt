@@ -198,7 +198,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                         }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
-                            DropdownMenu(menu, { menu = false }) {
+                            FuyuDropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem(text = { Text(uiText(R.string.pin_shortcut)) }, leadingIcon = { Icon(Icons.Default.AddToHomeScreen, null) },
                                     onClick = {
                                         menu = false

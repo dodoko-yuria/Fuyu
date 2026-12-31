@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -100,8 +101,6 @@ import dev.fuyu.app.reader.ReaderRefreshRateController
 import dev.fuyu.app.reader.readerRefreshTouches
 import dev.fuyu.app.reader.erase.HiddenImagesStore
 import dev.fuyu.app.reader.erase.PageMask
-import dev.fuyu.app.reader.erase.SourceRegion
-import dev.fuyu.app.reader.erase.clamped
 import dev.fuyu.app.reader.pace.ReaderPaceTracker
 import dev.fuyu.app.reader.pace.AutoscrollFrameMath
 import dev.fuyu.app.reader.pace.AutoscrollPace
@@ -204,6 +203,9 @@ internal fun MangaReaderScreen(
     val view = androidx.compose.ui.platform.LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var saving by remember(session) { mutableStateOf(false) }
+    val eraseViewports = remember(session, state.mode) { ReaderEraseViewports() }
+    val readyPages by session.ready.collectAsStateWithLifecycle()
+    var eraseRequest by remember(session) { mutableStateOf<EraseRequest?>(null) }
     fun savePage() {
         if (saving) return
         if (session.pageIndex(activeChapter.id, state.pageIndex) == null) return
@@ -384,7 +386,7 @@ internal fun MangaReaderScreen(
                     autoScroll = autoScroll,
                     speed = prefs.autoSpeed,
                     onStop = { autoScroll = false },
-                    eraseEnabled = prefs.eraseGesture,
+                    eraseViewports = eraseViewports,
                     paceRate = if (prefs.adaptivePace) paceStatus.webtoon.value else null,
                     onManualScroll = { delta, width, height, chapter -> pace.scroll(delta, width, height, chapter) },
                     onScrolling = { refresh?.scroll(it && !autoScroll) }, onZoom = { scaling = it },
@@ -397,6 +399,7 @@ internal fun MangaReaderScreen(
                     chapterId = activeChapter.id,
                     initial = initial,
                     mode = state.mode,
+                    eraseViewports = eraseViewports,
                     crop = state.crop,
                     display = state.display,
                     onPage = { vm.selectPage(it) },
@@ -466,6 +469,7 @@ internal fun MangaReaderScreen(
             }
         }
     }
+    eraseRequest?.let { request -> EraseEditor(request) { eraseRequest = null } }
     if (sheet == "gallery") {
         ReaderGalleryScreen(session, activeChapter.id, state.pageIndex, onOpen = { page ->
             session.pageIndex(activeChapter.id, page)?.let(::seekPage)
@@ -525,6 +529,19 @@ internal fun MangaReaderScreen(
                             else -> R.string.kt_download_chapter
                         }), !downloaded && !downloading) { vm.downloadChapters(session.manga, listOf(activeChapter)); sheet = "" }
                         ReaderMenuRow(Icons.Default.Collections, uiText(R.string.fuyu_chapter_pages)) { autoScroll = false; sheet = "gallery" }
+                        val viewport = eraseViewports.current(session.pageIndex(activeChapter.id, state.pageIndex),
+                            state.mode == MangaReaderMode.WEBTOON)
+                        val ready = viewport?.takeIf { readyPages.isNotEmpty() }?.let { session.readyPage(it.index) }
+                        ReaderMenuRow(Icons.Default.VisibilityOff, uiText(R.string.reader_hide_fragment), ready != null) {
+                            val target = viewport
+                            val page = ready
+                            val key = target?.let { readerPageIdentity(session, it.index) }
+                            if (target != null && page != null && key != null && page.file.isFile) {
+                                autoScroll = false
+                                eraseRequest = EraseRequest(page.file, page.width, page.height, key, session.manga.title, target.window)
+                                sheet = ""
+                            }
+                        }
                         ReaderMenuRow(Icons.Default.SaveAlt, uiText(R.string.kt_save_page), !saving) { requestSave(); sheet = "" }
                         ReaderMenuRow(Icons.Default.Share, uiText(R.string.fuyu_share_image), !saving) { sharePage(); sheet = "" }
                         ReaderMenuRow(Icons.Default.Timer, uiText(R.string.reader_auto_scroll)) { autoScroll = !autoScroll; controls = false; sheet = "" }
@@ -611,6 +628,7 @@ private fun PagedReader(
     chapterId: Long,
     initial: Int,
     mode: MangaReaderMode,
+    eraseViewports: ReaderEraseViewports,
     crop: Boolean,
     display: ReaderDisplay,
     onPage: (Int) -> Unit,
@@ -645,7 +663,8 @@ private fun PagedReader(
         }) { index ->
             val globalIndex = session.pageIndex(chapterId, index)
             if (globalIndex != null) {
-                MangaPageView(session, globalIndex, crop, display, continuous = false, onTap, onOpenWeb, onStop = onStop, onZoom = onZoom)
+                MangaPageView(session, globalIndex, crop, display, continuous = false, onTap, onOpenWeb,
+                    eraseViewports = eraseViewports, onStop = onStop, onZoom = onZoom)
             }
         }
     } else {
@@ -655,7 +674,8 @@ private fun PagedReader(
             }) { index ->
             val globalIndex = session.pageIndex(chapterId, index)
             if (globalIndex != null) {
-                MangaPageView(session, globalIndex, crop, display, continuous = false, onTap, onOpenWeb, onStop = onStop, onZoom = onZoom)
+                MangaPageView(session, globalIndex, crop, display, continuous = false, onTap, onOpenWeb,
+                    eraseViewports = eraseViewports, onStop = onStop, onZoom = onZoom)
             }
         }
     }
@@ -678,7 +698,7 @@ private fun WebtoonReader(
     autoScroll: Boolean,
     speed: Float,
     onStop: () -> Unit,
-    eraseEnabled: Boolean, paceRate: Double?,
+    eraseViewports: ReaderEraseViewports, paceRate: Double?,
     onManualScroll: (Float, Float, Float, Long) -> Unit,
     onScrolling: (Boolean) -> Unit, onZoom: (Boolean) -> Unit,
     onProgress: (Float) -> Unit,
@@ -707,10 +727,6 @@ private fun WebtoonReader(
         val fraction = geometry.first?.displayFraction(anchor.second) ?: return@LaunchedEffect
         list.scrollToItem(anchor.first, (size * fraction).toInt().coerceIn(0, (size - 1).coerceAtLeast(0)))
     }
-    var eraseRequest by remember(session) { mutableStateOf<EraseRequest?>(null) }
-    val context = LocalContext.current
-    val store = remember(context) { HiddenImagesStore.get(context) }
-    val records by store.records.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(zoom) { onZoom(zoom > 1f) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onZoom(false); onScrolling(false) } }
@@ -836,28 +852,25 @@ private fun WebtoonReader(
             canPan = { zoom > 1f }, horizontalOnly = true, onTouch = onStop,
             onTransform = ::transform,
             onTap = { p -> if (width > 0 && height > 0) onTap(p.x / width, p.y / height) },
-            onErase = if (!eraseEnabled || zoom != 1f) null else { stroke ->
-                val item = pageAt(stroke.center)
-                val index = item?.index
-                val key = index?.let { readerPageIdentity(session, it) }
-                if (item != null && index != null && key != null && item.size > 0 && width > 0) scope.launch {
-                    try {
-                        val page = session.load(index)
-                        val area = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { tileBounds(page, crop) }
-                        if (area != null && !area.isEmpty) {
-                            val mask = store.scan(page.file, page.width, page.height, key, records) ?: PageMask(page.width, page.height, emptyList(), emptyList())
-                            val top = mask.toVisible(area.top); val bottom = mask.toVisible(area.bottom)
-                            fun x(v: Float) = (area.left + ((v - left) / (width * zoom)).coerceIn(0f, 1f) * area.width()).toInt()
-                            fun y(v: Float) = mask.toSource((top + ((v - item.offset) / item.size).coerceIn(0f, 1f) * (bottom - top)).toInt())
-                            val region = SourceRegion(x(stroke.left), y(stroke.top - 12f), x(stroke.right), y(stroke.bottom + 12f)).clamped(page.width, page.height)
-                            if (region != null) eraseRequest = EraseRequest(page.file, page.width, page.height, key, session.manga.title, region)
-                        }
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) {
-                        android.widget.Toast.makeText(context, uiText(R.string.fuyu_operation_failed), android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
-            },
         )
+        DisposableEffect(eraseViewports, list, width, height) {
+            val resolve = {
+                val info = list.layoutInfo
+                val visible = info.visibleItemsInfo.map { VisibleReaderPage(it.index, it.offset, it.size) }
+                val item = centerReaderPage(visible, info.viewportStartOffset, info.viewportEndOffset)
+                val geometry = item?.let { coordinates[it.index] }
+                if (item == null || geometry == null || width <= 0f || item.size <= 0 || zoom <= 0f) null
+                else {
+                    val x0 = (-left / (width * zoom)).coerceIn(0f, 1f)
+                    val x1 = ((width - left) / (width * zoom)).coerceIn(0f, 1f)
+                    val y0 = ( (info.viewportStartOffset - item.offset).toFloat() / item.size).coerceIn(0f, 1f)
+                    val y1 = ( (info.viewportEndOffset - item.offset).toFloat() / item.size).coerceIn(0f, 1f)
+                    geometry.sourceWindow(x0, y0, x1, y1)?.let { ReaderEraseViewport(item.index, it) }
+                }
+            }
+            eraseViewports.webtoon = resolve
+            onDispose { if (eraseViewports.webtoon === resolve) eraseViewports.webtoon = null }
+        }
         Box(gesture) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(display.gap.dp)) {
                 items(pageCount, key = { index -> session.pageKey(index) ?: "webtoon:$index" }) { index ->
@@ -870,7 +883,6 @@ private fun WebtoonReader(
             }
         }
     }
-    eraseRequest?.let { request -> EraseEditor(request) { eraseRequest = null } }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -885,6 +897,7 @@ private fun MangaPageView(
     onOpenWeb: (String) -> Unit,
     continuousZoom: Float = 1f,
     continuousLeft: Float = 0f,
+    eraseViewports: ReaderEraseViewports? = null,
     onGeometryReady: () -> Unit = {},
     onCoordinates: (ReaderPageCoordinates) -> Unit = {},
     onGeometryUnavailable: () -> Unit = {},
@@ -932,17 +945,16 @@ private fun MangaPageView(
                     value = true to result
                 }
                 val mask = scan.second
-                if (continuous && scan.first) {
-                    val coordinates by produceState<ReaderPageCoordinates?>(null, page.file, crop, mask) {
-                        val area = withContext(Dispatchers.IO) {
-                            runCatching { tileBounds(page, crop) }.getOrNull()
-                        }
-                        value = ReaderPageCoordinates(mask ?: PageMask(page.width, page.height, emptyList(), emptyList()),
-                            area?.top ?: 0, area?.bottom ?: page.height)
+                val coordinates by produceState<ReaderPageCoordinates?>(null, page.file, crop, mask, scan.first) {
+                    if (!scan.first) { value = null; return@produceState }
+                    val area = withContext(Dispatchers.IO) { runCatching { tileBounds(page, crop) }.getOrNull() }
+                    value = area?.takeIf { it.width() > 0 && it.height() > 0 }?.let {
+                        ReaderPageCoordinates(mask ?: PageMask(page.width, page.height, emptyList(), emptyList()),
+                            it.top, it.bottom, it.left, it.right)
                     }
-                    val callback by rememberUpdatedState(onCoordinates)
-                    LaunchedEffect(coordinates) { coordinates?.let(callback) }
                 }
+                val callback by rememberUpdatedState(onCoordinates)
+                LaunchedEffect(coordinates, continuous) { if (continuous) coordinates?.let(callback) }
                 var maskFailed by remember(page.file, records) { mutableStateOf(false) }
                 var animated by remember(page.file) { mutableStateOf(false) }
                 if (continuous && !crop) LaunchedEffect(page) { geometryReady = true }
@@ -963,11 +975,30 @@ private fun MangaPageView(
                     val height = with(density) { maxHeight.toPx() }
                     var zoom by remember(session, index) { mutableFloatStateOf(1f) }
                     var offset by remember(session, index) { mutableStateOf(Offset.Zero) }
-                    val ratioNow = mangaWebtoonFrameRatio(ratio)
+                    val actualRatio = coordinates?.let {
+                        val h = it.mask.toVisible(it.bottom) - it.mask.toVisible(it.top)
+                        if (h > 0) (it.right - it.left).toFloat() / h else null
+                    }
+                    val ratioNow = mangaWebtoonFrameRatio(if (!continuous) actualRatio ?: ratio else ratio)
                     val fitWidth = minOf(width, height * ratioNow)
                     val fitHeight = if (ratioNow > 0) fitWidth / ratioNow else height
                     val baseScale = if (display.fit == ReaderFit.WIDTH && fitWidth > 0f) maxOf(1f, width / fitWidth) else 1f
                     val filter = remember(display) { readerColorFilter(display) }
+                    if (!continuous && eraseViewports != null) {
+                        DisposableEffect(eraseViewports, index, coordinates, width, height, fitWidth, fitHeight, baseScale) {
+                            val resolve = {
+                                val w = fitWidth * baseScale * zoom
+                                val h = fitHeight * baseScale * zoom
+                                if (w <= 0f || h <= 0f) null else {
+                                    val x = (width - w) / 2f + offset.x
+                                    val y = (height - h) / 2f + offset.y
+                                    coordinates?.sourceWindow(-x / w, -y / h, (width - x) / w, (height - y) / h)
+                                }
+                            }
+                            eraseViewports.pages[index] = resolve
+                            onDispose { if (eraseViewports.pages[index] === resolve) eraseViewports.pages.remove(index) }
+                        }
+                    }
                     if (!continuous) {
                         LaunchedEffect(zoom) { onZoom(zoom > 1f) }
                         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onZoom(false) } }

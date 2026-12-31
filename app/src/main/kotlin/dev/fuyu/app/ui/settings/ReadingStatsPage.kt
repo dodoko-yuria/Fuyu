@@ -2,6 +2,8 @@
 // UI structure adapted from Sakura ui/settings/ReadingStatsPage.kt at 708ecdff.
 package dev.fuyu.app.ui.settings
 
+import dev.fuyu.app.ui.FuyuDropdownMenu
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -117,7 +119,7 @@ internal fun ReadingStatsPage(vm: MangaViewModel, onBack: () -> Unit) {
         SettingsScaffold(uiText(R.string.reading_stats_title), onBack, actions = {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.reading_stats_menu)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                FuyuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(uiText(R.string.stats_clear)) }, onClick = { menu = false; clear = true })
                 }
             }
@@ -170,7 +172,7 @@ internal fun ReadingStatsPage(vm: MangaViewModel, onBack: () -> Unit) {
             onDelete = { action = null; deleting = key })
     }
     val target = mergingTo
-    if (from != null && target != null) AlertDialog(
+    if (from != null && target != null) dev.fuyu.app.ui.FuyuAlertDialog(
         onDismissRequest = { if (!busy) mergingTo = null },
         title = { Text(uiText(R.string.reading_stats_merge_confirm)) },
         text = {
@@ -196,7 +198,7 @@ internal fun ReadingStatsPage(vm: MangaViewModel, onBack: () -> Unit) {
         },
     )
     deleting?.let { key ->
-        AlertDialog(onDismissRequest = { if (!busy) deleting = null },
+        dev.fuyu.app.ui.FuyuAlertDialog(onDismissRequest = { if (!busy) deleting = null },
             title = { Text(uiText(R.string.reading_stats_delete_title)) },
             text = { Text(uiText(R.string.reading_stats_delete_description)) },
             dismissButton = { TextButton(enabled = !busy, onClick = { deleting = null }) { Text(uiText(R.string.ui_103)) } },
@@ -212,7 +214,7 @@ internal fun ReadingStatsPage(vm: MangaViewModel, onBack: () -> Unit) {
                 }) { Text(uiText(R.string.action_delete)) }
             })
     }
-    if (clear) AlertDialog(onDismissRequest = { if (!busy) clear = false }, title = { Text(uiText(R.string.stats_clear)) },
+    if (clear) dev.fuyu.app.ui.FuyuAlertDialog(onDismissRequest = { if (!busy) clear = false }, title = { Text(uiText(R.string.stats_clear)) },
         text = { Text(uiText(R.string.reading_stats_clear_description)) },
         dismissButton = { TextButton(enabled = !busy, onClick = { clear = false }) { Text(uiText(R.string.ui_103)) } },
         confirmButton = { TextButton(enabled = !busy, onClick = {
@@ -294,7 +296,7 @@ private fun StatisticsMergePicker(from: String, titles: Map<String, StatsTitle>,
     Scaffold(topBar = {
         TopAppBar(title = {
             if (searchOpen) ToolbarSearch(query, { query = it }, uiText(R.string.reading_stats_search))
-            else Text(uiText(R.string.reading_stats_merge_target))
+            else dev.fuyu.app.ui.WinterBarTitle(uiText(R.string.reading_stats_merge_target))
         }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.ui_092)) } },
             actions = {
                 if (searchOpen) IconButton(onClick = { searchOpen = false; query = ""; focus.clearFocus() }) {

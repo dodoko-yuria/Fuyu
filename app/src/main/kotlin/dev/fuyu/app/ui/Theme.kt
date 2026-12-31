@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.fuyu.app.data.ThemePalette
 import dev.fuyu.app.data.AppThemePrefs
 import dev.fuyu.app.data.THEME_AMOLED
 import dev.fuyu.app.data.THEME_DARK
@@ -36,13 +37,13 @@ fun FuyuTheme(prefs: AppThemePrefs, content: @Composable () -> Unit) {
     val hour by androidx.compose.runtime.produceState(java.time.LocalTime.now().hour, scheduled) {
         if (scheduled) while (true) { value = java.time.LocalTime.now().hour; kotlinx.coroutines.delay(30_000L) }
     }
-    val materialYou by prefs.materialYou.collectAsStateWithLifecycle()
+    val palette by prefs.palette.collectAsStateWithLifecycle()
     val accent by prefs.accent.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val ctx = LocalContext.current
     val configuration = LocalConfiguration.current
-    val scheme = remember(ctx, configuration, materialYou, accent, preferredMode, scheduled, dayHour, nightHour, hour, systemDark) {
-        resolveFuyuScheme(ctx, preferredMode, scheduled, dayHour, nightHour, hour, systemDark, materialYou, accent)
+    val scheme = remember(ctx, configuration, palette, accent, preferredMode, scheduled, dayHour, nightHour, hour, systemDark) {
+        resolveFuyuScheme(ctx, preferredMode, scheduled, dayHour, nightHour, hour, systemDark, palette, accent)
     }
 
     ApplyWindowSystemBars(LocalView.current.context.findActivity()?.window, scheme.background)
@@ -50,7 +51,7 @@ fun FuyuTheme(prefs: AppThemePrefs, content: @Composable () -> Unit) {
 }
 
 private fun resolveFuyuScheme(context: Context, preferredMode: String, scheduled: Boolean,
-    dayHour: Int, nightHour: Int, hour: Int, systemDark: Boolean, materialYou: Boolean, accent: Int): ColorScheme {
+    dayHour: Int, nightHour: Int, hour: Int, systemDark: Boolean, palette: ThemePalette, accent: Int): ColorScheme {
     val night = if (nightHour > dayHour) hour >= nightHour || hour < dayHour else if (nightHour < dayHour) hour >= nightHour && hour < dayHour else false
     val mode = if (scheduled && nightHour != dayHour) {
         if (night) if (preferredMode == THEME_AMOLED) THEME_AMOLED else THEME_DARK else THEME_LIGHT
@@ -60,8 +61,17 @@ private fun resolveFuyuScheme(context: Context, preferredMode: String, scheduled
         THEME_DARK, THEME_AMOLED -> true
         else -> systemDark
     }
-    val base = if (materialYou && Build.VERSION.SDK_INT >= 31) {
+    val base = if (palette == ThemePalette.DYNAMIC && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else if (palette.accent != null && palette.container != null) {
+        val originalAccent = Color(palette.accent)
+        val primary = if (dark) originalAccent else lerp(originalAccent, Color.Black, 0.53f)
+        val container = if (dark) Color(palette.container) else lerp(Color(palette.container), Color.White, 0.85f)
+        accentScheme(primary, dark).copy(
+            primaryContainer = container, onPrimaryContainer = on(container),
+            surfaceContainerHigh = container,
+            surfaceContainerHighest = if (dark) lerp(container, originalAccent, 0.10f) else lerp(container, originalAccent, 0.10f),
+        )
     } else accentScheme(Color(accent), dark)
     return if (dark && mode == THEME_AMOLED) base.toAmoled() else base
 }
@@ -71,7 +81,7 @@ internal fun notificationAccent(context: Context, prefs: AppThemePrefs): Int =
     resolveFuyuScheme(context, prefs.mode.value, prefs.schedule.value, prefs.dayHour.value, prefs.nightHour.value,
         java.time.LocalTime.now().hour,
         context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES,
-        prefs.materialYou.value, prefs.accent.value).primary.toArgb()
+        prefs.palette.value, prefs.accent.value).primary.toArgb()
 
 private fun Context.findActivity(): Activity? {
     var c: Context = this

@@ -26,7 +26,7 @@ internal data class ReaderPreferences(
     val volumeInverted: Boolean = false,
     val autoCleanup: Boolean = false, val cleanupKeep: Int = 3,
     val orientation: ReaderOrientation = readerOrientation(null, lockOrientation),
-    val adaptivePace: Boolean = false, val eraseGesture: Boolean = false,
+    val adaptivePace: Boolean = false,
 )
 
 internal fun defaultTapZones(): List<ReaderTap> = List(9) { index ->
@@ -55,7 +55,7 @@ internal class MangaReaderPreferences(context: Context) {
             o.optBoolean("autoDownload"), o.optBoolean("autoUnmetered", true),
             o.optInt("autoMinFreeMb", 1024).coerceIn(100, 10240), set("autoSources"), set("autoCategories"), o.optBoolean("volumeInverted"), o.optBoolean("autoCleanup"), o.optInt("cleanupKeep", 3).coerceIn(0, 1000),
             readerOrientation(o.optString("orientation"), o.optBoolean("lock")),
-            o.optBoolean("adaptivePace"), o.optBoolean("eraseGesture"))
+            o.optBoolean("adaptivePace"))
     }.getOrDefault(ReaderPreferences())
 
     fun save(p: ReaderPreferences) {
@@ -70,7 +70,7 @@ internal class MangaReaderPreferences(context: Context) {
             .put("autoMinFreeMb", p.autoMinFreeMb.coerceIn(100, 10240)).put("autoSources", JSONArray(p.autoSources.toList()))
             .put("autoCategories", JSONArray(p.autoCategories.toList())).put("volumeInverted", p.volumeInverted)
             .put("autoCleanup", p.autoCleanup).put("cleanupKeep", p.cleanupKeep.coerceIn(0, 1000))
-            .put("orientation", p.orientation.name).put("adaptivePace", p.adaptivePace).put("eraseGesture", p.eraseGesture)
+            .put("orientation", p.orientation.name).put("adaptivePace", p.adaptivePace)
         prefs.edit().putString("settings", o.toString()).apply()
     }
 }
