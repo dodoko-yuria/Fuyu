@@ -136,6 +136,13 @@ internal class MangaSourceSelection(context: Context, sources: List<ParserMangaS
         prefs.edit().putStringSet("enabled", next).putStringSet("pendingPinned", _pending.value)
             .remove("activeProfile").apply()
     }
+    /** An explicit selection updates only the current profile, keeping the other profiles intact. */
+    @Synchronized fun enableInCurrentProfile(names: Set<String>) {
+        val next = selection()
+        val enabled = next.sources + names.intersect(known)
+        val profiles = next.profiles.map { if (it.id == next.active) it.copy(sources = enabled) else it }
+        saveSelection(next.copy(sources = enabled, profiles = profiles))
+    }
     @Synchronized fun resolvePinned(include: Boolean) {
         val changed = include && (_pending.value - _enabled.value).isNotEmpty()
         if (changed) {

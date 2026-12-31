@@ -30,7 +30,7 @@ import org.koin.android.ext.android.inject
 
 internal data class IncomingAction(val id: Long, val url: String? = null, val updates: Boolean = false,
     val widgetSource: String? = null, val widgetId: Long? = null, val resume: Boolean = false,
-    val fileUri: String? = null)
+    val fileUri: String? = null, val shortcutId: String? = null, val recommendationId: String? = null)
 
 internal class AccessSession(private val saved: SavedStateHandle) : ViewModel() {
     private val deferred = DeferredActionSlot<IncomingAction>()
@@ -82,6 +82,16 @@ class MainActivity : ComponentActivity() {
         intent.putExtra(ACTION_ID, id)
         setIntent(intent)
         when (intent.action) {
+            dev.fuyu.app.manga.RecommendationScheduler.ACTION -> {
+                val token = intent.data?.takeIf { it.scheme == "fuyu-recommendation" && it.host == "offer" }?.lastPathSegment ?: return
+                access.offer(IncomingAction(id, recommendationId = token))
+                return
+            }
+            dev.fuyu.app.manga.FuyuShortcuts.ACTION -> {
+                val shortcut = intent.data?.takeIf { it.scheme == "fuyu-shortcut" && it.host == "open" }?.lastPathSegment ?: return
+                access.offer(IncomingAction(id, shortcutId = shortcut))
+                return
+            }
             "dev.fuyu.app.OPEN_UPDATES" -> { access.offer(IncomingAction(id, updates = true)); return }
             "dev.fuyu.app.OPEN_WIDGET" -> {
                 val source = intent.getStringExtra("source") ?: return

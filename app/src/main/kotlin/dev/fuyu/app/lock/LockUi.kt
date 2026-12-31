@@ -149,6 +149,10 @@ internal fun AppLockSettings() {
                                 withContext(Dispatchers.IO) { store.setPin(pin) }
                                 enabled = true; biometric = store.biometric
                                 dev.fuyu.app.widget.WidgetUpdater.hide(context)
+                                dev.fuyu.app.manga.FuyuShortcuts.hide(context)
+                                context.getSystemService(android.app.NotificationManager::class.java)
+                                    ?.cancel(dev.fuyu.app.manga.RecommendationScheduler.NOTIFICATION)
+                                dev.fuyu.app.manga.RecommendationNotices(context).cancelOffer()
                                 close()
                             }
                         } else {
@@ -156,7 +160,8 @@ internal fun AppLockSettings() {
                             if (!ok) error = true else when (mode) {
                                 LockEdit.CHANGE -> { verified = true; error = false }
                                 LockEdit.DISABLE -> { withContext(Dispatchers.IO) { store.disable() }; enabled = false; biometric = false
-                                    dev.fuyu.app.widget.WidgetUpdater.refresh(context); close() }
+                                    dev.fuyu.app.widget.WidgetUpdater.refresh(context)
+                                    dev.fuyu.app.manga.FuyuShortcuts.refresh(context); close() }
                                 LockEdit.BIOMETRIC -> { store.biometric = !biometric; biometric = store.biometric; close() }
                                 LockEdit.CREATE -> Unit
                             }

@@ -3,6 +3,7 @@ package dev.fuyu.app.manga
 
 import android.content.Context
 import org.json.JSONObject
+import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 
 /** Display preferences are independent for each source and title. */
@@ -59,6 +60,11 @@ internal fun chapterNeighbors(chapters: List<MangaChapter>, chapter: MangaChapte
 
 internal class MangaTitlePreferences(context: Context) {
     private val prefs = context.getSharedPreferences("fuyu_title_preferences", Context.MODE_PRIVATE)
+    fun copyIfAbsent(from: Manga, to: Manga) {
+        if (prefs.contains(mangaKey(from.source.name, from.id)) && !prefs.contains(mangaKey(to.source.name, to.id))) {
+            save(to.source.name, to.id, get(from.source.name, from.id).copy(branch = null, translator = null))
+        }
+    }
 
     fun get(source: String, id: Long): TitlePreferences {
         val raw = prefs.getString(mangaKey(source, id), null) ?: return TitlePreferences()

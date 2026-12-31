@@ -65,6 +65,10 @@ internal class MangaMigration(private val repository: MangaRepository) {
         repository.shelf.merge(to, original, targetRead)
         repository.positions.copyPages(from, to, matches)
         repository.bookmarks.copyTo(to, marks, mapping, removeOriginal = false)
+        val overrides = repository.overrides.entries.value
+        if (toKey !in overrides) overrides[fromKey]?.let { repository.overrides.save(toKey, it) }
+        repository.titlePreferences.copyIfAbsent(from, to)
+        repository.updates.copyIfAbsent(fromKey, toKey)
         val categories = repository.categories.state.value
         repository.categories.assign(toKey, categories.assignments[toKey].orEmpty() + categories.assignments[fromKey].orEmpty())
         if (move) {

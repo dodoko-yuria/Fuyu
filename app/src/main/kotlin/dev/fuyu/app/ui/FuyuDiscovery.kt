@@ -47,6 +47,7 @@ internal class DiscoveryCache {
     var recommendations by mutableStateOf<List<Manga>>(emptyList())
     var recommendationFailures by mutableIntStateOf(0)
     var recommendationTags by mutableStateOf<Set<String>>(emptySet())
+    var recommendationEvidence by mutableStateOf<List<ReadingEvidence>>(emptyList())
     var externalRecommendations by mutableStateOf<List<ExternalManga>>(emptyList())
     val sourceFilters = mutableStateMapOf<String, CatalogPreferences>()
     val searchResults = mutableStateMapOf<String, List<Manga>>()
@@ -223,7 +224,11 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
     val prefs = remember(context) { context.getSharedPreferences("fuyu_search", 0) }
     val enabledSources by vm.sourceSelection.enabled.collectAsStateWithLifecycle()
     var selected by rememberSaveable { mutableStateOf(ArrayList(vm.sourceSelection.searchNames())) }
-    var history by remember { mutableStateOf(prefs.getString("history", "").orEmpty().split('\n').filter { it.isNotBlank() }) }
+    val historyStore = remember(context) { SearchHistory(context) }
+    var history by remember { mutableStateOf(historyStore.list(null)) }
+    var deleteQuery by remember { mutableStateOf<String?>(null) }
+    var clearHistory by remember { mutableStateOf(false) }
+    var genreSource by rememberSaveable { mutableStateOf<String?>(null) }
     var input by rememberSaveable { mutableStateOf("") }
     var author by rememberSaveable { mutableStateOf("") }
     var submittedAuthor by rememberSaveable { mutableStateOf("") }
@@ -248,17 +253,18 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
         linkBusy = false
         editing = true
     }
-    fun submit(value: String = input) {
+    fun submit(value: String = input, record: Boolean = true) {
         val term = value.trim().take(2048)
         if (term.isBlank() && author.isBlank()) return
         linkJob?.cancel()
         input = term
+        genreSource = null
         editing = false
         expanded = null
         focusManager.clearFocus()
-        if (term.isNotBlank()) {
-            history = (listOf(term) + history.filterNot { it.equals(term, true) }).take(30)
-            prefs.edit().putString("history", history.joinToString("\n")).apply()
+        if (record && term.isNotBlank()) {
+            historyStore.record(null, term)
+            history = historyStore.list(null)
         }
         submittedAuthor = author.trim()
         if (submittedAuthor.isEmpty() && (term.startsWith("https://", true) || term.startsWith("http://", true))) {
@@ -292,10 +298,10 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
     }
     BackHandler(enabled = expanded != null || (editing && (submitted.isNotBlank() || linkTerm.isNotBlank()))) { back() }
     LaunchedEffect(initialQuery) {
-        if (!initialQuery.isNullOrBlank() && submitted.isBlank() && linkTerm.isBlank()) submit(initialQuery)
+        if (!initialQuery.isNullOrBlank() && submitted.isBlank() && linkTerm.isBlank()) submit(initialQuery, record = false)
     }
-    val sources = remember(run, selected, enabledSources, submittedAuthor, submitted) {
-        vm.sources.filter { it.name in selected && it.name in enabledSources &&
+    val sources = remember(run, selected, enabledSources, submittedAuthor, submitted, genreSource) {
+        vm.sources.filter { it.name in selected && it.name in enabledSources && (genreSource == null || it.name == genreSource) &&
             (submittedAuthor.isBlank() || vm.supportsAuthor(it, submitted.isNotBlank())) }
     }
     suspend fun load(source: ParserMangaSource, append: Boolean, term: String, generation: Int) {
@@ -330,7 +336,7 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
         }
     }
     LaunchedEffect(run) {
-        if (run == 0 || (submitted.isBlank() && submittedAuthor.isBlank())) return@LaunchedEffect
+        if (run == 0 || (submitted.isBlank() && submittedAuthor.isBlank() && genreSource == null)) return@LaunchedEffect
         val term = submitted
         val key = (term + "\u0000" + submittedAuthor + "\u0000" + cache.sourceFilters.toSortedMap().toString()) to sources.map { it.name }
         if (cache.searchKey == key && cache.searchComplete) return@LaunchedEffect
@@ -385,7 +391,7 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text(uiText(R.string.kt_search_filters)) }, onClick = { menu = false; advanced = true })
                         DropdownMenuItem(text = { Text(uiText(R.string.search_clear_history)) }, enabled = history.isNotEmpty(),
-                            onClick = { history = emptyList(); prefs.edit().remove("history").apply(); menu = false })
+                            onClick = { clearHistory = true; menu = false })
                     }
                 }
             },
@@ -398,7 +404,16 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
                 if (term.isBlank()) emptyList() else entries.filter { it.title.contains(term, true) }
                     .sortedWith(compareByDescending<ShelfEntry> { it.favorite }.thenByDescending { it.lastRead }).take(8)
             }
-            val recent = remember(history, term) { history.filter { term.isBlank() || it.contains(term, true) } }
+            val recent = remember(history, term) { history.filter { term.isBlank() || searchIdentity(it).contains(searchIdentity(term)) } }
+            val authors = remember(entries, term) {
+                if (term.isBlank()) emptyList() else entries.flatMap { it.authors }.filter { it.contains(term, true) }
+                    .distinctBy(::searchIdentity).take(6)
+            }
+            val genres = remember(cache.searchResults.toMap(), term) {
+                if (term.isBlank()) emptyList() else cache.searchResults.toMap().flatMap { (source, manga) ->
+                    manga.flatMap { it.tags }.filter { it.title.contains(term, true) }.map { Triple(source, it.key, it.title) }
+                }.distinct().take(6)
+            }
             LazyColumn(Modifier.padding(pad).fillMaxSize()) {
                 if (suggestions.isNotEmpty()) item { SectionTitle(uiText(R.string.search_local_suggestions)) }
                 items(suggestions, key = { "local:" + it.key }) { entry ->
@@ -410,10 +425,29 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
                         modifier = Modifier.clickable { if (!vm.openSaved(entry)) linkError = true },
                     )
                 }
+                if (authors.isNotEmpty()) item { SectionTitle(uiText(R.string.catalog_author)) }
+                items(authors, key = { "author:$it" }) { name ->
+                    ListItem(headlineContent = { Text(name) }, supportingContent = { Text(uiText(R.string.catalog_author)) },
+                        leadingContent = { Icon(Icons.Default.Person, null) }, modifier = Modifier.clickable {
+                            author = name; input = ""; submit("", record = false)
+                        })
+                }
+                if (genres.isNotEmpty()) item { SectionTitle(uiText(R.string.catalog_tags)) }
+                items(genres, key = { "genre:${it.first}:${it.second}" }) { (source, key, title) ->
+                    ListItem(headlineContent = { Text(title) }, supportingContent = {
+                        Text(vm.sources.find { it.name == source }?.title ?: source)
+                    }, leadingContent = { Icon(Icons.Default.Category, null) }, modifier = Modifier.clickable {
+                        if (source in enabledSources && source in selected) {
+                            cache.sourceFilters[source] = (cache.sourceFilters[source] ?: CatalogPreferences()).copy(tags = setOf(key))
+                            genreSource = source; submitted = ""; submittedAuthor = ""; author = ""; input = ""
+                            editing = false; expanded = source; focusManager.clearFocus(); run++
+                        }
+                    })
+                }
                 items(recent, key = { "recent:" + it }) { term ->
                     ListItem(headlineContent = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingContent = { Icon(Icons.Default.History, null) },
-                        trailingContent = { IconButton(onClick = { input = term }) { Icon(Icons.Default.NorthWest, uiText(R.string.search_reuse)) } },
+                        trailingContent = { IconButton(onClick = { deleteQuery = term }) { Icon(Icons.Default.Close, uiText(R.string.action_delete)) } },
                         modifier = Modifier.clickable { submit(term) })
                 }
             }
@@ -482,6 +516,15 @@ internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initial
             }
         }
     }
+    if (deleteQuery != null || clearHistory) FuyuAlertDialog(
+        onDismissRequest = { deleteQuery = null; clearHistory = false },
+        title = { Text(uiText(if (clearHistory) R.string.search_clear_history else R.string.action_delete)) },
+        text = { Text(deleteQuery ?: uiText(R.string.search_global_history)) },
+        confirmButton = { TextButton(onClick = {
+            if (clearHistory) historyStore.clear(null) else deleteQuery?.let { historyStore.remove(null, it) }
+            history = historyStore.list(null); deleteQuery = null; clearHistory = false
+        }) { Text(uiText(R.string.action_delete)) } },
+        dismissButton = { TextButton(onClick = { deleteQuery = null; clearHistory = false }) { Text(uiText(R.string.action_cancel)) } })
     if (linkError) FuyuAlertDialog(onDismissRequest = { linkError = false }, title = { Text(uiText(R.string.link_unresolved)) },
         confirmButton = { TextButton(onClick = { linkError = false }) { Text(uiText(R.string.action_close)) } })
     if (advanced) {

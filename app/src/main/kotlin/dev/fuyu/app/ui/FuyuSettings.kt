@@ -48,7 +48,7 @@ import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.util.Date
 
-private enum class SettingsPage { HUB, APPEARANCE, LOCK, LIBRARY, READER, UPDATES, RECOMMENDATIONS, NETWORK, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
+private enum class SettingsPage { HUB, APPEARANCE, LOCK, LIBRARY, READER, UPDATES, RECOMMENDATIONS, SHORTCUTS, NETWORK, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
 
 @Composable
 internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit) {
@@ -69,6 +69,7 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Compo
         SettingsPage.READER -> SettingsScaffold(uiText(R.string.reader_defaults), ::back) { ReaderSettings(vm) }
         SettingsPage.UPDATES -> UpdateSettingsPage(vm, ::back)
         SettingsPage.RECOMMENDATIONS -> RecommendationSettings(vm, ::back)
+        SettingsPage.SHORTCUTS -> ShortcutSettings(::back)
         SettingsPage.NETWORK -> SettingsScaffold(uiText(R.string.network_title), ::back) { FuyuNetworkSettings(vm, vm::invalidateDetails) }
         SettingsPage.DOWNLOADS -> FuyuDownloads(vm, ::back)
         SettingsPage.STORAGE -> SettingsScaffold(uiText(R.string.fuyu_storage), ::back) { StorageSettings(vm) { page = SettingsPage.DELETE_DATA } }
@@ -104,6 +105,7 @@ private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> U
             HubItem(Icons.AutoMirrored.Filled.MenuBook, uiText(R.string.reader_defaults), uiText(R.string.port_reader_hint)) { open(SettingsPage.READER) }
             HubItem(Icons.Default.Update, uiText(R.string.port_updates), uiText(R.string.port_updates_hint)) { open(SettingsPage.UPDATES) }
             HubItem(Icons.Default.Recommend, uiText(R.string.fuyu_recommendations), uiText(R.string.port_recommend_hint)) { open(SettingsPage.RECOMMENDATIONS) }
+            HubItem(Icons.Default.AddToHomeScreen, uiText(R.string.shortcuts_title), uiText(R.string.shortcuts_hint)) { open(SettingsPage.SHORTCUTS) }
             Spacer(Modifier.height(8.dp))
             SectionTitle(uiText(R.string.ui_398))
             HubItem(Icons.Default.Wifi, uiText(R.string.network_title), uiText(R.string.port_network_hint)) { open(SettingsPage.NETWORK) }

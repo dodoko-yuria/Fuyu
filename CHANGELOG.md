@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Restore the public Shikimori recommendation catalog with explicit opt-in and isolated requests.
+- Add scoped search history, local suggestions, random catalog selection, related works and local recommendation ranking.
+- Add Wi-Fi-only recommendations and optional recommendation notifications.
+- Add batch source replacement with a preview, new source suggestions and privacy-aware Android shortcuts.
+
 ## 0.4.0
 
 - Add page bookmarks with Webtoon offsets, cached thumbnails, and transfer and backup support.

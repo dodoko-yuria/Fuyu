@@ -32,6 +32,7 @@ import dev.fuyu.app.uiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import java.util.Locale
 
@@ -90,6 +91,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
     var expanded by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var languages by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf<String?>(null) }
+    var batchSource by rememberSaveable { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     val searchList = rememberLazyListState()
     val q = query.trim()
@@ -122,6 +124,12 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
     }
     BackHandler(enabled = searching && settings == null && !languages) { closeSearch() }
     val settingSource = remember(settings) { vm.sources.find { it.name == settings } }
+    batchSource?.let { name ->
+        vm.sources.find { it.name == name }?.let { source ->
+            BatchMigrationScreen(source, vm) { batchSource = null }
+            return
+        }
+    }
     if (settingSource != null) {
         BackHandler { settings = null }
         SourceSettingsPage(settingSource, vm, { settings = null }, { onOpenSourceWeb(settingSource, it) })
@@ -165,6 +173,10 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
                         Box {
                             IconButton(onClick = { optionsMenu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.home_settings)) }
                             DropdownMenu(expanded = optionsMenu, onDismissRequest = { optionsMenu = false }) {
+                                val suggest by vm.newSources.enabled.collectAsStateWithLifecycle()
+                                DropdownMenuItem(text = { Text(uiText(R.string.new_sources_suggest)) },
+                                    trailingIcon = { Switch(suggest, onCheckedChange = null) },
+                                    onClick = { vm.newSources.setEnabled(!suggest); optionsMenu = false })
                                 DropdownMenuItem(text = { Text(uiText(R.string.fuyu_source_profiles)) },
                                     onClick = { profiles = true; optionsMenu = false })
                                 DropdownMenuItem(text = { Text(uiText(R.string.kt_rank_sources)) },
@@ -195,7 +207,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
                 }
                 item { SectionTitle(uiText(R.string.kt_enabled_sources, active.size)) }
                 items(active, key = { "enabled:" + it.name }) { source ->
-                    SourceRow(source, vm, true, { vm.openSource(source) }, { settings = source.name })
+                    SourceRow(source, vm, true, { vm.openSource(source) }, { settings = source.name }, { batchSource = source.name })
                 }
                 item { SectionTitle(uiText(R.string.source_language_groups, groups.sumOf { it.value.size })) }
                 groups.forEach { (lang, sources) ->
@@ -207,7 +219,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
                             modifier = Modifier.clickable { expanded = ArrayList(if (lang in expanded) expanded - lang else expanded + lang) })
                     }
                     if (open) items(sources, key = { "source:" + it.name }) { source ->
-                        SourceRow(source, vm, false, { settings = source.name }, { settings = source.name })
+                        SourceRow(source, vm, false, { settings = source.name }, { settings = source.name }, { batchSource = source.name })
                     }
                 }
             }
@@ -216,12 +228,26 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
 }
 
 @Composable
-private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, enabled: Boolean, onOpen: () -> Unit, onSettings: () -> Unit) {
+private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, enabled: Boolean, onOpen: () -> Unit,
+    onSettings: () -> Unit, onMigrate: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
     ListItem(headlineContent = { Text(source.title) }, supportingContent = { Text(sourceLanguage(source.locale)) },
         leadingContent = { SourceIcon(source, vm) }, trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = enabled, onCheckedChange = { vm.enableSource(source.name, it) })
                 IconButton(onClick = onSettings, modifier = Modifier.testTag("source-settings:${source.name}")) { Icon(Icons.Default.Settings, uiText(R.string.home_settings)) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text(uiText(R.string.pin_shortcut)) }, onClick = {
+                            menu = false
+                            scope.launch { shortcutFeedback(context, vm.pinSource(source)) }
+                        })
+                        DropdownMenuItem(text = { Text(uiText(R.string.batch_migration)) }, onClick = { menu = false; onMigrate() })
+                    }
+                }
             }
         }, modifier = Modifier.clickable(onClick = onOpen))
 }

@@ -33,6 +33,9 @@ class FuyuApp : Application() {
             })
         }
         val repository = org.koin.core.context.GlobalContext.get().get<MangaRepository>()
+        repository.newSources
+        dev.fuyu.app.manga.FuyuShortcuts.observe(this, repository)
+        dev.fuyu.app.manga.RecommendationScheduler.schedule(this, repository.recommendationPreferences.state.value.notifications, startup = true)
         repository.periodicBackup.schedule()
         dev.fuyu.app.widget.WidgetUpdater.observe(this, repository)
     }

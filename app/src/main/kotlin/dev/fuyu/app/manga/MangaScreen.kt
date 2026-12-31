@@ -28,9 +28,8 @@ import org.koitharu.kotatsu.parsers.model.MangaChapter
 @Composable
 internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: MangaViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val detailsListState = rememberSaveable(state.manga?.source?.name, state.manga?.id, saver = LazyListState.Saver) {
-        LazyListState()
-    }
+    val detailStates = remember { mutableMapOf<String, LazyListState>() }
+    val detailsListState = detailStates.getOrPut(state.manga?.let { mangaKey(it.source.name, it.id) }.orEmpty()) { LazyListState() }
     val catalogGridState = rememberSaveable(state.source?.name, saver = LazyGridState.Saver) { LazyGridState() }
     var readerSettings by rememberSaveable { mutableStateOf(false) }
     fun back() { if (!vm.back()) onBack() }

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_skip">Пропустить</string>
+    <string name="batch_apply">Применить выбранные</string>
+    <string name="batch_auth">Требуется вход</string>
+    <string name="batch_chapters">Совпало глав %1$d из %2$d</string>
+    <string name="batch_choose_sources">Выбрать целевые источники</string>
+    <string name="batch_compare">Сравнить источники</string>
+    <string name="batch_copied">Скопировано, оригинал сохранён</string>
+    <string name="batch_migration">Пакетная замена источника</string>
+    <string name="batch_moved">Перенесено</string>
+    <string name="batch_no_match">Совпадение не найдено</string>
+    <string name="batch_numbers">Сопоставить также по номерам</string>
+    <string name="batch_prepare">Подготовить план</string>
+    <string name="batch_preserve_hint">Проверьте назначения и переводы. При неточной позиции или закладках страниц оригинал сохраняется. Позиции страниц между источниками могут различаться.</string>
+    <string name="batch_sample">Размер выборки для сравнения %1$d</string>
+    <string name="batch_select_all">Выбрать все</string>
+    <string name="batch_skipped">Пропущено</string>
+    <string name="batch_timeout">Истекло время ожидания</string>
+    <string name="batch_uncertain">Нужна проверка номеров</string>
+    <string name="new_sources_suggest">Предлагать новые источники</string>
+    <string name="new_sources_title">Новые источники</string>
+    <string name="pin_shortcut">Закрепить ярлык</string>
+    <string name="random_manga">Случайная манга</string>
+    <string name="recommend_notifications">Уведомления о рекомендациях</string>
+    <string name="recommend_permission_denied">Разрешите уведомления в системных настройках, чтобы включить предложения.</string>
+    <string name="recommend_wifi">Обновлять рекомендации только по Wi-Fi</string>
+    <string name="recommendation_notice_generic">Доступна новая рекомендация</string>
+    <string name="related_manga">Похожие произведения</string>
+    <string name="search_catalog_history">Очистить запросы каталога «%1$s»?</string>
+    <string name="search_global_history">Очистить историю глобального поиска?</string>
+    <string name="shortcut_hide_adult">Исключать взрослый контент</string>
+    <string name="shortcut_recent">Недавние тайтлы в ярлыках</string>
+    <string name="shortcut_unavailable">Ярлык недоступен. Проверьте поддержку лаунчера и возрастные ограничения.</string>
+    <string name="shortcut_unknown_hint">Ярлыки тайтлов без возрастной маркировки также скрываются.</string>
+    <string name="shortcuts_hint">Закреплённые и недавние тайтлы</string>
+    <string name="shortcuts_title">Ярлыки</string>
+</resources>

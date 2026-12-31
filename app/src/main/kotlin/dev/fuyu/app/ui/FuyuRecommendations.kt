@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
+import android.Manifest
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -45,55 +50,102 @@ internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, re
     val options by vm.recommendationOptions.collectAsStateWithLifecycle()
     val entries by vm.entries.collectAsStateWithLifecycle()
     val enabledSources by vm.sourceSelection.enabled.collectAsStateWithLifecycle()
-    LaunchedEffect(reload) {
-        if (reload == 0) return@LaunchedEffect
+    val networkChanges = remember(vm) { vm.recommendationNetwork.changes() }
+    val wifi by networkChanges.collectAsStateWithLifecycle(initialValue = vm.recommendationNetwork.allowed(true))
+    LaunchedEffect(reload, options.copy(hidden = emptySet()), enabledSources, wifi) {
+        if (reload == 0 || !vm.recommendationNetwork.allowed(options.wifiOnly)) return@LaunchedEffect
         onLoading(true)
         cache.recommendationFailures = 0
         try {
-            val sources = vm.sources.filter { source ->
-                source.name in enabledSources && (options.sources.isEmpty() || source.name in options.sources) &&
-                    (options.languages.isEmpty() || source.locale in options.languages)
-            }.take(8)
-            val gate = Semaphore(3)
-            val (local, tags, external) = coroutineScope {
-                val local = sources.map { source -> async {
-                    gate.withPermit {
-                        try { vm.searchSource(source, "") }
-                        catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { cache.recommendationFailures++; emptyList() }
-                    }
-                } }
-                val tags = if (options.personal) entries.filter { it.favorite || it.lastRead > 0 }
-                    .sortedByDescending { it.lastRead }.take(6).map { entry -> async {
+            vm.recommendationNetwork.guarded(options.wifiOnly) {
+                val sources = vm.sources.filter { source ->
+                    source.name in enabledSources && (options.sources.isEmpty() || source.name in options.sources) &&
+                        (options.adult || source.contentType != org.koitharu.kotatsu.parsers.model.ContentType.HENTAI) &&
+                        (options.languages.isEmpty() || source.locale in options.languages)
+                }.take(8)
+                val gate = Semaphore(3)
+                val (local, evidence, external) = coroutineScope {
+                    val local = sources.map { source -> async {
                         gate.withPermit {
-                            try { vm.recommendationSeedTags(entry) }
+                            try { vm.searchSource(source, "") }
                             catch (e: CancellationException) { throw e }
-                            catch (_: Exception) { emptySet() }
+                            catch (_: Exception) { cache.recommendationFailures++; emptyList() }
                         }
-                    } } else emptyList()
-                val seeds = if (options.shareTitles) entries.filter { it.favorite }.sortedByDescending { it.lastRead }
-                    .take(3).map { it.title } else emptyList()
-                val external = options.catalogs.map { catalog -> async {
-                    gate.withPermit {
-                        try { vm.externalRecommendations(catalog, options, seeds) }
-                        catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { cache.recommendationFailures++; emptyList() }
+                    } }
+                    val evidence = if (options.personal) entries.filter { it.favorite || it.lastRead > 0 }
+                        .sortedByDescending { it.lastRead }.take(12).map { entry -> async {
+                            gate.withPermit {
+                                val tags = try { vm.recommendationSeedTags(entry) }
+                                    catch (e: CancellationException) { throw e }
+                                    catch (_: Exception) { emptySet() }
+                                ReadingEvidence(tags, entry.lastRead, entry.progress, entry.favorite)
+                            }
+                        } } else emptyList()
+                    val seeds = if (options.shareTitles) entries.filter { it.favorite }.sortedByDescending { it.lastRead }
+                        .take(3).map { it.title } else emptyList()
+                    val external = async {
+                        loadRecommendationCatalogs(options, seeds) { catalog, permitted ->
+                            gate.withPermit { vm.externalRecommendations(catalog, options, permitted) }
+                        }
                     }
-                } }
-                Triple(local.flatMap { it.await() }, tags.flatMap { it.await() }.toSet(), external.flatMap { it.await() })
+                    val loaded = external.await()
+                    cache.recommendationFailures += loaded.failures
+                    Triple(local.flatMap { it.await() }, evidence.map { it.await() }, loaded.items)
+                }
+                cache.recommendations = local
+                cache.recommendationEvidence = evidence
+                cache.recommendationTags = evidence.flatMap { it.genres }.toSet()
+                cache.externalRecommendations = external.distinctBy { it.key }
             }
-            cache.recommendations = local
-            cache.recommendationTags = tags
-            cache.externalRecommendations = external.distinctBy { it.key }
         } finally { onLoading(false) }
     }
-    val ranked = rankRecommendations(cache.recommendations, cache.recommendationTags, options, entries)
-    val existing = entries.filter { (options.excludeLibrary && it.favorite) || (options.excludeRead && it.lastRead > 0) }
-        .mapTo(hashSetOf()) { it.title.lowercase() }
-    val external = cache.externalRecommendations.filter {
-        it.catalog in options.catalogs && it.key !in options.hidden && it.title.lowercase() !in existing &&
+    val localCandidates = cache.recommendations.filter {
+        it.source.name in enabledSources && (options.sources.isEmpty() || it.source.name in options.sources) &&
+            (options.adult || (it.source as? org.koitharu.kotatsu.parsers.model.ParserMangaSource)?.contentType !=
+                org.koitharu.kotatsu.parsers.model.ContentType.HENTAI) &&
+            (options.languages.isEmpty() || (it.source as? org.koitharu.kotatsu.parsers.model.ParserMangaSource)?.locale?.let { locale -> locale in options.languages } == true)
+    }
+    val excluded = entries.filter { (options.excludeLibrary && it.favorite) || (options.excludeRead && it.lastRead > 0) }
+    val excludedKeys = excluded.mapTo(hashSetOf()) { it.key } + options.hidden
+    val excludedWorks = excluded.map { WorkIdentity(it.key, it.source, it.title, authors = it.authors) }
+    val allowedLocal = localCandidates.filter {
+        mangaKey(it.source.name, it.id) !in excludedKeys &&
+            (options.adult || it.contentRating?.name != "ADULT") &&
+            it.tags.none { tag -> normalizedGenre(tag.title) in options.excludedGenres }
+    }
+    val allowedExternal = cache.externalRecommendations.filter {
+        it.catalog in options.catalogs && (it.catalog != "MangaUpdates" || options.shareTitles) && it.key !in options.hidden &&
+            excludedWorks.none { saved -> sameWork(saved, WorkIdentity(it.key, it.catalog, it.title, it.aliases, it.authors, it.workIds, it.genres, it.format)) } &&
+            (options.excludedGenres.isEmpty() || it.genres.isNotEmpty()) &&
             it.genres.none { g -> normalizedGenre(g) in options.excludedGenres }
-    }.sortedByDescending { if (options.personal) it.genres.count { g -> g in cache.recommendationTags } else 0 }
+    }
+    val identities = allowedLocal.map { manga ->
+        WorkIdentity(mangaKey(manga.source.name, manga.id), manga.source.name, manga.title, manga.altTitles,
+            manga.authors, genres = manga.tags.mapTo(hashSetOf()) { normalizedGenre(it.title) })
+    } + allowedExternal.map { manga ->
+        WorkIdentity(manga.key, manga.catalog, manga.title, manga.aliases, manga.authors, manga.workIds, manga.genres, manga.format)
+    }
+    val resolved = rankWorks(identities, cache.recommendationEvidence, options.personal, System.currentTimeMillis())
+    val order = resolved.mapIndexed { index, work -> work.primary.key to index }.toMap()
+    val ranked = allowedLocal.filter { mangaKey(it.source.name, it.id) in order }
+        .sortedBy { order[mangaKey(it.source.name, it.id)] }
+    val external = allowedExternal.filter { it.key in order }.sortedBy { order[it.key] }
+    var selectedWork by remember { mutableStateOf<ResolvedWork?>(null) }
+    fun openVariant(key: String) {
+        val local = allowedLocal.find { mangaKey(it.source.name, it.id) == key }
+        val other = allowedExternal.find { it.key == key }
+        if (local != null) vm.openExternal(local) else if (other != null) onSearch(other.title)
+    }
+    fun openWork(key: String) {
+        val work = resolved.find { it.primary.key == key }
+        if (work != null && work.variants.size > 1) selectedWork = work else openVariant(key)
+    }
+    selectedWork?.let { work ->
+        FuyuAlertDialog(onDismissRequest = { selectedWork = null }, title = { Text(uiText(R.string.recommend_catalogs)) },
+            text = { Column { work.variants.forEach { variant ->
+                TextButton(onClick = { selectedWork = null; openVariant(variant.key) }) { Text(variant.provider + " · " + variant.title) }
+            } } }, confirmButton = { TextButton(onClick = { selectedWork = null }) { Text(uiText(R.string.action_close)) } })
+    }
     val genres = (ranked.flatMap { it.tags.map { tag -> normalizedGenre(tag.title) } } +
         external.flatMap { it.genres.map(::normalizedGenre) }).filter { it.isNotBlank() }
         .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key }
@@ -128,7 +180,7 @@ internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, re
             if (expanded == null) item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(local.take(12), key = { mangaKey(it.source.name, it.id) }) { manga ->
-                        RecommendationCard(manga.title, Modifier.width(110.dp), onClick = { vm.openExternal(manga) },
+                        RecommendationCard(manga.title, Modifier.width(110.dp), onClick = { openWork(mangaKey(manga.source.name, manga.id)) },
                             onHide = { vm.hideRecommendation(mangaKey(manga.source.name, manga.id)) }) {
                             MangaCover(manga, vm.coverLoader, Modifier.fillMaxSize())
                         }
@@ -137,7 +189,7 @@ internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, re
             } else items(local.chunked(3), key = { "local:" + mangaKey(it.first().source.name, it.first().id) }) { row ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { manga ->
-                        RecommendationCard(manga.title, Modifier.weight(1f), { vm.openExternal(manga) },
+                        RecommendationCard(manga.title, Modifier.weight(1f), { openWork(mangaKey(manga.source.name, manga.id)) },
                             { vm.hideRecommendation(mangaKey(manga.source.name, manga.id)) }) {
                             MangaCover(manga, vm.coverLoader, Modifier.fillMaxSize())
                         }
@@ -153,7 +205,7 @@ internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, re
                 if (expanded == null) item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(list.take(12), key = { it.key }) { manga ->
-                            RecommendationCard(manga.title, Modifier.width(110.dp), { onSearch(manga.title) },
+                            RecommendationCard(manga.title, Modifier.width(110.dp), { openWork(manga.key) },
                                 { vm.hideRecommendation(manga.key) }, catalog) {
                                 AsyncImage(manga.cover, manga.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             }
@@ -162,7 +214,7 @@ internal fun RecommendationContent(vm: MangaViewModel, cache: DiscoveryCache, re
                 } else items(list.chunked(3), key = { "external:" + it.first().key }) { row ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { manga ->
-                            RecommendationCard(manga.title, Modifier.weight(1f), { onSearch(manga.title) },
+                            RecommendationCard(manga.title, Modifier.weight(1f), { openWork(manga.key) },
                                 { vm.hideRecommendation(manga.key) }, catalog) {
                                 AsyncImage(manga.cover, manga.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             }
@@ -221,6 +273,12 @@ private fun genreName(genre: String): String = when (normalizedGenre(genre)) {
 @Composable
 internal fun RecommendationSettings(vm: MangaViewModel, onBack: () -> Unit) {
     val options by vm.recommendationOptions.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var permissionDenied by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permissionDenied = !granted
+        if (granted) vm.saveRecommendations(vm.recommendationOptions.value.copy(notifications = true))
+    }
     var dialog by remember { mutableStateOf("") }
     fun save(value: RecommendationOptions) = vm.saveRecommendations(value)
     dev.fuyu.app.ui.settings.SettingsScaffold(uiText(R.string.fuyu_recommendations), onBack) {
@@ -228,11 +286,23 @@ internal fun RecommendationSettings(vm: MangaViewModel, onBack: () -> Unit) {
         SettingsToggle(Icons.Default.DoneAll, uiText(R.string.recommend_exclude_read), null, options.excludeRead) { save(options.copy(excludeRead = it)) }
         SettingsToggle(Icons.Default.Favorite, uiText(R.string.recommend_exclude_library), null, options.excludeLibrary) { save(options.copy(excludeLibrary = it)) }
         SettingsToggle(Icons.Default.Warning, uiText(R.string.recommend_adult), null, options.adult) { save(options.copy(adult = it)) }
+        SettingsToggle(Icons.Default.Wifi, uiText(R.string.recommend_wifi), null, options.wifiOnly) { save(options.copy(wifiOnly = it)) }
+        SettingsToggle(Icons.Default.Notifications, uiText(R.string.recommend_notifications), null, options.notifications) { enabled ->
+            permissionDenied = false
+            if (!enabled) save(options.copy(notifications = false))
+            else if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else if (context.getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() == true)
+                save(options.copy(notifications = true))
+            else permissionDenied = true
+        }
+        if (permissionDenied) Text(uiText(R.string.recommend_permission_denied), Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.error)
         SettingsToggle(Icons.Default.Search, uiText(R.string.recommend_share), uiText(R.string.port_recommend_share_hint), options.shareTitles) {
             if (it) dialog = "share" else save(options.copy(shareTitles = false))
         }
         SectionTitle(uiText(R.string.recommend_catalogs))
-        listOf("AniList", "MangaUpdates").forEach { catalog ->
+        listOf("AniList", "Shikimori", "MangaUpdates").forEach { catalog ->
             SettingsToggle(Icons.Default.Public, catalog, null, catalog in options.catalogs) {
                 save(options.copy(catalogs = if (it) options.catalogs + catalog else options.catalogs - catalog))
             }

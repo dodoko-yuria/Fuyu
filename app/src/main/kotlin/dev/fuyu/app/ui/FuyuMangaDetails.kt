@@ -9,6 +9,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +43,7 @@ import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -66,6 +69,16 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     }
     val overrides by vm.overrides.collectAsStateWithLifecycle()
     val manga = remember(raw, overrides) { vm.displayManga(raw, overrides) }
+    val context = LocalContext.current
+    val shortcutScope = rememberCoroutineScope()
+    val recommendationOptions by vm.recommendationOptions.collectAsStateWithLifecycle()
+    val related by produceState<List<Manga>>(emptyList(), raw.source.name, raw.id, recommendationOptions) {
+        value = emptyList()
+        value = emptyList()
+        try { value = vm.relatedManga(raw, recommendationOptions) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { value = emptyList() }
+    }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
     val entries by vm.entries.collectAsStateWithLifecycle()
@@ -167,6 +180,11 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
                             DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem(text = { Text(uiText(R.string.pin_shortcut)) }, leadingIcon = { Icon(Icons.Default.AddToHomeScreen, null) },
+                                    onClick = {
+                                        menu = false
+                                        shortcutScope.launch { shortcutFeedback(context, vm.pinManga(manga)) }
+                                    })
                                 DropdownMenuItem(text = { Text(uiText(R.string.ui_171)) }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
                                     enabled = !s.loading && !s.checkingDetails, onClick = { menu = false; vm.refreshDetails() })
                                 DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
@@ -281,6 +299,20 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                         anchor = chapter.id
                     }, onBookmark = { vm.toggleBookmark(raw, chapter) },
                     onRead = { vm.setChaptersRead(raw, setOf(chapter.id), chapter.id !in read) })
+            }
+            if (related.isNotEmpty()) item(key = "related") {
+                Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FeedHeader(uiText(R.string.related_manga))
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(related, key = { mangaKey(it.source.name, it.id) }) { other ->
+                            Column(Modifier.width(110.dp).clickable { vm.openRelated(other) }) {
+                                MangaCover(other, vm.coverLoader, Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                                    .clip(RoundedCornerShape(8.dp)))
+                                ItemTitle(other.title, Modifier.padding(top = 4.dp), MaterialTheme.typography.bodySmall, 2, TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
         }
         if (s.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))

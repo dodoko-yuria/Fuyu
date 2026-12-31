@@ -60,6 +60,28 @@ internal class MangaViewModel(
     val periodicBackup get() = repository.periodicBackup
     val sources get() = repository.sources
     val sourceSelection get() = repository.sourceSelection
+    val newSources get() = repository.newSources
+    suspend fun pinManga(manga: Manga) = FuyuShortcuts.pinManga(repository.context, repository, manga)
+    suspend fun pinSource(source: ParserMangaSource) = FuyuShortcuts.pinSource(repository.context, repository, source)
+    fun shortcutTarget(id: String): ShortcutTarget? {
+        val target = FuyuShortcuts.target(repository.context, id) ?: return null
+        val source = sources.find { it.name == target.source }
+        if (source == null && target.source != LocalMangaSource.name) return null
+        if (target.type == "recent" && !FuyuShortcuts.showRecent(repository.context)) return null
+        if (target.type == "source") {
+            if (source == null || FuyuShortcuts.hideAdult(repository.context) &&
+                source.contentType == org.koitharu.kotatsu.parsers.model.ContentType.HENTAI) return null
+            return target
+        }
+        if (target.type !in setOf("manga", "recent")) return null
+        val old = target.entry ?: return null
+        val current = repository.shelf.entries.value.find { it.key == old.key }
+        if (target.requireShelf && current == null || target.type == "recent" && (current?.lastRead ?: 0) <= 0) return null
+        val entry = current ?: old
+        if (!shortcutAllowed(FuyuShortcuts.hideAdult(repository.context), entry.contentRating,
+                source?.contentType == org.koitharu.kotatsu.parsers.model.ContentType.HENTAI)) return null
+        return target.copy(entry = entry)
+    }
     fun enableSource(name: String, enabled: Boolean = true) = sourceSelection.setEnabled(name, enabled)
     fun sourceDomain(source: ParserMangaSource) = repository.sourceDomain(source)
     fun supportsAuthor(source: ParserMangaSource, withQuery: Boolean) = repository.supportsAuthor(source, withQuery)
@@ -68,11 +90,30 @@ internal class MangaViewModel(
     fun clearSourceSession(source: ParserMangaSource) = repository.clearSourceSession(source)
     suspend fun probeSource(source: ParserMangaSource) = repository.probeSource(source)
     val recommendationOptions = repository.recommendationPreferences.state
-    fun saveRecommendations(options: RecommendationOptions) = repository.recommendationPreferences.save(options)
+    fun saveRecommendations(options: RecommendationOptions) {
+        val previous = repository.recommendationPreferences.state.value
+        repository.recommendationPreferences.save(options)
+        if (previous.notifications != options.notifications)
+            RecommendationScheduler.schedule(repository.context, options.notifications)
+    }
+    fun takeRecommendation(token: String): RecommendationOffer? {
+        val options = repository.recommendationPreferences.state.value
+        val offer = RecommendationNotices(repository.context).take(token) ?: return null
+        repository.context.getSystemService(android.app.NotificationManager::class.java)?.cancel(RecommendationScheduler.NOTIFICATION)
+        if (!options.notifications || offer.key in options.hidden || offer.catalog != null && offer.catalog !in options.catalogs) return null
+        val entry = offer.entry
+        if (entry != null && entry.source != LocalMangaSource.name && entry.source !in sourceSelection.enabled.value) return null
+        return offer
+    }
     fun hideRecommendation(key: String) = repository.recommendationPreferences.hide(key)
     suspend fun recommendationSeedTags(entry: ShelfEntry) = repository.recommendationSeedTags(entry)
     suspend fun externalRecommendations(catalog: String, options: RecommendationOptions, seeds: List<String>) =
-        repository.recommendations.load(catalog, options, seeds)
+        if (catalog in repository.recommendationPreferences.state.value.catalogs &&
+            catalog in options.catalogs) repository.loadRecommendationCatalog(catalog, options,
+                if (options.shareTitles && repository.recommendationPreferences.state.value.shareTitles) seeds else emptyList())
+        else emptyList()
+    val recommendationNetwork get() = repository.recommendationNetwork
+    suspend fun relatedManga(manga: Manga, options: RecommendationOptions) = repository.relatedManga(manga, options)
     val revision get() = repository.revision
     val coverLoader get() = repository.coverLoader
     private val _readerPreferences = MutableStateFlow(repository.readerPreferences.get())
@@ -122,6 +163,14 @@ internal class MangaViewModel(
     fun openMigration() { _state.update { it.copy(stage = MangaStage.MIGRATE, alternatives = false) } }
     fun openAlternatives() { _state.update { it.copy(stage = MangaStage.MIGRATE, alternatives = true) } }
     private var alternativeReturn: Pair<Manga, Boolean>? = null
+    private data class RelatedReturn(val manga: Manga, val fromShelf: Boolean, val session: DetailsKey?)
+    private val relatedReturns = mutableListOf<RelatedReturn>()
+    fun openRelated(manga: Manga) {
+        val original = _state.value.manga ?: return
+        if (mangaKey(original.source.name, original.id) == mangaKey(manga.source.name, manga.id)) return
+        relatedReturns += RelatedReturn(original, openedFromShelf, visibleSession)
+        loadManga(manga, fromShelf = true)
+    }
     fun openAlternative(manga: Manga) {
         val original = _state.value.manga ?: return
         alternativeReturn = original to openedFromShelf
@@ -142,6 +191,31 @@ internal class MangaViewModel(
     fun migrationStatus(from: Manga, to: Manga, matches: List<ChapterMatch>) = repository.migration.status(from, to, matches)
     suspend fun migrate(from: Manga, to: Manga, matches: List<ChapterMatch>, move: Boolean) =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repository.migration.execute(from, to, matches, move) }
+    val batchPlanner by lazy {
+        BatchMigrationPlanner(
+            search = { source, title -> repository.catalog(source, 0, title, null).manga },
+            details = { repository.details(it) }, restore = repository::restore,
+        )
+    }
+    suspend fun applyBatch(row: BatchRow): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
+        require(row.confirmed && !row.needsGroups)
+        val original = requireNotNull(row.original)
+        val target = requireNotNull(row.target)
+        require(target.chapters?.isNotEmpty() == true && original.source.name != target.source.name)
+        val current = repository.shelf.entries.value
+        if (current.none { it.key == row.entry.key && it.favorite } &&
+            current.any { it.key == mangaKey(target.source.name, target.id) && it.favorite })
+            return@withContext "moved"
+        require(target.source.name in sourceSelection.enabled.value)
+        val matches = row.matches
+        val status = repository.migration.status(original, target, matches)
+        val pageMarks = repository.bookmarks.entries.value.any { it.entry.key == row.entry.key && it.pageIndex != null }
+        val uncertainPages = repository.positions.savedChapters(original).isNotEmpty()
+        val move = status.canMove && !pageMarks && !uncertainPages && matches.none { it.byNumber }
+        repository.migration.execute(original, target, matches, move)
+        if (move) "moved" else "copied"
+    }
     val downloads = repository.downloads.entries
     suspend fun previewCleanup(titleKey: String? = null): List<MangaDownload> =
         cleanupCandidates(repository.cleanupFacts(), titleKey)
@@ -552,6 +626,15 @@ internal class MangaViewModel(
 
     fun openManga(manga: Manga) = loadManga(manga, fromShelf = false)
 
+    fun openRandomCatalog() {
+        val s = _state.value
+        if (s.loading || s.pendingDetails) return
+        val ratings = s.catalogPreferences.ratings
+        val chosen = randomCatalogItem(s.catalog) { ratings.isEmpty() || it.contentRating?.name?.let { name -> name in ratings } == true }
+        if (chosen == null) _messages.tryEmit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.library_no_results))
+        else openManga(chosen)
+    }
+
     private fun loadManga(
         manga: Manga, force: Boolean = false, fromShelf: Boolean = openedFromShelf,
         afterLoaded: ((Manga) -> Unit)? = null,
@@ -610,6 +693,10 @@ internal class MangaViewModel(
     /** Cancel a deferred navigation without leaving the screen that initiated it. */
     fun cancelDetailsCheck() {
         if (!_state.value.pendingDetails) return
+        relatedReturns.lastOrNull()?.let { previous ->
+            if (previous.manga.let { it.source.name to it.id } ==
+                _state.value.manga?.let { it.source.name to it.id }) relatedReturns.removeAt(relatedReturns.lastIndex)
+        }
         cancelRequest()
         _state.update { it.copy(checkingDetails = false, pendingDetails = false, loading = false) }
     }
@@ -870,6 +957,15 @@ internal class MangaViewModel(
                 openedFromShelf = fromShelf
                 _state.update { it.copy(manga = original, stage = MangaStage.DETAILS, alternatives = false,
                     error = null, loading = false, refreshing = false, chapter = null, session = null) }
+                return true
+            }
+            if (relatedReturns.isNotEmpty()) {
+                val original = relatedReturns.removeAt(relatedReturns.lastIndex)
+                cancelRequest()
+                openedFromShelf = original.fromShelf
+                visibleSession = original.session
+                _state.update { it.copy(manga = original.manga, stage = MangaStage.DETAILS, error = null,
+                    loading = false, checkingDetails = false, pendingDetails = false, refreshing = false, chapter = null, session = null) }
                 return true
             }
         }

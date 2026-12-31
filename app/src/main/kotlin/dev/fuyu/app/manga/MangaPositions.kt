@@ -50,7 +50,7 @@ internal class MangaPositions(context: Context) {
         for (match in matches) {
             val old = "page:" + mangaKey(from.source.name, from.id, match.from.id)
             val new = "page:" + mangaKey(to.source.name, to.id, match.to.id)
-            if (prefs.contains(old)) edit.putInt(new, maxOf(prefs.getInt(old, 0), prefs.getInt(new, 0)))
+            if (prefs.contains(old) && !prefs.contains(new)) edit.putInt(new, prefs.getInt(old, 0))
         }
         val last = get(from.source.name, from.id)
         val targetKey = "last:" + mangaKey(to.source.name, to.id)

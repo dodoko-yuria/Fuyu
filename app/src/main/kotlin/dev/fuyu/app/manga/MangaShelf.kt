@@ -24,13 +24,15 @@ internal data class ShelfEntry(
     val chapterCount: Int = 0,
     val completedChapters: Set<Long> = emptySet(),
     val publicationState: String? = null,
+    val contentRating: String? = null,
 ) {
     val progress: Float get() = if (chapterCount > 0) (completedChapters.size.toFloat() / chapterCount).coerceIn(0f, 1f) else 0f
     val key: String get() = mangaKey(source, id)
 
     fun toManga(source: org.koitharu.kotatsu.parsers.model.MangaSource): Manga = Manga(
         id = id, title = title, altTitles = emptySet(), url = url, publicUrl = publicUrl,
-        rating = -1f, contentRating = null, coverUrl = cover, tags = emptySet(), state = org.koitharu.kotatsu.parsers.model.MangaState.entries.find { it.name == publicationState },
+        rating = -1f, contentRating = org.koitharu.kotatsu.parsers.model.ContentRating.entries.find { it.name == contentRating },
+        coverUrl = cover, tags = emptySet(), state = org.koitharu.kotatsu.parsers.model.MangaState.entries.find { it.name == publicationState },
         authors = authors, largeCoverUrl = largeCover, source = source,
     )
 
@@ -38,13 +40,14 @@ internal data class ShelfEntry(
         .put("source", source).put("id", id).put("url", url).put("publicUrl", publicUrl)
         .put("title", title).put("cover", cover).put("largeCover", largeCover)
         .put("authors", JSONArray(authors.toList())).put("favorite", favorite).put("lastRead", lastRead)
-        .put("publicationState", publicationState).put("addedAt", addedAt).put("chapterCount", chapterCount).put("completedChapters", JSONArray(completedChapters.toList()))
+        .put("publicationState", publicationState).put("contentRating", contentRating).put("addedAt", addedAt).put("chapterCount", chapterCount).put("completedChapters", JSONArray(completedChapters.toList()))
 
     companion object {
         fun from(manga: Manga, favorite: Boolean, lastRead: Long) = ShelfEntry(
             manga.source.name, manga.id, manga.url, manga.publicUrl, manga.title, manga.coverUrl,
             manga.largeCoverUrl, manga.authors, favorite, lastRead,
             chapterCount = manga.chapters?.distinctBy { it.id }?.size ?: 0, publicationState = manga.state?.name,
+            contentRating = manga.contentRating?.name,
         )
 
         fun from(json: JSONObject): ShelfEntry {
@@ -60,6 +63,7 @@ internal data class ShelfEntry(
                 (0 until (json.optJSONArray("completedChapters")?.length() ?: 0))
                     .mapNotNull { json.optJSONArray("completedChapters")?.optLong(it) }.toSet(),
                 json.optString("publicationState").takeIf { name -> org.koitharu.kotatsu.parsers.model.MangaState.entries.any { it.name == name } },
+                json.optString("contentRating").takeIf { name -> org.koitharu.kotatsu.parsers.model.ContentRating.entries.any { it.name == name } },
             )
         }
     }
@@ -186,6 +190,7 @@ internal class MangaShelf(context: Context) {
         val entry = ShelfEntry.from(manga, favorite, lastRead).copy(
             addedAt = addedAt,
             publicationState = manga.state?.name ?: previous?.publicationState,
+            contentRating = manga.contentRating?.name ?: previous?.contentRating,
             chapterCount = chapters?.size ?: previous?.chapterCount ?: 0,
             completedChapters = if (chapters == null) completedChapters else completedChapters.intersect(chapters),
         )

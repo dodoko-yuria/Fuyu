@@ -32,6 +32,11 @@ internal class MangaUpdates(context: Context) {
 
     @Synchronized fun clear() = save(emptyList())
 
+    @Synchronized fun copyIfAbsent(from: String, to: String) {
+        val old = _events.value.find { it.key == from } ?: return
+        if (_events.value.none { it.key == to }) save((listOf(old.copy(key = to)) + _events.value).take(500))
+    }
+
     private fun save(events: List<MangaUpdate>) {
         val json = JSONArray().apply {
             events.forEach { put(JSONObject().put("key", it.key).put("count", it.count).put("time", it.time)) }

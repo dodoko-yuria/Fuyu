@@ -8,9 +8,15 @@ import android.net.NetworkCapabilities
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import org.koitharu.kotatsu.parsers.model.ContentType
@@ -61,6 +67,21 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
     val readingStats = MangaReadingStats(context)
     val recommendationPreferences = MangaRecommendationPreferences(context)
     val recommendations = MangaRecommendations(host.httpClient)
+    val recommendationNetwork = RecommendationNetwork(context)
+    suspend fun loadRecommendationCatalog(catalog: String, options: RecommendationOptions, seeds: List<String>): List<ExternalManga> =
+        coroutineScope {
+            val current = recommendationPreferences.state.value
+            if (catalog !in current.catalogs || catalog !in options.catalogs) return@coroutineScope emptyList()
+            val scope = this
+            val watch = launch(start = CoroutineStart.UNDISPATCHED) {
+                recommendationPreferences.state.collect { value ->
+                    if (catalog !in value.catalogs || catalog == "MangaUpdates" && options.shareTitles && !value.shareTitles)
+                        scope.cancel(CancellationException("Catalog disabled"))
+                }
+            }
+            try { recommendations.load(catalog, options, permittedSeeds(catalog, current, seeds)) }
+            finally { watch.cancel() }
+        }
     val readerPreferences = MangaReaderPreferences(context)
     val titlePreferences = MangaTitlePreferences(context)
     val catalogPreferences = MangaCatalogPreferences(context)
@@ -78,6 +99,7 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
         }.sortedWith(compareBy({ it.locale }, { it.title.lowercase() }))
     }
     val sourceSelection by lazy { MangaSourceSelection(context, sources) }
+    val newSources by lazy { NewSources(context, sources) }
     init {
         clearRemovedShikimoriData(context)
         host.sourceAllowed = { source -> source !is ParserMangaSource || sourceSelection.isEnabled(source) }
@@ -176,7 +198,46 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
 
     suspend fun recommendationSeedTags(entry: ShelfEntry): Set<String> = withContext(Dispatchers.IO) {
         val manga = restore(entry) ?: return@withContext emptySet()
-        details(manga).tags.mapTo(hashSetOf()) { normalizedGenre(it.title) }
+        detailsSnapshot(manga)?.manga?.tags.orEmpty().mapTo(hashSetOf()) { normalizedGenre(it.title) }
+    }
+
+    private val relatedCache = android.util.LruCache<String, Pair<Long, List<Manga>>>(32)
+
+    /** Source results and existing local metadata are optional and never delay the details screen. */
+    suspend fun relatedManga(seed: Manga, options: RecommendationOptions): List<Manga> = withContext(Dispatchers.IO) {
+        val source = seed.source as? ParserMangaSource
+        val session = if (source != null) try { detailsSession(seed) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null } else "local"
+        val key = mangaKey(seed.source.name, seed.id, session.orEmpty())
+        val now = System.currentTimeMillis()
+        val remote = relatedCache.get(key)?.takeIf { now >= it.first && now - it.first < 15 * 60_000L }?.second
+            ?: if (source != null && session != null && sourceSelection.isEnabled(source) &&
+                (!options.wifiOnly || recommendationNetwork.allowed(true))) {
+                val found = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                    try { recommendationNetwork.guarded(options.wifiOnly) {
+                        sourceOperation(source) { it.getRelatedManga(seed) }
+                    } }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                }.orEmpty()
+                if (detailsSession(seed) == session) relatedCache.put(key, now to found)
+                found
+            } else emptyList()
+        val seedTags = seed.tags.mapTo(hashSetOf()) { normalizedGenre(it.title) }
+        val local = if (seedTags.isEmpty()) emptyList() else shelf.entries.value.asSequence()
+            .filter { it.key != mangaKey(seed.source.name, seed.id) }.take(50).toList().mapNotNull { entry ->
+                val manga = restore(entry) ?: return@mapNotNull null
+                val cached = detailsSnapshot(manga)?.manga ?: return@mapNotNull null
+                cached.takeIf { it.tags.any { tag -> normalizedGenre(tag.title) in seedTags } }
+            }
+        (remote + local).distinctBy { mangaKey(it.source.name, it.id) }.filter { manga ->
+            val id = mangaKey(manga.source.name, manga.id)
+            id != mangaKey(seed.source.name, seed.id) && id !in options.hidden &&
+                (options.adult || manga.contentRating?.name != "ADULT") &&
+                (options.adult || (manga.source as? ParserMangaSource)?.contentType != ContentType.HENTAI) &&
+                manga.tags.none { normalizedGenre(it.title) in options.excludedGenres }
+        }.sortedByDescending { it.tags.count { tag -> normalizedGenre(tag.title) in seedTags } }.take(20)
     }
 
     suspend fun detailsSnapshot(manga: Manga): DetailsSnapshot? = withContext(Dispatchers.IO) {
