@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0
+
 - Port Sakura's reader information bar and chapter loading screen, and fix Back on source-language selection.
 - Add reader orientation, adaptive refresh rate, animated images, reversible local image hiding and adaptive autoscroll.
 - Add resumable chapter downloads, queue pause, translation-branch downloads, settings search and a chapter grid.
