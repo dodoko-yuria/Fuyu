@@ -156,7 +156,7 @@ internal fun StorageSettings(vm: MangaViewModel, onDelete: () -> Unit) {
     StorageUsageSummary(downloads, tree, cache)
     ListItem(headlineContent = { Text(uiText(R.string.port_delete_data)) },
         supportingContent = { Text(uiText(R.string.port_delete_hint)) },
-        leadingContent = { SettingsIcon(Icons.Default.Delete) }, modifier = Modifier.clickable(onClick = onDelete))
+        leadingContent = { SettingsIcon(Icons.Default.Delete) }, modifier = Modifier.settingsAnchor(R.string.port_delete_data).clickable(onClick = onDelete))
 
     if (choose) FuyuAlertDialog(onDismissRequest = { choose = false },
         title = { Text(uiText(R.string.port_storage_folder)) },

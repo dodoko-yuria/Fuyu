@@ -155,19 +155,23 @@ internal class MangaDownloads(context: Context) {
             val outputFormat = format
             val staging = File(directory, ".$key.partial")
             val identity = downloadIdentity(manga.source.name, manga.id, chapter.id, chapter.url,
-                outputFormat, session, pages.map { it.id to it.url })
+                outputFormat, session, emptyList())
             val partial = DownloadPartial(staging, identity)
             val slots = DownloadSlots()
             var bytes = 0L
             val pageData = JSONArray()
+            val files = ArrayList<Pair<File, String>>()
             pages.forEachIndexed { index, page ->
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val target = partial.verified(index) ?: run {
+                val pageKey = downloadPageIdentity(page.id, page.url)
+                val target = partial.verified(pageKey) ?: run {
                     val cached = cache.load(chapter, page, slots)
-                    partial.add(index, cached.file, imageExtension(cached.file))
+                    partial.add(pageKey, cached.file, imageExtension(cached.file))
                 }
+                val name = "%05d.%s".format(java.util.Locale.ROOT, index + 1, target.extension)
+                files += target to name
                 bytes += target.length()
-                pageData.put(JSONObject().put("id", page.id).put("url", page.url).put("preview", page.preview).put("file", target.name))
+                pageData.put(JSONObject().put("id", page.id).put("url", page.url).put("preview", page.preview).put("file", name))
                 progress(index + 1, pages.size)
             }
             val chapters = JSONArray().apply {
@@ -188,24 +192,23 @@ internal class MangaDownloads(context: Context) {
             check(publish.mkdir())
             try {
                 File(publish, "manifest.json").writeText(manifest.toString())
-                val files = (0 until pageData.length()).map { File(staging, pageName(pageData.getJSONObject(it))) }
                 if (outputFormat == DownloadFormat.CBZ) {
                     val archive = File(publish, "chapter.cbz")
                     java.util.zip.ZipOutputStream(archive.outputStream().buffered()).use { zip ->
-                        files.forEach { image ->
+                        files.forEach { (image, name) ->
                             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                            zip.putNextEntry(java.util.zip.ZipEntry(image.name))
+                            zip.putNextEntry(java.util.zip.ZipEntry(name))
                             image.inputStream().use { it.copyTo(zip) }
                             zip.closeEntry()
                         }
                     }
                     java.util.zip.ZipFile(archive).use { zip ->
-                        require(files.all { zip.getEntry(it.name)?.size == it.length() })
+                        require(files.all { (image, name) -> zip.getEntry(name)?.size == image.length() })
                     }
                 } else {
-                    files.forEach {
+                    files.forEach { (image, name) ->
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                        it.copyTo(File(publish, it.name))
+                        image.copyTo(File(publish, name))
                     }
                 }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()

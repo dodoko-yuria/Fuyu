@@ -23,7 +23,7 @@ internal fun SettingsToggle(icon: ImageVector, title: String, hint: String?, che
         supportingContent = if (hint == null) null else { { Text(hint, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else inactive) } },
         leadingContent = { SettingsIcon(icon, enabled) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
-        modifier = Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change),
+        modifier = Modifier.settingsAnchor(title).fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change),
     )
 }
 

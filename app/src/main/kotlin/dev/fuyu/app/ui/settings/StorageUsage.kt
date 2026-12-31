@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.fuyu.app.R
 import dev.fuyu.app.manga.MangaDownload
+import dev.fuyu.app.ui.settingsAnchor
 import dev.fuyu.app.ui.SectionTitle
 import dev.fuyu.app.uiText
 import kotlinx.coroutines.Dispatchers
@@ -80,7 +81,7 @@ internal fun StorageUsageSummary(downloads: List<MangaDownload>, folder: String?
             }
         }
         labels.forEachIndexed { index, label ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.settingsAnchor(label), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (available != null && cache != null && (cacheOnVolume || index !in 1..2))
                     Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(colors[index]))
                 val actual = when (index) { 1 -> cache?.pages; 2 -> cache?.other; else -> values[index] }

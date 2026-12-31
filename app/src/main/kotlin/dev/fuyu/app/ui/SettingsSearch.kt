@@ -20,7 +20,8 @@ import dev.fuyu.app.R
 import dev.fuyu.app.uiText
 import java.util.Locale
 
-internal data class SettingsSearchEntry(val label: Int, val page: SettingsPage, val section: Int, val keywords: String = "")
+internal data class SettingsSearchEntry(val label: Int, val page: SettingsPage, val section: Int,
+    val keywords: String = "", val hint: Int? = null)
 
 private val entries = listOf(
     SettingsSearchEntry(R.string.language_title, SettingsPage.APPEARANCE, R.string.settings_appearance, "язык локализация language locale"),
@@ -49,6 +50,23 @@ private val entries = listOf(
     SettingsSearchEntry(R.string.kt_download_format, SettingsPage.STORAGE, R.string.fuyu_storage, "cbz архив формат download"),
     SettingsSearchEntry(R.string.port_verify, SettingsPage.STORAGE, R.string.fuyu_storage, "проверка файлов verify"),
     SettingsSearchEntry(R.string.fuyu_page_export_folder, SettingsPage.STORAGE, R.string.fuyu_storage, "галерея экспорт folder export"),
+    SettingsSearchEntry(R.string.port_page_cache, SettingsPage.STORAGE, R.string.fuyu_storage, "кэш кеш страницы cache pages"),
+    SettingsSearchEntry(R.string.port_other_cache, SettingsPage.STORAGE, R.string.fuyu_storage, "кэш кеш cache"),
+    SettingsSearchEntry(R.string.port_delete_data, SettingsPage.STORAGE, R.string.fuyu_storage, "кэш кеш очистка cache", R.string.port_delete_hint),
+    SettingsSearchEntry(R.string.port_interval, SettingsPage.UPDATES, R.string.port_updates, "расписание interval"),
+    SettingsSearchEntry(R.string.port_constraints, SettingsPage.UPDATES, R.string.port_updates, "сеть wifi условия"),
+    SettingsSearchEntry(R.string.update_metadata, SettingsPage.UPDATES, R.string.port_updates, "метаданные metadata", R.string.port_metadata_hint),
+    SettingsSearchEntry(R.string.update_notifications, SettingsPage.UPDATES, R.string.port_updates, "уведомления notifications", R.string.port_notifications_hint),
+    SettingsSearchEntry(R.string.kt_auto_download, SettingsPage.UPDATES, R.string.port_updates, "автоматические загрузки auto download", R.string.kt_auto_download_hint),
+    SettingsSearchEntry(R.string.port_skip_completed, SettingsPage.UPDATES, R.string.port_updates, "прочитано completed", R.string.port_skip_completed_hint),
+    SettingsSearchEntry(R.string.update_skip_read, SettingsPage.UPDATES, R.string.port_updates, "прочитано read", R.string.port_skip_read_hint),
+    SettingsSearchEntry(R.string.recommend_personal, SettingsPage.RECOMMENDATIONS, R.string.fuyu_recommendations, "рекомендации персональные personal"),
+    SettingsSearchEntry(R.string.recommend_exclude_read, SettingsPage.RECOMMENDATIONS, R.string.fuyu_recommendations, "прочитанные read"),
+    SettingsSearchEntry(R.string.recommend_exclude_library, SettingsPage.RECOMMENDATIONS, R.string.fuyu_recommendations, "библиотека library"),
+    SettingsSearchEntry(R.string.recommend_adult, SettingsPage.RECOMMENDATIONS, R.string.fuyu_recommendations, "взрослые 18 adult"),
+    SettingsSearchEntry(R.string.recommend_wifi, SettingsPage.RECOMMENDATIONS, R.string.fuyu_recommendations, "сеть wifi"),
+    SettingsSearchEntry(R.string.recommend_notifications, SettingsPage.RECOMMENDATIONS, R.string.fuyu_recommendations, "уведомления notifications"),
+    SettingsSearchEntry(R.string.recommend_share, SettingsPage.RECOMMENDATIONS, R.string.fuyu_recommendations, "передача приватность privacy", R.string.port_recommend_share_hint),
     SettingsSearchEntry(R.string.fuyu_clear_cache, SettingsPage.DELETE_DATA, R.string.port_delete_data, "кэш кеш очистить cache clear"),
 )
 
@@ -82,7 +100,8 @@ internal fun Modifier.settingsAnchor(label: String): Modifier {
 @Composable
 internal fun SettingsSearchScreen(query: String, change: (String) -> Unit, list: LazyListState,
     onBack: () -> Unit, open: (SettingsSearchEntry) -> Unit) {
-    val results = entries.filter { settingsSearchMatches(query, uiText(it.label), uiText(it.section), it.keywords) }
+    val results = entries.filter { settingsSearchMatches(query, uiText(it.label), uiText(it.section),
+        it.keywords + " " + (it.hint?.let { hint -> uiText(hint) } ?: "")) }
     Scaffold(topBar = {
         TopAppBar(title = { Text(uiText(R.string.settings_search)) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }

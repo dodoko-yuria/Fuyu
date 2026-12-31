@@ -67,11 +67,11 @@ internal fun UpdateSettingsPage(vm: MangaViewModel, onBack: () -> Unit) {
         ListItem(headlineContent = { Text(uiText(R.string.port_interval)) },
             leadingContent = { SettingsIcon(Icons.Default.Schedule) },
             supportingContent = { Text(intervalTitle(prefs.updateHours)) },
-            modifier = Modifier.clickable { schedule = true })
+            modifier = Modifier.settingsAnchor(R.string.port_interval).clickable { schedule = true })
         ListItem(headlineContent = { Text(uiText(R.string.port_constraints)) },
             leadingContent = { SettingsIcon(Icons.Default.Tune) },
             supportingContent = { Text(restrictionNames.joinToString(", ").ifBlank { uiText(R.string.port_no_constraints) }) },
-            modifier = Modifier.clickable { constraints = true })
+            modifier = Modifier.settingsAnchor(R.string.port_constraints).clickable { constraints = true })
         SettingsToggle(Icons.Default.Description, uiText(R.string.update_metadata), uiText(R.string.port_metadata_hint),
             prefs.updateMetadata) { vm.setReaderPreferences(prefs.copy(updateMetadata = it)) }
         SettingsToggle(Icons.Default.Notifications, uiText(R.string.update_notifications), uiText(R.string.port_notifications_hint),

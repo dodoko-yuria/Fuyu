@@ -886,20 +886,6 @@ internal class MangaViewModel(
                 if (policy == NetworkPolicy.ASK && repository.metered()) preloadConsent == true
                 else repository.preloadAllowed(policy)
             }
-            var detected: MangaReaderMode? = null
-            if (options.readerMode == "AUTO" || (options.readerMode == null && readerAutoMode())) {
-                val sizes = kotlinx.coroutines.withTimeoutOrNull(4_000) {
-                    pages.indices.take(3).mapNotNull { i ->
-                    try { session.load(i).let { it.width to it.height } }
-                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (_: Exception) { null }
-                    }
-                }.orEmpty()
-                if (sizes.isNotEmpty()) {
-                    val ratios = sizes.map { (w, h) -> if (w > 0) (h.toDouble() / w * 1000).toInt() else 0 }
-                    detected = detectReaderMode(1000, ratios)
-                }
-            }
             currentCoroutineContext().ensureActive()
             offsetTarget = null
             val ref = session.pageAt(index)
@@ -908,7 +894,24 @@ internal class MangaViewModel(
             } ?: 0f
             readingAnchor = session.pageKey(index)?.let { it to fraction }
             repository.activeReadingKey = mangaKey(manga.source.name, manga.id, chapter.id)
-            _state.update { it.copy(session = session, pageIndex = index, mode = detected ?: mode) }
+            // Show the ready session immediately. Mode detection may load sample pages in the background.
+            _state.update { it.copy(session = session, pageIndex = index, mode = mode) }
+            if (options.readerMode == "AUTO" || (options.readerMode == null && readerAutoMode())) {
+                val sizes = kotlinx.coroutines.withTimeoutOrNull(4_000) {
+                    pages.indices.take(3).mapNotNull { i ->
+                        try { session.load(i).let { it.width to it.height } }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { null }
+                    }
+                }.orEmpty()
+                if (sizes.isNotEmpty()) {
+                    val ratios = sizes.map { (w, h) -> if (w > 0) (h.toDouble() / w * 1000).toInt() else 0 }
+                    val detected = detectReaderMode(1000, ratios)
+                    if (detected != null) _state.update {
+                        if (it.session === session && it.mode == mode && it.pageIndex == index) it.copy(mode = detected) else it
+                    }
+                }
+            }
         }
     }
 
