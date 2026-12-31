@@ -7,7 +7,7 @@ import java.io.File
 
 class DownloadPartialTest {
     @Test fun resumesOnlyIntactPagesAcrossReorderingAndChanges() {
-        val root = createTempDir(prefix = "partial-test")
+        val root = java.nio.file.Files.createTempDirectory("partial-test").toFile()
         try {
             val source = File(root, "source").apply { writeBytes(byteArrayOf(1, 2, 3)) }
             val directory = File(root, "partial")
