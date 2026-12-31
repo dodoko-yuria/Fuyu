@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0
+
 - Add seven color schemes, including three winter palettes with animated snowfall and snow on top bar titles.
 - Add the supplied winter launcher artwork and update the About credits.
 - Move fragment hiding to the reader menu with a manual selection editor; remove the scrubbing gesture.
