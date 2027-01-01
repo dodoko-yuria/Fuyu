@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.2
+
 - Remove Android shortcuts and Fuyu lock (PIN and biometrics) together with their settings sections.
 
 ## 0.8.1
