@@ -22,7 +22,6 @@
     <string name="download_resume">Продолжить</string>
     <string name="download_pause_all">Приостановить очередь</string>
     <string name="download_resume_all">Продолжить очередь</string>
-    <string name="download_branch">Скачать выбранную ветку</string>
     <string name="settings_search">Поиск настроек</string>
     <string name="chapters_grid">Сетка глав</string>
     <string name="chapters_list">Список глав</string>

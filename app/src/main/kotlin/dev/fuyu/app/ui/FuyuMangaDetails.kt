@@ -45,7 +45,6 @@ import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import java.text.DateFormat
 import java.util.Date
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -71,8 +70,6 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     }
     val overrides by vm.overrides.collectAsStateWithLifecycle()
     val manga = remember(raw, overrides) { vm.displayManga(raw, overrides) }
-    val context = LocalContext.current
-    val shortcutScope = rememberCoroutineScope()
     val recommendationOptions by vm.recommendationOptions.collectAsStateWithLifecycle()
     val related by produceState<List<Manga>>(emptyList(), raw.source.name, raw.id, recommendationOptions) {
         value = emptyList()
@@ -116,7 +113,6 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     var filters by remember { mutableStateOf(false) }
     var assign by remember { mutableStateOf(false) }
     var cover by remember { mutableStateOf(false) }
-    var chooseCover by remember { mutableStateOf(false) }
     var removeDownload by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember(manga.source.name, manga.id) { mutableStateOf(emptySet<Long>()) }
     var anchor by remember { mutableStateOf<Long?>(null) }
@@ -200,17 +196,10 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
                             FuyuDropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem(text = { Text(uiText(R.string.pin_shortcut)) }, leadingIcon = { Icon(Icons.Default.AddToHomeScreen, null) },
-                                    onClick = {
-                                        menu = false
-                                        shortcutScope.launch { shortcutFeedback(context, vm.pinManga(manga)) }
-                                    })
                                 DropdownMenuItem(text = { Text(uiText(R.string.ui_171)) }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
                                     enabled = !s.loading && !s.checkingDetails, onClick = { menu = false; vm.refreshDetails() })
                                 DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
                                     enabled = favorite, onClick = { menu = false; assign = true })
-                                DropdownMenuItem(text = { Text(uiText(R.string.cover_choices)) }, leadingIcon = { Icon(Icons.Default.Image, null) },
-                                    onClick = { menu = false; chooseCover = true })
                                 DropdownMenuItem(text = { Text(uiText(R.string.edit_manga)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
                                     enabled = !s.loading && s.error == null, onClick = { menu = false; vm.openEditor() })
                                 DropdownMenuItem(text = { Text(uiText(R.string.kt_find_alternatives)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -223,17 +212,6 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                                     onClick = { menu = false; onOpenWeb(manga.publicUrl) })
                                 DropdownMenuItem(text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
                                     onClick = { menu = false; searchOpen = true })
-                                val branchChapters = selectedTranslationBranch(all, activeBranch, activeTranslator, translators.size > 1)
-                                    .filterNot { it.id in downloadedIds || mangaKey(manga.source.name, manga.id, it.id) in tasks }
-                                val branchName = activeBranch.ifBlank { uiText(R.string.title_default_branch) } +
-                                    if (translators.size > 1) " · " + activeTranslator.ifBlank { uiText(R.string.title_unknown_translator) } else ""
-                                DropdownMenuItem(text = {
-                                    Column {
-                                        Text(uiText(R.string.download_branch))
-                                        Text("$branchName · ${branchChapters.size}", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }, leadingIcon = { Icon(Icons.Default.Download, null) }, enabled = branchChapters.isNotEmpty(),
-                                    onClick = { menu = false; vm.downloadChapters(raw, branchChapters) })
                                 DropdownMenuItem(text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) },
                                     onClick = { menu = false; filters = true })
                             }
@@ -399,7 +377,6 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             TriStateFilter(R.string.fuyu_bookmarks, R.string.fuyu_not_bookmarked, draft.bookmarked) { draft = draft.copy(bookmarked = it) }
         }
     }
-    if (chooseCover) AlternativeCovers(raw, manga, vm) { chooseCover = false }
     if (cover) {
         val context = LocalContext.current
         val request = remember(context, manga) { mangaCoverRequest(context, manga, large = true) }

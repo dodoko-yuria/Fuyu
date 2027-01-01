@@ -220,7 +220,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
                 item { SectionTitle(uiText(R.string.kt_enabled_sources, active.size)) }
                 items(active, key = { "enabled:" + it.name }) { source ->
                     SourceRow(source, vm, true, { vm.openSource(source) }, { settings = source.name }, { batchSource = source.name },
-                        publicScores.first[source.name], source.name in hot)
+                        source.name in hot)
                 }
                 item { SectionTitle(uiText(R.string.source_language_groups, groups.sumOf { it.value.size })) }
                 groups.forEach { (lang, sources) ->
@@ -233,7 +233,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
                     }
                     if (open) items(sources, key = { "source:" + it.name }) { source ->
                         SourceRow(source, vm, false, { settings = source.name }, { settings = source.name }, { batchSource = source.name },
-                            publicScores.first[source.name], source.name in hot)
+                            source.name in hot)
                     }
                 }
             }
@@ -243,7 +243,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
 
 @Composable
 private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, enabled: Boolean, onOpen: () -> Unit,
-    onSettings: () -> Unit, onMigrate: () -> Unit, score: SourceScore?, hot: Boolean) {
+    onSettings: () -> Unit, onMigrate: () -> Unit, hot: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
@@ -254,8 +254,7 @@ private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, enabled: Bo
                 tint = MaterialTheme.colorScheme.primary)
         }
     }, supportingContent = {
-        val stability = score?.takeIf { it.proven }?.let { (it.stability * 100).toInt() }
-        Text(sourceLanguage(source.locale) + if (stability != null) " · " + uiText(R.string.source_stability, stability) else "")
+        Text(sourceLanguage(source.locale))
     },
         leadingContent = { SourceIcon(source, vm) }, trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {

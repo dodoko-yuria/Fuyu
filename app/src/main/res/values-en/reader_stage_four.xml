@@ -22,7 +22,6 @@
     <string name="download_resume">Resume</string>
     <string name="download_pause_all">Pause queue</string>
     <string name="download_resume_all">Resume queue</string>
-    <string name="download_branch">Download selected branch</string>
     <string name="settings_search">Search settings</string>
     <string name="chapters_grid">Chapter grid</string>
     <string name="chapters_list">Chapter list</string>
