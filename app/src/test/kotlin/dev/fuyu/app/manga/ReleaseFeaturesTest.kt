@@ -47,6 +47,10 @@ class ReleaseFeaturesTest {
             "C" to SourceScore(.8, .85, 8))
         assertEquals(setOf("A", "C"), popularSources(scores, "ru") { if (it == "C") "ru" else "en" })
         assertEquals(sourceComposite(null, .5, .4), sourceComposite(scores["B"], .5, .4), .00001)
+        val proven = scores.getValue("A")
+        assertEquals(sourceComposite(proven, 0.0, .4), sourceComposite(proven, 1.0, .4), .00001)
+        assertTrue(sourceComposite(proven, 1.0, .4, observations = 100) >
+            sourceComposite(proven, 0.0, .4, observations = 100))
     }
 
     @Test fun opdsResolvesOnlySupportedLinks() {

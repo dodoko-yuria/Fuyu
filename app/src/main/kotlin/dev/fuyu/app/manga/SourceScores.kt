@@ -20,11 +20,15 @@ internal data class SourceScore(val stability: Double, val popularity: Double, v
     val proven get() = samples >= 5
 }
 
-internal fun sourceComposite(score: SourceScore?, local: Double, median: Double, affinity: Double = .5): Double {
+internal fun sourceComposite(score: SourceScore?, local: Double, median: Double, affinity: Double = .5,
+    observations: Int = 0): Double {
     val global = score?.takeIf { it.proven }
     val stability = global?.stability ?: median
     val popularity = global?.popularity ?: median
-    return (.40 * stability + .20 * popularity + .30 * local + .10 * affinity).coerceIn(0.0, 1.0)
+    val n = observations.coerceAtLeast(0).toDouble()
+    val confidence = n / (n + 10.0)
+    val blended = local * confidence + stability * (1.0 - confidence)
+    return (.40 * stability + .20 * popularity + .30 * blended + .10 * affinity.coerceIn(0.0, 1.0)).coerceIn(0.0, 1.0)
 }
 
 internal fun popularSources(scores: Map<String, SourceScore>, language: String, locale: (String) -> String?): Set<String> =

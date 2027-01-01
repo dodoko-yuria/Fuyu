@@ -110,7 +110,9 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
     }
     val sorted = remember(vm.sources, ranked, health, publicScores) {
         vm.sources.sortedWith(compareByDescending<ParserMangaSource> {
-            if (ranked) sourceComposite(publicScores.first[it.name], localSourceScore(health[it.name]), publicScores.second) else .5
+            val observation = health[it.name]
+            if (ranked) sourceComposite(publicScores.first[it.name], localSourceScore(observation), publicScores.second,
+                observations = observation?.let { it.successes + it.failures } ?: 0) else .5
         }
             .thenBy { it.title.lowercase(Locale.ROOT) })
     }

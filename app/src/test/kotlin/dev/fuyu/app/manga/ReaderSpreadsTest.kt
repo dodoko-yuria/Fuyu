@@ -16,6 +16,15 @@ class ReaderSpreadsTest {
         assertNull(spreadStep(spreads, 6, 1))
     }
 
+    @Test fun tapGridKeepsAllNineZonesAndClampsEdges() {
+        for (row in 0..2) for (column in 0..2) {
+            assertEquals(row * 3 + column, tapZone((column + .5f) / 3, (row + .5f) / 3))
+        }
+        assertEquals(0, tapZone(-1f, -1f))
+        assertEquals(8, tapZone(1f, 1f))
+        assertEquals(ReaderTap.MENU, defaultTapZones()[4])
+    }
+
     @Test fun refreshCountsActualChanges() {
         assertFalse(einkRefreshDue(0, 1))
         assertFalse(einkRefreshDue(2, 3))
