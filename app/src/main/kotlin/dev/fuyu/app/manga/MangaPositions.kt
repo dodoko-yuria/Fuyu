@@ -37,7 +37,9 @@ internal class MangaPositions(context: Context) {
         prefs.getFloat("offset:" + mangaKey(source, mangaId, chapterId, pageId), 0f).coerceIn(0f, 1f)
 
     fun saveOffset(source: String, mangaId: Long, chapterId: Long, pageId: Long, fraction: Float) {
-        prefs.edit().putFloat("offset:" + mangaKey(source, mangaId, chapterId, pageId), fraction.coerceIn(0f, 1f)).apply()
+        val value = fraction.coerceIn(0f, 1f)
+        prefs.edit().putFloat("offset:" + mangaKey(source, mangaId, chapterId, pageId), value)
+            .putFloat("progress:" + mangaKey(source, mangaId, chapterId), value).apply()
     }
 
     fun save(source: String, mangaId: Long, chapterId: Long, pageIndex: Int) {
@@ -47,6 +49,10 @@ internal class MangaPositions(context: Context) {
             .putInt("page:${mangaKey(source, mangaId, chapterId)}", pageIndex.coerceAtLeast(0))
             .apply()
     }
+
+    fun hasPageProgress(source: String, mangaId: Long, chapterId: Long): Boolean =
+        page(source, mangaId, chapterId) > 0 ||
+            prefs.getFloat("progress:" + mangaKey(source, mangaId, chapterId), 0f) > 0f
 
     fun savedChapters(manga: Manga): Set<Long> = manga.chapters.orEmpty().filter {
         prefs.contains("page:" + mangaKey(manga.source.name, manga.id, it.id))

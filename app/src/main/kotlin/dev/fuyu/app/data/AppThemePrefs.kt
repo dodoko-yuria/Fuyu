@@ -85,4 +85,19 @@ class AppThemePrefs(context: Context) {
         prefs.edit().putInt("accent", c).putString("palette", ThemePalette.CUSTOM.id)
             .putBoolean("materialYou", false).apply()
     }
+    private val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        _mode.value = prefs.getString("mode", THEME_SYSTEM) ?: THEME_SYSTEM
+        _accent.value = prefs.getInt("accent", DEFAULT_ACCENT)
+        _palette.value = ThemePalette.restore(prefs.getString("palette", null),
+            prefs.getBoolean("materialYou", true), _accent.value, android.os.Build.VERSION.SDK_INT,
+            prefs.getInt("paletteVersion", 0) < 2)
+        _materialYou.value = _palette.value == ThemePalette.DYNAMIC
+        _schedule.value = prefs.getBoolean("themeSchedule", false)
+        _dayHour.value = prefs.getInt("themeDayHour", 7).coerceIn(0, 23)
+        _nightHour.value = prefs.getInt("themeNightHour", 20).coerceIn(0, 23)
+        val saved = prefs.getString("tabOrder", null)?.split(',')
+        if (saved != null && saved.size == defaultTabs.size && saved.toSet() == defaultTabs.toSet()) _tabs.value = saved
+    }
+    init { prefs.registerOnSharedPreferenceChangeListener(listener) }
+
 }

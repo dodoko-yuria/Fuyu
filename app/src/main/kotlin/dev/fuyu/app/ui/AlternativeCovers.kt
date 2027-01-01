@@ -155,8 +155,8 @@ internal fun AlternativeCovers(original: Manga, current: Manga, vm: MangaViewMod
                         if (choice.uri != null) ImageRequest.Builder(context).data(choice.uri).build()
                         else mangaCoverRequest(context, requireNotNull(choice.manga), true)
                     }
-                    AsyncImage(request, null, Modifier.fillMaxWidth().height(360.dp), imageLoader = vm.coverLoader,
-                        contentScale = ContentScale.Fit)
+                    AsyncImage(model = request, contentDescription = null, modifier = Modifier.fillMaxWidth().height(360.dp),
+                        imageLoader = vm.coverLoader, contentScale = ContentScale.Fit)
                 }, confirmButton = { TextButton(onClick = { apply(choice) }, enabled = !busy) { Text(uiText(R.string.action_apply)) } },
                 dismissButton = { TextButton(onClick = { selected = null }, enabled = !busy) { Text(uiText(R.string.action_cancel)) } })
         }

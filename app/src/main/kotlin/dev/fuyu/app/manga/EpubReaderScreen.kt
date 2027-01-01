@@ -74,6 +74,7 @@ internal fun BookContentsDialog(links: List<BookLink>, onDismiss: () -> Unit, on
         }, confirmButton = { TextButton(onClick = onDismiss) { Text(uiText(R.string.action_close)) } })
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EpubReaderScreen(state: MangaState, vm: MangaViewModel, book: LocalBook, onBack: () -> Unit,
     onOpenWeb: (String) -> Unit) {

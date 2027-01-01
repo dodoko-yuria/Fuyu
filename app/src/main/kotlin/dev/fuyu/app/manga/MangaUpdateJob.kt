@@ -55,6 +55,7 @@ internal suspend fun MangaRepository.checkLibraryUpdates(p: ReaderPreferences): 
                 val details = details(manga, force = true)
                 val count = details.chapters.orEmpty().distinctBy { it.id }.size
                 if (p.skipCompleted && details.state == org.koitharu.kotatsu.parsers.model.MangaState.FINISHED) {
+                    staleTracks.success(entry.key, details, false)
                     if (p.updateMetadata) shelf.refresh(details)
                     shelf.updateCount(entry.key, count, details.state?.name)
                     return@withPermit 0

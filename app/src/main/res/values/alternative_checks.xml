@@ -5,4 +5,5 @@
     <string name="alternative_timeout">Время ожидания истекло</string>
     <string name="alternative_auth">Требуется вход в источник</string>
     <string name="alternative_unmatched">Без пары глав — %1$d и %2$d</string>
+    <string name="alternative_position_warning">Соответствие страниц неизвестно. При копировании оригинал сохранится. Откройте новую главу и выберите страницу вручную.</string>
 </resources>

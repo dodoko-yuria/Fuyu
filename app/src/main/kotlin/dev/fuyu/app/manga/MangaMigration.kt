@@ -36,7 +36,7 @@ internal fun matchChapters(from: List<MangaChapter>, to: List<MangaChapter>, num
     return matches.values.toList()
 }
 
-internal data class MigrationStatus(val canMove: Boolean, val matched: Int, val required: Int)
+internal data class MigrationStatus(val canMove: Boolean, val matched: Int, val required: Int, val uncertain: Boolean = false)
 
 /** Copies data first. The original is removed only after the destination has been saved. */
 internal class MangaMigration(private val repository: MangaRepository) {
@@ -47,8 +47,11 @@ internal class MangaMigration(private val repository: MangaRepository) {
             repository.bookmarks.entries.value.filter { it.entry.key == fromKey }.map { it.chapterId } +
             listOfNotNull(repository.positions.get(from.source.name, from.id)?.chapterId)
         val ids = matches.mapTo(hashSetOf()) { it.from.id }
+        val uncertain = matches.any { it.byNumber && it.from.id in required } ||
+            required.any { repository.positions.hasPageProgress(from.source.name, from.id, it) } ||
+            repository.bookmarks.entries.value.any { it.entry.key == fromKey && it.pageIndex != null && (it.pageIndex > 0 || it.offset > 0f) }
         return MigrationStatus(entry?.favorite == true && fromKey != mangaKey(to.source.name, to.id) &&
-            matches.isNotEmpty() && required.all { it in ids }, matches.size, required.size)
+            matches.isNotEmpty() && required.all { it in ids } && !uncertain, matches.size, required.size, uncertain)
     }
 
     @Synchronized fun execute(from: Manga, to: Manga, matches: List<ChapterMatch>, move: Boolean) =

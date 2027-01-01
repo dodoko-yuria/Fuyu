@@ -16,6 +16,7 @@ internal class MangaBackup(
     private val updates: MangaUpdates,
     private val overrides: MangaOverrides,
     private val stats: MangaReadingStats,
+    private val onRestored: () -> Unit = {},
     private val sources: () -> MangaSourceSelection,
 ) {
     private val app = context.applicationContext
@@ -24,7 +25,8 @@ internal class MangaBackup(
         "fuyu_manga_positions" to BackupGroup.READING, "fuyu_bookmarks" to BackupGroup.READING,
         "fuyu_cover_backup" to BackupGroup.COVERS, "fuyu_updates" to BackupGroup.READING, "fuyu_reading_stats" to BackupGroup.READING, "fuyu_overrides" to BackupGroup.EDITS,
         "fuyu_title_preferences" to BackupGroup.SETTINGS, "fuyu_catalog_preferences" to BackupGroup.SETTINGS,
-        "fuyu_source_profiles" to BackupGroup.SETTINGS,
+        "fuyu_source_profiles" to BackupGroup.SETTINGS, "fuyu_theme" to BackupGroup.SETTINGS,
+        "fuyu_opds" to BackupGroup.SETTINGS,
         "fuyu_reader_preferences" to BackupGroup.SETTINGS, "fuyu_recommendation_preferences" to BackupGroup.SETTINGS,
     )
     private fun prefs(name: String) = app.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -41,6 +43,7 @@ internal class MangaBackup(
                     else if (name == "fuyu_overrides") put("entries", overrides.exportMetadata().toString())
                     else {
                         when (name) {
+                            "fuyu_opds" -> put("catalogues", "[]")
                             "fuyu_shelf" -> put("entries", "[]")
                             "fuyu_library_categories" -> put("state", "{}")
                             "fuyu_updates" -> put("events", "[]")
@@ -64,6 +67,8 @@ internal class MangaBackup(
             fun string(key: String) = section.getString(key)
             fun array(key: String) = string(key).also { JSONArray(it) }
             result[name] = when (name) {
+                "fuyu_theme" -> dev.fuyu.app.data.restoreThemeSettings(section)
+                "fuyu_opds" -> mapOf("catalogues" to dev.fuyu.app.manga.opds.validateCatalogues(string("catalogues")))
                 "fuyu_source_profiles" -> mapOf("state" to string("state").also { validateSourceProfiles(JSONObject(it)) })
                 "fuyu_shelf" -> {
                     val rawEntries = array("entries")
@@ -98,7 +103,7 @@ internal class MangaBackup(
                 })
                 "fuyu_overrides" -> mapOf("entries" to overrides.prepareRestore(JSONObject(string("entries"))))
                 "fuyu_manga_positions" -> buildMap<String, Any> {
-                    val pattern = Regex("(last|page):[0-9a-f]{64}")
+                    val pattern = Regex("(last|page|offset|progress):[0-9a-f]{64}")
                     for (key in section.keys()) when {
                         key == "mode" -> {
                             val mode = section.getString(key)
@@ -107,6 +112,7 @@ internal class MangaBackup(
                         }
                         key == "crop" || key == "autoMode" -> put(key, section.getBoolean(key))
                         pattern.matches(key) && key.startsWith("last:") -> put(key, section.getLong(key))
+                        pattern.matches(key) && (key.startsWith("offset:") || key.startsWith("progress:")) -> put(key, section.getDouble(key).coerceIn(0.0, 1.0).toFloat())
                         pattern.matches(key) -> put(key, section.getInt(key).coerceAtLeast(0))
                         else -> error("Unknown position key")
                     }
@@ -157,6 +163,7 @@ internal class MangaBackup(
             when (value) {
                 is String -> edit.putString(key, value)
                 is Boolean -> edit.putBoolean(key, value)
+                is Float -> edit.putFloat(key, value)
                 is Int -> edit.putInt(key, value)
                 is Long -> edit.putLong(key, value)
                 else -> error("Unsupported preference")
@@ -193,7 +200,7 @@ internal class MangaBackup(
             if (previousSources != null) runCatching { sources().restoreState(previousSources) }
             throw e
         } finally {
-            shelf.reload(); categories.reload(); bookmarks.reload(); updates.reload(); overrides.reload(); stats.reload()
+            shelf.reload(); categories.reload(); bookmarks.reload(); updates.reload(); overrides.reload(); stats.reload(); onRestored()
             if (committed) oldCovers.forEach(overrides::deleteUnused)
             else overrides.discardStagedCovers(staged.values)
         }

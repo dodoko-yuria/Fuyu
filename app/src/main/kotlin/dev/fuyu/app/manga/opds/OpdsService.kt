@@ -35,6 +35,23 @@ internal data class OpdsCatalogue(val id: String, val name: String, val url: Str
 internal fun opdsUrl(value: String): String? = value.trim().toHttpUrlOrNull()
     ?.takeIf { it.username.isEmpty() && it.password.isEmpty() }?.toString()
 
+internal fun validateCatalogues(raw: String): String {
+    val array = JSONArray(raw)
+    require(array.length() <= 200)
+    val result = JSONArray()
+    val ids = hashSetOf<String>()
+    for (i in 0 until array.length()) {
+        val item = array.getJSONObject(i)
+        val id = item.getString("id")
+        require(runCatching { UUID.fromString(id) }.isSuccess && ids.add(id))
+        val name = item.getString("name").trim().take(100)
+        require(name.isNotEmpty())
+        val url = requireNotNull(opdsUrl(item.getString("url")))
+        result.put(JSONObject().put("id", id).put("name", name).put("url", url))
+    }
+    return result.toString()
+}
+
 internal class OpdsService(context: Context, private val local: LocalMangaStore) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("fuyu_opds", Context.MODE_PRIVATE)
@@ -48,6 +65,7 @@ internal class OpdsService(context: Context, private val local: LocalMangaStore)
     }.getOrDefault(emptyList())
     private val _catalogues = MutableStateFlow(load())
     val catalogues = _catalogues.asStateFlow()
+    @Synchronized fun reload() { _catalogues.value = load() }
     private val client = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS).followSslRedirects(false).build()
 

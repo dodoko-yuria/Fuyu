@@ -203,7 +203,8 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
                     Text(uiText(R.string.alternative_unmatched, sourceChapters.size - matches.size, targetChapters.size - matches.size),
                         style = MaterialTheme.typography.bodySmall)
                     Text(uiText(R.string.migration_notice), style = MaterialTheme.typography.bodySmall)
-                    if (status?.canMove != true) Text(uiText(R.string.migration_blocked), color = MaterialTheme.colorScheme.primary)
+                    if (status?.uncertain == true) Text(uiText(R.string.alternative_position_warning), color = MaterialTheme.colorScheme.primary)
+                    else if (status?.canMove != true) Text(uiText(R.string.migration_blocked), color = MaterialTheme.colorScheme.primary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { confirm = 1 }, enabled = !committing, modifier = Modifier.weight(1f)) {
                             Text(uiText(R.string.migration_copy))

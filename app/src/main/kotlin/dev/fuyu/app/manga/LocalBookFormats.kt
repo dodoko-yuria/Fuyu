@@ -128,7 +128,14 @@ internal fun readPdf(file: File): LocalBook {
         outline?.entries.orEmpty().filter { it.page in 0 until count }.map { BookLink(it.title, it.page) }, outline?.title)
 }
 
+private val pdfDecoders = java.util.concurrent.Semaphore(2, true)
+
 internal fun renderPdf(file: File, page: Int, target: File) {
+    pdfDecoders.acquire()
+    try { renderPdfPage(file, page, target) } finally { pdfDecoders.release() }
+}
+
+private fun renderPdfPage(file: File, page: Int, target: File) {
     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
         PdfRenderer(descriptor).use { renderer ->
             require(page in 0 until renderer.pageCount)
