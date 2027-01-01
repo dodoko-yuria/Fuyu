@@ -20,19 +20,11 @@
     <string name="batch_uncertain">Check number matches</string>
     <string name="new_sources_suggest">Suggest new sources</string>
     <string name="new_sources_title">New sources</string>
-    <string name="pin_shortcut">Pin shortcut</string>
     <string name="random_manga">Random manga</string>
     <string name="recommend_notifications">Recommendation notifications</string>
     <string name="recommend_permission_denied">Allow notifications in system settings to enable suggestions.</string>
     <string name="recommend_wifi">Update recommendations on Wi-Fi only</string>
-    <string name="recommendation_notice_generic">A new recommendation is available</string>
     <string name="related_manga">Related works</string>
     <string name="search_catalog_history">Clear searches for the %1$s catalog?</string>
     <string name="search_global_history">Clear global search history?</string>
-    <string name="shortcut_hide_adult">Exclude adult content</string>
-    <string name="shortcut_recent">Recent title shortcuts</string>
-    <string name="shortcut_unavailable">Shortcut unavailable. Check launcher support and content restrictions.</string>
-    <string name="shortcut_unknown_hint">Titles without a content rating are also hidden.</string>
-    <string name="shortcuts_hint">Pinned and recent titles</string>
-    <string name="shortcuts_title">Shortcuts</string>
 </resources>

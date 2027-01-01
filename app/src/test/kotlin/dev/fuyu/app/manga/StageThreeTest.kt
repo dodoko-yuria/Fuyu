@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
-import dev.fuyu.app.lock.DeferredActionSlot
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -109,24 +108,10 @@ class StageThreeTest {
         assertNull(externalWorkId("https://myanimelist.net.evil.invalid/manga/42", "myanimelist.net", "mal"))
     }
 
-    @Test fun sourcesAndShortcutsRespectFirstRunPrivacyAndLimits() {
+    @Test fun sourcesRespectFirstRunPrivacy() {
         assertTrue(addedSources(null, setOf("a", "b")).isEmpty())
         assertEquals(setOf("b"), addedSources(setOf("a"), setOf("a", "b")))
         assertTrue(addedSources(setOf("a", "b"), setOf("a", "b")).isEmpty())
-        assertFalse(shortcutAllowed(true, null, false))
-        assertFalse(shortcutAllowed(true, "SAFE", true))
-        assertFalse(shortcutAllowed(true, "ADULT", false))
-        assertTrue(shortcutAllowed(true, "SAFE", false))
-        assertTrue(shortcutAllowed(false, null, false))
-        val slot = DeferredActionSlot<String>()
-        slot.offer(1, "target")
-        assertNull(slot.take(1, false))
-        assertEquals("target", slot.take(1, true))
-        assertNull(slot.take(1, true))
-        slot.offer(2, "next")
-        assertNull(slot.take(1, true))
-        assertEquals("next", slot.take(2, true))
-        assertTrue(recentShortcutEntries(listOf(entry()), emptyMap(), true, 1).isEmpty())
     }
 
     @Test fun chapterNumbersAndTranslationsRequireReview() {

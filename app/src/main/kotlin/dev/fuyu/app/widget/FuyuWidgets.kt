@@ -18,7 +18,6 @@ import coil3.request.SuccessResult
 import coil3.toBitmap
 import dev.fuyu.app.MainActivity
 import dev.fuyu.app.R
-import dev.fuyu.app.lock.AppLockStore
 import dev.fuyu.app.manga.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -38,8 +37,7 @@ internal class WidgetPreferences(context: Context) {
 }
 
 internal fun widgetEntries(recent: Boolean, config: WidgetConfig, shelf: List<ShelfEntry>,
-    categories: CategoryState, protected: Boolean): List<ShelfEntry> {
-    if (protected) return emptyList()
+    categories: CategoryState): List<ShelfEntry> {
     return if (recent) shelf.filter { it.lastRead > 0 }.sortedByDescending { it.lastRead }.take(config.count)
         else if (categories.categories.none { it.id == config.category }) emptyList()
         else shelf.filter { it.favorite && config.category in categories.membership(it.key) }
@@ -65,7 +63,6 @@ class LibraryWidgetProvider : FuyuWidgetProvider() { override val recent = false
 internal object WidgetUpdater {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
-    private val publishing = Any()
     private var observing = false
     private var refreshJob: Job? = null
     @Synchronized fun observe(context: Context, repo: MangaRepository) {
@@ -80,10 +77,10 @@ internal object WidgetUpdater {
     private fun ids(context: Context, recent: Boolean): IntArray = AppWidgetManager.getInstance(context)
         .getAppWidgetIds(ComponentName(context, if (recent) RecentWidgetProvider::class.java else LibraryWidgetProvider::class.java))
 
-    private fun empty(context: Context, id: Int, recent: Boolean, protected: Boolean): RemoteViews {
+    private fun empty(context: Context, id: Int, recent: Boolean): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_fuyu)
         views.setTextViewText(R.id.widget_title, context.getString(if (recent) R.string.fuyu_widget_recent else R.string.fuyu_widget_library))
-        views.setTextViewText(R.id.widget_empty, context.getString(if (protected) R.string.fuyu_locked else R.string.fuyu_widget_empty))
+        views.setTextViewText(R.id.widget_empty, context.getString(R.string.fuyu_widget_empty))
         views.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
         val configure = Intent(context, WidgetConfigurationActivity::class.java)
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -93,16 +90,9 @@ internal object WidgetUpdater {
         return views
     }
 
-    /** Immediately clear previously rendered data when protection is enabled. */
-    fun hide(context: Context) = synchronized(publishing) {
-        val manager = AppWidgetManager.getInstance(context)
-        for (recent in listOf(true, false)) for (id in ids(context, recent))
-            manager.updateAppWidget(id, empty(context, id, recent, true))
-    }
     @Synchronized fun refresh(context: Context) {
         val app = context.applicationContext
         refreshJob?.cancel()
-        if (AppLockStore(app).enabled) { hide(app); return }
         refreshJob = scope.launch {
             for (recent in listOf(true, false)) update(app, ids(app, recent), recent)
         }
@@ -134,13 +124,12 @@ internal object WidgetUpdater {
 
     suspend fun update(context: Context, ids: IntArray, recent: Boolean) = mutex.withLock {
         val manager = AppWidgetManager.getInstance(context)
-        val lock = AppLockStore(context)
         val repo = runCatching { GlobalContext.get().get<MangaRepository>() }.getOrNull()
         for (id in ids) {
-            var views = empty(context, id, recent, lock.enabled)
-            if (!lock.enabled && repo != null) {
+            val views = empty(context, id, recent)
+            if (repo != null) {
                 val config = WidgetPreferences(context).get(id)
-                val entries = widgetEntries(recent, config, repo.shelf.entries.value, repo.categories.state.value, false)
+                val entries = widgetEntries(recent, config, repo.shelf.entries.value, repo.categories.state.value)
                 if (entries.isNotEmpty()) views.setViewVisibility(R.id.widget_empty, android.view.View.GONE)
                 for ((index, entry) in entries.withIndex()) {
                     val row = RemoteViews(context.packageName, R.layout.widget_fuyu_row)
@@ -156,11 +145,7 @@ internal object WidgetUpdater {
                     views.addView(R.id.widget_rows, row)
                 }
             }
-            // The lock may have been enabled while a thumbnail was being decoded.
-            synchronized(publishing) {
-                if (lock.enabled) views = empty(context, id, recent, true)
-                manager.updateAppWidget(id, views)
-            }
+            manager.updateAppWidget(id, views)
         }
     }
 }

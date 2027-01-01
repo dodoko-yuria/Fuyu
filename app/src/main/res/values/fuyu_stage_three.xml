@@ -20,19 +20,11 @@
     <string name="batch_uncertain">Нужна проверка номеров</string>
     <string name="new_sources_suggest">Предлагать новые источники</string>
     <string name="new_sources_title">Новые источники</string>
-    <string name="pin_shortcut">Закрепить ярлык</string>
     <string name="random_manga">Случайная манга</string>
     <string name="recommend_notifications">Уведомления о рекомендациях</string>
     <string name="recommend_permission_denied">Разрешите уведомления в системных настройках, чтобы включить предложения.</string>
     <string name="recommend_wifi">Обновлять рекомендации только по Wi-Fi</string>
-    <string name="recommendation_notice_generic">Доступна новая рекомендация</string>
     <string name="related_manga">Похожие произведения</string>
     <string name="search_catalog_history">Очистить запросы каталога «%1$s»?</string>
     <string name="search_global_history">Очистить историю глобального поиска?</string>
-    <string name="shortcut_hide_adult">Исключать взрослый контент</string>
-    <string name="shortcut_recent">Недавние тайтлы в ярлыках</string>
-    <string name="shortcut_unavailable">Ярлык недоступен. Проверьте поддержку лаунчера и возрастные ограничения.</string>
-    <string name="shortcut_unknown_hint">Ярлыки тайтлов без возрастной маркировки также скрываются.</string>
-    <string name="shortcuts_hint">Закреплённые и недавние тайтлы</string>
-    <string name="shortcuts_title">Ярлыки</string>
 </resources>

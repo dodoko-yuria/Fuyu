@@ -19,7 +19,6 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import dev.fuyu.app.MainActivity
 import dev.fuyu.app.R
-import dev.fuyu.app.lock.AppLockStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -172,7 +171,7 @@ class MangaRecommendationJob : JobService() {
         val notification = NotificationCompat.Builder(this, RecommendationScheduler.CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_more)
             .setContentTitle(getString(R.string.fuyu_recommendations))
-            .setContentText(if (AppLockStore(this).enabled) getString(R.string.recommendation_notice_generic) else offer.title)
+            .setContentText(offer.title)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET).setContentIntent(pending).setAutoCancel(true).build()
         // The target must exist before the notification can be tapped.
         notices.record(offer, now)

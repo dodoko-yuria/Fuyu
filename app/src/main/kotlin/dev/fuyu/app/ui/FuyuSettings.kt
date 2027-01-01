@@ -48,7 +48,7 @@ import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.util.Date
 
-internal enum class SettingsPage { HUB, SEARCH, HIDDEN, APPEARANCE, LOCK, LIBRARY, READER, UPDATES, RECOMMENDATIONS, SHORTCUTS, NETWORK, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
+internal enum class SettingsPage { HUB, SEARCH, HIDDEN, APPEARANCE, LIBRARY, READER, UPDATES, RECOMMENDATIONS, NETWORK, STORAGE, DELETE_DATA, DOWNLOADS, STATS, BACKUP, LOGS, APP_LOG, NETWORK_LOG, CRASH, ABOUT }
 
 @Composable
 internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit) {
@@ -83,13 +83,11 @@ internal fun FuyuSettings(theme: AppThemePrefs, vm: MangaViewModel, root: @Compo
             page = it.page
         }
         SettingsPage.HIDDEN -> dev.fuyu.app.manga.HiddenImagesScreen(::back)
-        SettingsPage.LOCK -> SettingsScaffold(uiText(R.string.fuyu_app_lock), ::back) { dev.fuyu.app.lock.AppLockSettings() }
         SettingsPage.LIBRARY -> CategoryManageScreen(vm) { back() }
         SettingsPage.APPEARANCE -> SettingsScaffold(uiText(R.string.settings_appearance), ::back) { AppearanceSection(theme) }
         SettingsPage.READER -> SettingsScaffold(uiText(R.string.reader_defaults), ::back) { ReaderSettings(vm) { page = SettingsPage.HIDDEN } }
         SettingsPage.UPDATES -> UpdateSettingsPage(vm, ::back)
         SettingsPage.RECOMMENDATIONS -> RecommendationSettings(vm, ::back)
-        SettingsPage.SHORTCUTS -> ShortcutSettings(::back)
         SettingsPage.NETWORK -> SettingsScaffold(uiText(R.string.network_title), ::back) { FuyuNetworkSettings(vm, vm::invalidateDetails) }
         SettingsPage.DOWNLOADS -> FuyuDownloads(vm, ::back)
         SettingsPage.STORAGE -> SettingsScaffold(uiText(R.string.fuyu_storage), ::back) { StorageSettings(vm) { page = SettingsPage.DELETE_DATA } }
@@ -128,7 +126,6 @@ private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> U
             HubItem(Icons.AutoMirrored.Filled.MenuBook, uiText(R.string.reader_defaults), uiText(R.string.port_reader_hint)) { open(SettingsPage.READER) }
             HubItem(Icons.Default.Update, uiText(R.string.port_updates), uiText(R.string.port_updates_hint)) { open(SettingsPage.UPDATES) }
             HubItem(Icons.Default.Recommend, uiText(R.string.fuyu_recommendations), uiText(R.string.port_recommend_hint)) { open(SettingsPage.RECOMMENDATIONS) }
-            HubItem(Icons.Default.AddToHomeScreen, uiText(R.string.shortcuts_title), uiText(R.string.shortcuts_hint)) { open(SettingsPage.SHORTCUTS) }
             Spacer(Modifier.height(8.dp))
             SectionTitle(uiText(R.string.ui_398))
             HubItem(Icons.Default.Wifi, uiText(R.string.network_title), uiText(R.string.port_network_hint)) { open(SettingsPage.NETWORK) }
@@ -138,7 +135,6 @@ private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> U
             HubItem(Icons.Default.Backup, uiText(R.string.fuyu_backup), uiText(R.string.port_backup_hint)) { open(SettingsPage.BACKUP) }
             Spacer(Modifier.height(8.dp))
             SectionTitle(uiText(R.string.ui_400))
-            HubItem(Icons.Default.Lock, uiText(R.string.fuyu_app_lock), uiText(R.string.fuyu_lock_hint)) { open(SettingsPage.LOCK) }
             HubItem(Icons.Default.BugReport, uiText(R.string.ui_382), uiText(if (enabled) R.string.ui_401 else R.string.ui_402)) { open(SettingsPage.LOGS) }
             Spacer(Modifier.height(8.dp))
             HubItem(Icons.Default.Info, uiText(R.string.ui_403), uiText(R.string.port_about_hint)) { open(SettingsPage.ABOUT) }

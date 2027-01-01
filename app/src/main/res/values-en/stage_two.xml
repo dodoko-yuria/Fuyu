@@ -2,22 +2,6 @@
 <resources>
     <string name="fuyu_invert_colors">Invert colors</string>
     <string name="fuyu_invert_volume">Invert volume buttons</string>
-    <string name="fuyu_app_lock">Fuyu lock</string>
-    <string name="fuyu_lock_hint">PIN and biometrics</string>
-    <string name="fuyu_locked">Fuyu is locked</string>
-    <string name="fuyu_enter_pin">Enter PIN</string>
-    <string name="fuyu_create_pin">Create PIN</string>
-    <string name="fuyu_confirm_pin">Confirm PIN</string>
-    <string name="fuyu_pin_invalid">Incorrect PIN or confirmation</string>
-    <string name="fuyu_pin_wait">Try again in %1$d s</string>
-    <string name="fuyu_unlock">Unlock</string>
-    <string name="fuyu_biometric">Biometrics</string>
-    <string name="fuyu_use_pin">Use PIN</string>
-    <string name="fuyu_enable_lock">Enable lock</string>
-    <string name="fuyu_disable_lock">Disable lock</string>
-    <string name="fuyu_change_pin">Change PIN</string>
-    <string name="fuyu_enable_biometric">Enable biometrics</string>
-    <string name="fuyu_disable_biometric">Disable biometrics</string>
     <string name="fuyu_chapter_pages">Chapter pages</string>
     <string name="fuyu_select_pages">Select pages</string>
     <string name="fuyu_select_all">Select all</string>

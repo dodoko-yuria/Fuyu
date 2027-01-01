@@ -104,8 +104,8 @@ KVM, API 36 и x86_64 запускает `tools/kotatsu_ui_check.sh`, сохра
 | № | Исходник Kotatsu-Redo | Файлы Fuyu | Сценарий и ограничения | JVM-проверка |
 | --- | --- | --- | --- | --- |
 | 9 | `explore/data/SourcePreset.kt`, `SourcePresetsRepository.kt`, `explore/ui/preset/` | `manga/MangaSourceSelection.kt`, `ui/SourceProfilesScreen.kt`, `ui/FuyuSources.kt` | Создание, редактирование, удаление и применение профиля сохраняют языки и идентификаторы источников. Неизвестные идентификаторы остаются в профиле. Данные авторизации не входят в профиль. | `profilesPreserveUnknownAndEmptySelectionsAndDeletingKeepsCurrent` |
-| 26 | `widget/recent/RecentWidgetProvider.kt`, `RecentListFactory.kt`, `widget/shelf/ShelfWidgetProvider.kt`, `widget/WidgetUpdater.kt` | `widget/FuyuWidgets.kt`, `WidgetConfigurationActivity.kt`, `res/layout/widget_fuyu*`, `res/xml/widget_*` | Недавние продолжают чтение, библиотека открывает карточку. Настройки независимы для каждого экземпляра. При защите названия и обложки скрываются. Обновление лаунчера требует Android. | `WidgetPolicyTest` |
-| 30 | `main/ui/protect/ProtectActivity.kt` | `MainActivity.kt`, `lock/AppLockStore.kt`, `lock/LockUi.kt`, `lock/AccessPolicy.kt` | PIN хранится как зашифрованные проверочные данные Android Keystore. Есть ограничение попыток и необязательная биометрия. Внешнее действие ожидает разблокировки. Системные диалоги требуют проверки на устройстве. | `AccessPolicyTest` |
+| 26 | `widget/recent/RecentWidgetProvider.kt`, `RecentListFactory.kt`, `widget/shelf/ShelfWidgetProvider.kt`, `widget/WidgetUpdater.kt` | `widget/FuyuWidgets.kt`, `WidgetConfigurationActivity.kt`, `res/layout/widget_fuyu*`, `res/xml/widget_*` | Недавние продолжают чтение, библиотека открывает карточку. Настройки независимы для каждого экземпляра. Обновление лаунчера требует Android. | `WidgetPolicyTest` |
+| 30 | `main/ui/protect/ProtectActivity.kt` | — | Удалено в 0.8.2: блокировка Fuyu (PIN и биометрия) и ограничение доступа не входят в приложение. | — |
 | 34 | `bookmarks/domain/Bookmark.kt`, `BookmarksRepository.kt`, `backups/data/model/BookmarkBackup.kt` | `manga/MangaBookmarks.kt`, `MangaViewModel.kt`, `MangaReaderScreen.kt`, `MangaBackup.kt`, `MangaMigration.kt` | Закладки страницы сохраняют идентификатор, нулевой индекс и относительное смещение. Старые закладки открывают начало главы. При переносе копии со страницами сохраняют исходную запись, если точное соответствие страницы неизвестно. | `legacyAndPageBookmarksSurviveMergeAndTransfer` |
 | 35 | `bookmarks/ui/adapter/BookmarkLargeAD.kt`, `details/ui/pager/bookmarks/` | `manga/BookmarkThumbnails.kt`, `ui/FuyuBookmarks.kt` | Миниатюра Webtoon показывает область возле отметки. Используется уменьшенное декодирование и ограниченный дисковый кэш. При ошибке остаётся строка с заглушкой. | Проверка идентичности закладок в `StageTwoTest`; декодирование Android не проверяется JVM |
 | 36 | `details/ui/pager/pages/PagesFragment.kt`, `PagesViewModel.kt`, `PageThumbnailAdapter.kt` | `manga/ReaderGalleryUi.kt`, `MangaReaderScreen.kt`, `MangaReaderSession.kt` | Ленивый список текущей главы поддерживает переход, выбор и сброс. Просмотр миниатюр не меняет прогресс чтения. | `selectionOrderingNamesAndPartialExportRetry`, `webtoonChapterBoundariesAndRelativeOffsets` |
@@ -121,14 +121,14 @@ KVM, API 36 и x86_64 запускает `tools/kotatsu_ui_check.sh`, сохра
 ### Проверка второго этапа
 
 Команды Gradle `:app:testDebugUnitTest` и `:app:assembleDebug` проверяют JVM-логику
-и собирают APK. Тесты `StageTwoTest`, `AccessPolicyTest` и `WidgetPolicyTest`
-используют изолированные данные. Они не подтверждают работу системных диалогов,
-Keystore, SAF, MediaStore, JobScheduler и лаунчера на устройстве. Проверки
-интерфейса не запускались. Существующие процессы CI сохранены.
+и собирают APK. Тесты `StageTwoTest` и `WidgetPolicyTest` используют изолированные
+данные. Они не подтверждают работу системных диалогов, SAF, MediaStore, JobScheduler
+и лаунчера на устройстве. Проверки интерфейса не запускались. Существующие процессы
+CI сохранены.
 
 ## Третий этап
 
-Сравнение источников, подбор произведений и жизненный цикл ярлыков адаптированы из
+Сравнение источников и подбор произведений адаптированы из
 Kotatsu-Redo. Изменения касаются только Fuyu. Сборка и JVM-тесты выполняются в GitHub Actions.
 
 | № | Исходник Kotatsu-Redo | Реализация Fuyu |
@@ -149,13 +149,12 @@ Kotatsu-Redo. Изменения касаются только Fuyu. Сборк�
 | 60 | `alternatives/domain/AlternativesUseCase.kt` | Оценка названий, авторов и глав, выборка до 20 тайтлов, раздельные ошибки |
 | 61 | `alternatives/domain/MigrateUseCase.kt` | Несколько назначений, выбор перевода, повторяемое копирование и сохранение оригиналов при неточной позиции |
 | 62 | `explore/data/MangaSourcesRepository.kt` | Сравнение полного каталога источников, предложение только новых сайтов, сохранение профилей |
-| 63 | `core/os/AppShortcutManager.kt` | Закрепляемый ярлык тайтла и переход через проверку доступа |
-| 64 | `core/os/AppShortcutManager.kt` | Ярлык источника с подтверждением включения в текущем профиле |
-| 65 | `core/os/AppShortcutManager.kt` | Недавние тайтлы, лимит лаунчера, отключение динамических ярлыков |
-| 66 | `core/os/AppShortcutManager.kt` | Исключение взрослого и неизвестного контента, нейтральные ярлыки при защите |
+| 63 | `core/os/AppShortcutManager.kt` | Удалено в 0.8.2: закрепление ярлыков и переходы по ним отсутствуют |
+| 64 | `core/os/AppShortcutManager.kt` | Удалено в 0.8.2: ярлыки источников не создаются |
+| 65 | `core/os/AppShortcutManager.kt` | Удалено в 0.8.2: динамические ярлыки не публикуются |
+| 66 | `core/os/AppShortcutManager.kt` | Удалено в 0.8.2: фильтрация ярлыков не используется |
 
-Системные диалоги закрепления, обновление сохранённых лаунчером копий, разрешение уведомлений и
-реальная работа сайтов требуют проверки на устройстве. Статистика №67–73 в этот этап не входит.
+Разрешение уведомлений и реальная работа сайтов требуют проверки на устройстве. Статистика №67–73 в этот этап не входит.
 
 ## Fuyu 0.8.0
 

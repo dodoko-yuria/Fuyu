@@ -67,27 +67,6 @@ internal class MangaViewModel(
     val publicSourceScores get() = repository.publicSourceScores.state
     suspend fun refreshSourceScores() = repository.publicSourceScores.refresh()
     val newSources get() = repository.newSources
-    suspend fun pinManga(manga: Manga) = FuyuShortcuts.pinManga(repository.context, repository, manga)
-    suspend fun pinSource(source: ParserMangaSource) = FuyuShortcuts.pinSource(repository.context, repository, source)
-    fun shortcutTarget(id: String): ShortcutTarget? {
-        val target = FuyuShortcuts.target(repository.context, id) ?: return null
-        val source = sources.find { it.name == target.source }
-        if (source == null && target.source != LocalMangaSource.name) return null
-        if (target.type == "recent" && !FuyuShortcuts.showRecent(repository.context)) return null
-        if (target.type == "source") {
-            if (source == null || FuyuShortcuts.hideAdult(repository.context) &&
-                source.contentType == org.koitharu.kotatsu.parsers.model.ContentType.HENTAI) return null
-            return target
-        }
-        if (target.type !in setOf("manga", "recent")) return null
-        val old = target.entry ?: return null
-        val current = repository.shelf.entries.value.find { it.key == old.key }
-        if (target.requireShelf && current == null || target.type == "recent" && (current?.lastRead ?: 0) <= 0) return null
-        val entry = current ?: old
-        if (!shortcutAllowed(FuyuShortcuts.hideAdult(repository.context), entry.contentRating,
-                source?.contentType == org.koitharu.kotatsu.parsers.model.ContentType.HENTAI)) return null
-        return target.copy(entry = entry)
-    }
     fun enableSource(name: String, enabled: Boolean = true) = sourceSelection.setEnabled(name, enabled)
     fun sourceDomain(source: ParserMangaSource) = repository.sourceDomain(source)
     fun supportsAuthor(source: ParserMangaSource, withQuery: Boolean) = repository.supportsAuthor(source, withQuery)

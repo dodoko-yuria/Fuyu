@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove Android shortcuts and Fuyu lock (PIN and biometrics) together with their settings sections.
+
 ## 0.8.1
 
 - Streamline menus: remove source stability and OPDS entries from Sources and Library, drop shortcut pinning, cover selection and branch download from manga details, add a folder-import icon and restyle the pinned badge.

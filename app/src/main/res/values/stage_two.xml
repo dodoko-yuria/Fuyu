@@ -2,22 +2,6 @@
 <resources>
     <string name="fuyu_invert_colors">Инверсия цветов</string>
     <string name="fuyu_invert_volume">Инверсия кнопок громкости</string>
-    <string name="fuyu_app_lock">Блокировка Fuyu</string>
-    <string name="fuyu_lock_hint">PIN-код и биометрия</string>
-    <string name="fuyu_locked">Fuyu заблокирован</string>
-    <string name="fuyu_enter_pin">Введите PIN-код</string>
-    <string name="fuyu_create_pin">Создайте PIN-код</string>
-    <string name="fuyu_confirm_pin">Подтвердите PIN-код</string>
-    <string name="fuyu_pin_invalid">Неверный PIN-код или подтверждение</string>
-    <string name="fuyu_pin_wait">Повторите через %1$d с</string>
-    <string name="fuyu_unlock">Разблокировать</string>
-    <string name="fuyu_biometric">Биометрия</string>
-    <string name="fuyu_use_pin">Использовать PIN-код</string>
-    <string name="fuyu_enable_lock">Включить блокировку</string>
-    <string name="fuyu_disable_lock">Отключить блокировку</string>
-    <string name="fuyu_change_pin">Изменить PIN-код</string>
-    <string name="fuyu_enable_biometric">Включить биометрию</string>
-    <string name="fuyu_disable_biometric">Отключить биометрию</string>
     <string name="fuyu_chapter_pages">Страницы главы</string>
     <string name="fuyu_select_pages">Выбрать страницы</string>
     <string name="fuyu_select_all">Выбрать все</string>

@@ -23,7 +23,6 @@ import dev.fuyu.app.data.AppThemePrefs
 import dev.fuyu.app.manga.MangaScreen
 import dev.fuyu.app.manga.MangaStage
 import dev.fuyu.app.manga.MangaViewModel
-import dev.fuyu.app.manga.ShortcutTarget
 import dev.fuyu.app.uiText
 import org.koin.androidx.compose.koinViewModel
 
@@ -60,7 +59,6 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
         webUrl = url
     }
     var linkError by remember { mutableStateOf(false) }
-    var pendingShortcut by remember { mutableStateOf<Pair<String, ShortcutTarget>?>(null) }
     var updateRequest by rememberSaveable { mutableIntStateOf(0) }
     val holder = rememberSaveableStateHolder()
     val discovery = remember { DiscoveryCache() }
@@ -93,17 +91,6 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
         tab = route
         prefs.edit().putString("lastTab", route).apply()
     }
-    fun openShortcut(target: ShortcutTarget) {
-        while (vm.back()) Unit
-        closeOverlay(); webUrl = null
-        if (target.type == "source") {
-            val source = vm.sources.find { it.name == target.source }
-            if (source == null) linkError = true else vm.openSource(source)
-        } else {
-            val entry = target.entry
-            if (entry == null || !(if (target.type == "recent") vm.continueSaved(entry) else vm.openSaved(entry))) linkError = true
-        }
-    }
     LaunchedEffect(incoming?.id) {
         val action = incoming ?: return@LaunchedEffect
         onboarding = false
@@ -116,12 +103,6 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
                 if (entry != null) { if (!vm.openSaved(entry)) linkError = true }
                 else { initialSearch = offer.title; overlay = "search" }
             }
-        } else if (action.shortcutId != null) {
-            val target = vm.shortcutTarget(action.shortcutId)
-            if (target == null) linkError = true
-            else if (target.source != dev.fuyu.app.manga.LocalMangaSource.name &&
-                target.source !in vm.sourceSelection.enabled.value) pendingShortcut = action.shortcutId to target
-            else openShortcut(target)
         } else if (action.updates) {
             while (vm.back()) Unit
             closeOverlay(); webUrl = null; select("feed"); updateRequest++
@@ -147,18 +128,6 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
     if (linkError) FuyuAlertDialog(onDismissRequest = { linkError = false },
         title = { Text(uiText(R.string.link_unresolved)) },
         confirmButton = { TextButton(onClick = { linkError = false }) { Text(uiText(R.string.action_close)) } })
-    pendingShortcut?.let { (id, target) ->
-        FuyuAlertDialog(onDismissRequest = { pendingShortcut = null }, title = { Text(uiText(R.string.kt_enable_source)) },
-            text = { Text(vm.sources.find { it.name == target.source }?.title ?: target.source) },
-            confirmButton = { TextButton(onClick = {
-                pendingShortcut = null
-                val checked = vm.shortcutTarget(id)
-                if (checked == null) linkError = true else {
-                    vm.sourceSelection.enableInCurrentProfile(setOf(checked.source)); openShortcut(checked)
-                }
-            }) { Text(uiText(R.string.kt_enable_source)) } },
-            dismissButton = { TextButton(onClick = { pendingShortcut = null }) { Text(uiText(R.string.action_cancel)) } })
-    }
     if (onboarding) {
             FuyuOnboarding(theme, vm) {
             context.getSharedPreferences("fuyu_onboarding", 0).edit().putBoolean("finished", true).apply()

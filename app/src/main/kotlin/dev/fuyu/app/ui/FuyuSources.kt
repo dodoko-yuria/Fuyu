@@ -32,7 +32,6 @@ import dev.fuyu.app.uiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import java.util.Locale
 
@@ -244,8 +243,6 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
 @Composable
 private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, enabled: Boolean, onOpen: () -> Unit,
     onSettings: () -> Unit, onMigrate: () -> Unit, hot: Boolean) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     ListItem(headlineContent = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -263,10 +260,6 @@ private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, enabled: Bo
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, uiText(R.string.ui_174)) }
                     FuyuDropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text(uiText(R.string.pin_shortcut)) }, onClick = {
-                            menu = false
-                            scope.launch { shortcutFeedback(context, vm.pinSource(source)) }
-                        })
                         DropdownMenuItem(text = { Text(uiText(R.string.batch_migration)) }, onClick = { menu = false; onMigrate() })
                     }
                 }
