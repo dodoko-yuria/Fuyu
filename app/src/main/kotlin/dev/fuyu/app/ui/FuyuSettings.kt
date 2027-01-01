@@ -116,7 +116,7 @@ private fun SettingsHub(root: @Composable (content: @Composable () -> Unit) -> U
     val available by produceState<Int?>(null, downloads) { value = vm.availableDownloadCount(downloads) }
     @OptIn(ExperimentalMaterial3Api::class)
     root {
-    Scaffold(topBar = { TopAppBar(title = { WinterBarTitle(uiText(R.string.home_settings)) }, actions = {
+    Scaffold(topBar = { TopAppBar(title = { AppBarTitle(uiText(R.string.home_settings)) }, actions = {
         IconButton(onClick = { open(SettingsPage.SEARCH) }) { Icon(Icons.Default.Search, uiText(R.string.settings_search)) }
     }) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -311,8 +311,15 @@ private fun AboutSettings(theme: AppThemePrefs) {
     val uri = LocalUriHandler.current
     val version = remember(context) { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
     Column(Modifier.padding(16.dp)) {
-        Image(androidx.compose.ui.res.painterResource(R.drawable.fuyu_winter_art), "Fuyu",
-            Modifier.padding(bottom = 8.dp).size(72.dp))
+        val icon = remember(context) { runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap(192, 192).asImageBitmap() }.getOrNull() }
+        val palette by theme.palette.collectAsStateWithLifecycle()
+        if (palette == dev.fuyu.app.data.ThemePalette.DYNAMIC && android.os.Build.VERSION.SDK_INT >= 31) {
+            Box(Modifier.padding(bottom = 8.dp).size(72.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                Icon(androidx.compose.ui.res.painterResource(R.drawable.fuyu_monochrome), "Fuyu",
+                    Modifier.size(72.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        } else if (icon != null) Image(icon, "Fuyu", Modifier.padding(bottom = 8.dp).size(72.dp))
         Text("Fuyu", style = MaterialTheme.typography.headlineMedium)
         Text(uiText(R.string.ui_452, version), style = MaterialTheme.typography.bodyMedium)
         Text(uiText(R.string.fuyu_about), Modifier.padding(top = 8.dp))

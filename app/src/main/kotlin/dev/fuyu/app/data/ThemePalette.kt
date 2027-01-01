@@ -1,22 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.data
 
-/** Stable IDs are stored independently of the light/dark mode and the custom accent. */
-enum class ThemePalette(val id: String, val accent: Int?, val container: Int?, val winter: Boolean = false) {
-    TOTORO("totoro", 0xFFAACBFF.toInt(), 0xFF303338.toInt()),
-    DYNAMIC("dynamic", null, null),
-    EXPRESSIVE("expressive", 0xFFB3C9FF.toInt(), 0xFF40465A.toInt()),
-    MIKU("miku", 0xFF72DCE2.toInt(), 0xFF303737.toInt()),
-    FROST_NIGHT("frost_night", 0xFFA9CCFF.toInt(), 0xFF243E67.toInt(), true),
-    CHRISTMAS("christmas", 0xFFFFB4AB.toInt(), 0xFF632D32.toInt(), true),
-    AURORA("aurora", 0xFF79E5C5.toInt(), 0xFF154B45.toInt(), true),
-    CUSTOM("custom", null, null);
+/** Stable IDs are independent of the theme mode and the saved custom accent. */
+enum class ThemePalette(val id: String, val accent: Int? = null) {
+    DYNAMIC("dynamic"),
+    BLUE("blue", DEFAULT_ACCENT),
+    RED("red", 0xFFE53935.toInt()),
+    ORANGE("orange", 0xFFFB8C00.toInt()),
+    YELLOW("yellow", 0xFFFDD835.toInt()),
+    GREEN("green", 0xFF43A047.toInt()),
+    TEAL("teal", 0xFF00ACC1.toInt()),
+    PURPLE("purple", 0xFF8E24AA.toInt()),
+    PINK("pink", 0xFFEC407A.toInt()),
+    CUSTOM("custom");
 
     companion object {
-        val cards = entries.filter { it != CUSTOM }
+        val cards = entries.toList()
+        private val retired = setOf("totoro", "expressive", "miku", "frost_night", "christmas", "aurora")
 
-        /** Missing and future IDs retain the previous installation's appearance. */
-        fun restore(id: String?, materialYou: Boolean): ThemePalette =
-            entries.firstOrNull { it.id == id } ?: if (materialYou) DYNAMIC else CUSTOM
+        fun restore(id: String?, materialYou: Boolean, accent: Int = DEFAULT_ACCENT, sdk: Int = 31, legacy: Boolean = true): ThemePalette {
+            if (id in retired && sdk >= 31) return DYNAMIC
+            if (id == DYNAMIC.id) return DYNAMIC
+            val preset = entries.firstOrNull { it.accent == accent }
+            if (id == CUSTOM.id) return if (legacy) preset ?: CUSTOM else CUSTOM
+            entries.firstOrNull { it.id == id }?.let { return it }
+            if (id == null && materialYou) return DYNAMIC
+            return preset ?: CUSTOM
+        }
     }
 }

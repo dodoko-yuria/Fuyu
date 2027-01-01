@@ -27,14 +27,14 @@ class AppThemePrefs(context: Context) {
     private val _accent = MutableStateFlow(prefs.getInt("accent", DEFAULT_ACCENT))
     val accent: StateFlow<Int> = _accent.asStateFlow()
 
-    private val _palette = MutableStateFlow(ThemePalette.restore(prefs.getString("palette", null), _materialYou.value))
+    private val _palette = MutableStateFlow(ThemePalette.restore(prefs.getString("palette", null), _materialYou.value, _accent.value, android.os.Build.VERSION.SDK_INT, prefs.getInt("paletteVersion", 0) < 2))
     val palette: StateFlow<ThemePalette> = _palette.asStateFlow()
 
     init {
         // Persist the resolved ID once, including after an unknown ID from a newer version.
-        if (prefs.getString("palette", null) != _palette.value.id) {
-            prefs.edit().putString("palette", _palette.value.id).apply()
-        }
+        _materialYou.value = _palette.value == ThemePalette.DYNAMIC
+        prefs.edit().putString("palette", _palette.value.id)
+            .putBoolean("materialYou", _materialYou.value).putInt("paletteVersion", 2).apply()
     }
 
     private val _schedule = MutableStateFlow(prefs.getBoolean("themeSchedule", false))

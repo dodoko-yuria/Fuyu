@@ -5,7 +5,7 @@ import android.content.Context
 import org.koitharu.kotatsu.parsers.model.Manga
 import java.security.MessageDigest
 
-internal enum class MangaReaderMode { LTR, RTL, VERTICAL, WEBTOON }
+internal enum class MangaReaderMode { LTR, RTL, VERTICAL, WEBTOON, DOUBLE_LTR, DOUBLE_RTL }
 
 internal data class MangaPosition(val chapterId: Long, val pageIndex: Int)
 

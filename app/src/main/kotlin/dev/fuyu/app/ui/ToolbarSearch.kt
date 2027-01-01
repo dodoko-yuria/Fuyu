@@ -20,7 +20,6 @@ import androidx.compose.ui.text.input.ImeAction
 @Composable
 internal fun ToolbarSearch(query: String, onQuery: (String) -> Unit, hint: String) {
     val focus = remember { FocusRequester() }
-    SuppressWinterDecoration()
     TextField(value = query, onValueChange = onQuery, singleLine = true, placeholder = { Text(hint, maxLines = 1) },
         leadingIcon = { Icon(Icons.Default.Search, null) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="palette_title">Цветовая схема</string>
+    <string name="palette_dynamic">Динамическая</string>
+    <string name="palette_blue">Синяя</string>
+    <string name="palette_red">Красная</string>
+    <string name="palette_orange">Оранжевая</string>
+    <string name="palette_yellow">Жёлтая</string>
+    <string name="palette_green">Зелёная</string>
+    <string name="palette_teal">Бирюзовая</string>
+    <string name="palette_purple">Фиолетовая</string>
+    <string name="palette_pink">Розовая</string>
+    <string name="reader_hide_fragment">Скрыть фрагмент</string>
+    <string name="port_credit_original_kotatsu">Оригинальный Kotatsu — приложение и источники</string>
+</resources>

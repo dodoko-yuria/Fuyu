@@ -64,7 +64,8 @@ internal class LocalMangaStore(context: Context) {
     }
 
     private fun extract(archive: File, entryName: String, target: File) {
-        ZipFile(archive).use { zip ->
+        require(safeArchivePath(entryName))
+        LocalZipPool.read(archive) { zip ->
             val entry = zip.getEntry(entryName) ?: throw IOException("Missing archive page")
             require(!entry.isDirectory && entry.size in 1..MAX_PAGE)
             val crc = CRC32()
@@ -81,17 +82,37 @@ internal class LocalMangaStore(context: Context) {
         require(bounds.outWidth in 1..100_000 && bounds.outHeight in 1..100_000) { "Invalid image" }
     }
 
-    @Synchronized fun page(chapterId: Long, pageIndex: Int): File? {
-        val data = runCatching { index(chapterId).getJSONArray("pages") }.getOrNull() ?: return null
-        if (pageIndex !in 0 until data.length()) return null
+    private val pageLocks = Array(32) { Any() }
+
+    fun book(id: Long): LocalBook? = runCatching {
+        val data = index(id)
+        val kind = LocalKind.entries.find { it.name == data.optString("kind") } ?: LocalKind.COMICS
+        val pages = data.getJSONArray("pages")
+        val outline = data.optJSONArray("outline")
+        LocalBook(kind, (0 until pages.length()).map { pages.getString(it) },
+            if (outline == null) emptyList() else (0 until outline.length()).mapNotNull { i ->
+                val item = outline.getJSONObject(i)
+                val page = item.optInt("page", -1)
+                if (page !in 0 until pages.length()) null else BookLink(item.optString("title"), page,
+                    item.optString("fragment").takeIf { it.isNotEmpty() && it != "null" })
+            }, data.optString("title"))
+    }.getOrNull()
+
+    fun archive(id: Long): File = File(folder(id), "archive.cbz")
+
+    fun page(chapterId: Long, pageIndex: Int): File? = synchronized(pageLocks[(chapterId.hashCode() xor pageIndex).and(Int.MAX_VALUE) % pageLocks.size]) {
+        val data = runCatching { index(chapterId) }.getOrNull() ?: return@synchronized null
+        val pages = data.getJSONArray("pages")
+        if (pageIndex !in 0 until pages.length()) return@synchronized null
         check(cache.exists() || cache.mkdirs())
         val target = File(cache, "$chapterId-$pageIndex.img")
-        if (target.isFile && target.length() > 0) return target
+        if (target.isFile && target.length() > 0) return@synchronized target
         val temp = File.createTempFile("page-", ".part", cache)
         try {
-            extract(File(folder(chapterId), "archive.cbz"), data.getString(pageIndex), temp)
+            if (data.optString("kind") == LocalKind.PDF.name) renderPdf(archive(chapterId), pageIndex, temp)
+            else extract(archive(chapterId), pages.getString(pageIndex), temp)
             check(temp.renameTo(target))
-            return target
+            target
         } finally { temp.delete() }
     }
 
@@ -122,24 +143,42 @@ internal class LocalMangaStore(context: Context) {
             if (dest.exists()) {
                 require(File(dest, "archive.cbz").length() == archive.length()) { "Archive ID collision" }
             } else {
-                val names = ZipFile(archive).use { zip ->
-                    val entries = zip.entries().asSequence().take(20001).toList()
-                    require(entries.size <= 20000)
-                    var total = 0L
-                    entries.filter { e ->
-                        val name = e.name
-                        require(!name.startsWith("/") && !name.contains('\\') && name.split('/').none { it == ".." })
-                        if (e.isDirectory || name.startsWith("__MACOSX/") || name.substringAfterLast('/').startsWith(".")) false
-                        else if (name.substringAfterLast('.', "").lowercase() in extensions) {
-                            require(e.size in 1..MAX_PAGE && e.compressedSize > 0 && e.size / e.compressedSize <= 200)
-                            total += e.size; require(total <= MAX_EXPANDED); true
-                        } else false
-                    }.map { it.name }.sortedWith(::naturalPageOrder)
+                val header = archive.inputStream().use { input -> ByteArray(5).also { require(input.read(it) == it.size) } }
+                val pdf = header.toString(Charsets.US_ASCII) == "%PDF-"
+                val book = if (pdf) readPdf(archive) else {
+                    val entries = LocalZipPool.read(archive) { zip ->
+                        val list = zip.entries().asSequence().take(20001).toList()
+                        require(list.size <= 20000)
+                        var total = 0L
+                        list.filterNot { it.isDirectory }.forEach { entry ->
+                            require(safeArchivePath(entry.name))
+                            require(entry.size in 0..MAX_PAGE && entry.compressedSize >= 0)
+                            if (entry.compressedSize > 0) require(entry.size / entry.compressedSize <= 200)
+                            else require(entry.size == 0L)
+                            total += entry.size
+                            require(total <= MAX_EXPANDED)
+                        }
+                        list.filterNot { it.isDirectory }.map { it.name }
+                    }
+                    if ("META-INF/container.xml" in entries) readEpub(archive) else {
+                        val names = entries.filter { name ->
+                            !name.startsWith("__MACOSX/") && !name.substringAfterLast('/').startsWith(".") &&
+                                name.substringAfterLast('.', "").lowercase() in extensions
+                        }.sortedWith(::naturalPageOrder)
+                        require(names.size in 1..5000) { "Archive has no supported pages or too many pages" }
+                        LocalBook(LocalKind.COMICS, names)
+                    }
                 }
-                require(names.size in 1..5000) { "Archive has no supported pages or too many pages" }
-                extract(archive, names.first(), File(staging, "cover.img"))
-                val title = displayName.take(200).takeIf { it.isNotBlank() } ?: "CBZ $id"
-                File(staging, "index.json").writeText(JSONObject().put("title", title).put("pages", JSONArray(names)).toString())
+                val cover = File(staging, "cover.img")
+                when (book.kind) {
+                    LocalKind.COMICS -> extract(archive, book.pages.first(), cover)
+                    LocalKind.PDF -> renderPdf(archive, 0, cover)
+                    LocalKind.EPUB -> if (book.cover != null) {
+                        runCatching { extract(archive, book.cover, cover) }.getOrElse { placeholderBookCover(displayName, cover) }
+                    } else placeholderBookCover(displayName, cover)
+                }
+                val title = (book.title ?: displayName).take(200).takeIf { it.isNotBlank() } ?: "Book $id"
+                File(staging, "index.json").writeText(book.indexJson(title).toString())
                 check(staging.renameTo(dest))
             }
             val title = index(id).getString("title")

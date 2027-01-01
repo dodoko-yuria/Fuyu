@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
                             Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics { }
                         Box(content) {
                             FuyuHome(theme, incoming = access.incoming.takeIf { access.unlocked },
-                                decorationVisible = access.unlocked, onHandled = access::handled)
+                                onHandled = access::handled)
                         }
                     }
                     if (!access.unlocked) {

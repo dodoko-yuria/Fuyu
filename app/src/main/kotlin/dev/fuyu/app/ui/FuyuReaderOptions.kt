@@ -25,6 +25,7 @@ import dev.fuyu.app.uiText
 
 internal fun tapLabel(action: ReaderTap): Int = when (action) {
     ReaderTap.MENU -> R.string.reader_tap_menu
+    ReaderTap.SHOW_MENU -> R.string.reader_show_menu
     ReaderTap.PREVIOUS -> R.string.reader_tap_previous
     ReaderTap.NEXT -> R.string.reader_tap_next
     ReaderTap.PREVIOUS_CHAPTER -> R.string.reader_tap_previous_chapter
@@ -130,7 +131,8 @@ internal fun ReaderOptionsSection(vm: MangaViewModel, onHidden: () -> Unit) {
         SettingsOptionDialog(title = uiText(R.string.reader_custom_zones), onDismiss = { zone = null }) {
             Column {
                 ReaderTap.entries.forEach { action ->
-                    val allowed = action == ReaderTap.MENU || prefs.zones[i] != ReaderTap.MENU || prefs.zones.count { it == ReaderTap.MENU } > 1
+                    val menuActions = setOf(ReaderTap.MENU, ReaderTap.SHOW_MENU)
+                    val allowed = action in menuActions || prefs.zones[i] !in menuActions || prefs.zones.count { it in menuActions } > 1
                     SettingsRadioRow(uiText(tapLabel(action)), prefs.zones[i] == action, enabled = allowed) {
                     val zones = prefs.zones.toMutableList().apply { set(i, action) }
                     vm.setReaderPreferences(prefs.copy(zones = zones)); zone = null

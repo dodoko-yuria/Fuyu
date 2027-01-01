@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_manual_webtoon">Разделять главы вебтуна протягиванием</string>
+    <string name="reader_eink">Режим E-Ink</string>
+    <string name="reader_eink_white">Белая заливка</string>
+    <string name="reader_eink_duration">Длительность заливки, мс</string>
+    <string name="reader_eink_interval">Заливка через страниц</string>
+    <string name="reader_show_menu">Показать меню</string>
+    <string name="reader_double_ltr">Разворот слева направо</string>
+    <string name="reader_double_rtl">Разворот справа налево</string>
+    <string name="reader_economy">Экономичный цвет для JPEG</string>
+</resources>

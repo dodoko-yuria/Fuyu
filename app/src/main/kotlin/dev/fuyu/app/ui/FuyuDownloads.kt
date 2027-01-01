@@ -86,7 +86,7 @@ internal fun FuyuDownloads(vm: MangaViewModel, onBack: () -> Unit) {
             .map { QueueChapter(it.key, it.entry, it.chapter, it.status, it.time, result = it) }
     val sections = listOf("active", "paused", "failed", "interrupted", "cancelled", "completed")
     Scaffold(topBar = {
-        TopAppBar(title = { WinterBarTitle(uiText(R.string.fuyu_downloads)) }, navigationIcon = {
+        TopAppBar(title = { AppBarTitle(uiText(R.string.fuyu_downloads)) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
         }, actions = {
             Box {

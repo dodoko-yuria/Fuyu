@@ -383,7 +383,7 @@ private fun SourceRecommendationDialog(vm: MangaViewModel, selected: Set<String>
     FuyuDialog(onDismissRequest = dismiss, properties = androidx.compose.ui.window.DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Scaffold(topBar = {
-            TopAppBar(title = { WinterBarTitle(uiText(R.string.home_sources)) },
+            TopAppBar(title = { AppBarTitle(uiText(R.string.home_sources)) },
                 navigationIcon = { IconButton(onClick = dismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
                 actions = { TextButton(onClick = { save(draft); dismiss() }) { Text(uiText(R.string.action_apply)) } })
         }) { pad ->

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_manual_webtoon">Pull to change Webtoon chapter</string>
+    <string name="reader_eink">E-Ink mode</string>
+    <string name="reader_eink_white">White flash</string>
+    <string name="reader_eink_duration">Flash duration, ms</string>
+    <string name="reader_eink_interval">Pages between flashes</string>
+    <string name="reader_show_menu">Show menu</string>
+    <string name="reader_double_ltr">Double page left to right</string>
+    <string name="reader_double_rtl">Double page right to left</string>
+    <string name="reader_economy">Economy color for JPEG</string>
+</resources>

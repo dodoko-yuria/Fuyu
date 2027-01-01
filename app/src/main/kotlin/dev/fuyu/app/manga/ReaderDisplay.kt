@@ -8,7 +8,7 @@ internal enum class ReaderFit { FIT, WIDTH }
 
 internal data class ReaderDisplay(
     val gap: Int = 0, val fit: ReaderFit = ReaderFit.FIT, val maxZoom: Float = 4f,
-    val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f, val inverted: Boolean = false,
+    val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f, val inverted: Boolean = false, val economy: Boolean = false,
 )
 
 internal fun detectReaderMode(width: Int, heights: List<Int>): MangaReaderMode? {

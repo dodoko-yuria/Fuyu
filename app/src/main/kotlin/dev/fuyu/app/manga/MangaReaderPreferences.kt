@@ -5,7 +5,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal enum class ReaderTap { MENU, PREVIOUS, NEXT, PREVIOUS_CHAPTER, NEXT_CHAPTER, NONE }
+internal enum class ReaderTap { MENU, SHOW_MENU, PREVIOUS, NEXT, PREVIOUS_CHAPTER, NEXT_CHAPTER, NONE }
 internal enum class NetworkPolicy { ASK, ALWAYS, UNMETERED, NEVER }
 internal enum class ReaderOrientation { SYSTEM, PORTRAIT, LANDSCAPE, LOCK_CURRENT }
 internal fun readerOrientation(saved: String?, legacyLock: Boolean): ReaderOrientation =
@@ -27,6 +27,8 @@ internal data class ReaderPreferences(
     val autoCleanup: Boolean = false, val cleanupKeep: Int = 3,
     val orientation: ReaderOrientation = readerOrientation(null, lockOrientation),
     val adaptivePace: Boolean = false,
+    val manualWebtoon: Boolean = false, val eink: Boolean = false,
+    val einkWhite: Boolean = true, val einkDuration: Int = 150, val einkInterval: Int = 1,
 )
 
 internal fun defaultTapZones(): List<ReaderTap> = List(9) { index ->
@@ -55,7 +57,9 @@ internal class MangaReaderPreferences(context: Context) {
             o.optBoolean("autoDownload"), o.optBoolean("autoUnmetered", true),
             o.optInt("autoMinFreeMb", 1024).coerceIn(100, 10240), set("autoSources"), set("autoCategories"), o.optBoolean("volumeInverted"), o.optBoolean("autoCleanup"), o.optInt("cleanupKeep", 3).coerceIn(0, 1000),
             readerOrientation(o.optString("orientation"), o.optBoolean("lock")),
-            o.optBoolean("adaptivePace"))
+            o.optBoolean("adaptivePace"), o.optBoolean("manualWebtoon"),
+            o.optBoolean("eink"), o.optBoolean("einkWhite", true),
+            o.optInt("einkDuration", 150).coerceIn(50, 500), o.optInt("einkInterval", 1).coerceIn(1, 10))
     }.getOrDefault(ReaderPreferences())
 
     fun save(p: ReaderPreferences) {
@@ -71,6 +75,8 @@ internal class MangaReaderPreferences(context: Context) {
             .put("autoCategories", JSONArray(p.autoCategories.toList())).put("volumeInverted", p.volumeInverted)
             .put("autoCleanup", p.autoCleanup).put("cleanupKeep", p.cleanupKeep.coerceIn(0, 1000))
             .put("orientation", p.orientation.name).put("adaptivePace", p.adaptivePace)
+            .put("manualWebtoon", p.manualWebtoon).put("eink", p.eink).put("einkWhite", p.einkWhite)
+            .put("einkDuration", p.einkDuration.coerceIn(50, 500)).put("einkInterval", p.einkInterval.coerceIn(1, 10))
         prefs.edit().putString("settings", o.toString()).apply()
     }
 }

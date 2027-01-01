@@ -36,7 +36,7 @@ internal fun FuyuBookmarks(vm: MangaViewModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val missing = uiText(R.string.saved_source_missing)
     Scaffold(snackbarHost = { FuyuSnackbarHost(snackbar) }, topBar = {
-        TopAppBar(title = { WinterBarTitle(uiText(R.string.fuyu_bookmarks)) }, navigationIcon = {
+        TopAppBar(title = { AppBarTitle(uiText(R.string.fuyu_bookmarks)) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
         })
     }) { pad ->

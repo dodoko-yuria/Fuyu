@@ -65,11 +65,11 @@ internal fun mangaTilePlan(width: Int, height: Int, continuous: Boolean): MangaT
 private val tileDecoders = Semaphore(2)
 
 @Suppress("DEPRECATION")
-private fun decodeTile(file: File, bounds: Rect, tile: MangaTile, sample: Int): ImageBitmap? {
+private fun decodeTile(file: File, bounds: Rect, tile: MangaTile, sample: Int, economy: Boolean): ImageBitmap? {
     val decoder = BitmapRegionDecoder.newInstance(file.absolutePath, false) ?: return null
     return try {
         decoder.decodeRegion(Rect(bounds.left, bounds.top + tile.top, bounds.right, bounds.top + tile.bottom),
-            BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 })
+            BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = if (economy) android.graphics.Bitmap.Config.RGB_565 else android.graphics.Bitmap.Config.ARGB_8888 })
             ?.asImageBitmap()
     } finally { decoder.recycle() }
 }
@@ -99,7 +99,7 @@ internal fun tileBounds(page: CachedMangaPage, crop: Boolean): Rect? {
 /** Decode visible regions only in Webtoon mode. Unsupported formats fall back to Coil. */
 @Composable
 internal fun MangaTiledImage(page: CachedMangaPage, continuous: Boolean, crop: Boolean, modifier: Modifier, description: String,
-    onRatio: (Float) -> Unit, onFailure: () -> Unit, colorFilter: androidx.compose.ui.graphics.ColorFilter? = null) {
+    onRatio: (Float) -> Unit, onFailure: () -> Unit, colorFilter: androidx.compose.ui.graphics.ColorFilter? = null, economy: Boolean = false) {
     val fail by rememberUpdatedState(onFailure)
     val ratioChanged by rememberUpdatedState(onRatio)
     val bounds by produceState<Rect?>(null, page.file, crop) {
@@ -121,7 +121,7 @@ internal fun MangaTiledImage(page: CachedMangaPage, continuous: Boolean, crop: B
             plan.tiles.forEach { tile ->
                 key(tile.top) {
                     var visible by remember(page.file, tile) { mutableStateOf(!continuous) }
-                    var bitmap by remember(page.file, tile, plan.sample) { mutableStateOf<ImageBitmap?>(null) }
+                    var bitmap by remember(page.file, tile, plan.sample, economy) { mutableStateOf<ImageBitmap?>(null) }
                     val tileModifier = Modifier.fillMaxWidth().weight(tile.height.toFloat() / area.height())
                         .onGloballyPositioned { coordinates ->
                             if (continuous) {
@@ -129,11 +129,11 @@ internal fun MangaTiledImage(page: CachedMangaPage, continuous: Boolean, crop: B
                                 visible = !bounds.isEmpty
                             }
                         }
-                    LaunchedEffect(page.file, tile, plan.sample, visible) {
+                    LaunchedEffect(page.file, tile, plan.sample, visible, economy) {
                         if (visible && bitmap == null) {
                             try {
                                 bitmap = withContext(Dispatchers.IO) {
-                                    tileDecoders.withPermit { decodeTile(page.file, area, tile, plan.sample) }
+                                    tileDecoders.withPermit { decodeTile(page.file, area, tile, plan.sample, economy) }
                                 }
                                 if (bitmap == null) fail()
                             } catch (e: CancellationException) { throw e }

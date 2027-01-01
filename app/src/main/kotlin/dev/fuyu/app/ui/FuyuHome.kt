@@ -31,12 +31,9 @@ private val routes = setOf("history", "library", "feed", "plugins", "settings")
 
 @Composable
 internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingAction? = null,
-    decorationVisible: Boolean = true, onHandled: (Long) -> Unit = {}, vm: MangaViewModel = koinViewModel()) {
+    onHandled: (Long) -> Unit = {}, vm: MangaViewModel = koinViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val palette by theme.palette.collectAsStateWithLifecycle()
-    WinterDecorationHost(palette, reader = state.stage == MangaStage.READER, visible = decorationVisible) {
-        FuyuHomeContent(theme, incoming, onHandled, vm)
-    }
+    FuyuHomeContent(theme, incoming, onHandled, vm)
     // Register after the active screen so Back cancels a pending title before its own navigation.
     BackHandler(enabled = state.pendingDetails) { vm.cancelDetailsCheck() }
 }
@@ -163,16 +160,14 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
             dismissButton = { TextButton(onClick = { pendingShortcut = null }) { Text(uiText(R.string.action_cancel)) } })
     }
     if (onboarding) {
-        SuppressWinterDecoration()
-        FuyuOnboarding(theme, vm) {
+            FuyuOnboarding(theme, vm) {
             context.getSharedPreferences("fuyu_onboarding", 0).edit().putBoolean("finished", true).apply()
             onboarding = false
         }
         return
     }
     webUrl?.let { url ->
-        SuppressWinterDecoration()
-        val scope = webSource?.let { source -> webDomain?.let { dev.fuyu.app.manga.SourceBrowserScope(source, it) } }
+            val scope = webSource?.let { source -> webDomain?.let { dev.fuyu.app.manga.SourceBrowserScope(source, it) } }
         SourceBrowser(url, scope) { vm.browserClosed { webUrl = null; webSource = null; webDomain = null } }
         return
     }

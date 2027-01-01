@@ -40,7 +40,7 @@ internal fun SourceProfilesScreen(vm: MangaViewModel, onBack: () -> Unit) {
         return
     }
     Scaffold(topBar = {
-        TopAppBar(title = { WinterBarTitle(uiText(R.string.fuyu_source_profiles)) }, navigationIcon = {
+        TopAppBar(title = { AppBarTitle(uiText(R.string.fuyu_source_profiles)) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
         })
     }, floatingActionButton = {
@@ -83,7 +83,7 @@ private fun SourceProfileEditor(vm: MangaViewModel, initial: SourceProfile, onBa
             known[id]?.title?.contains(query, true) == true }.sortedBy { known[it]?.title ?: it }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { WinterBarTitle(uiText(R.string.fuyu_edit_profile)) }, navigationIcon = {
+        TopAppBar(title = { AppBarTitle(uiText(R.string.fuyu_edit_profile)) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) }
         }, actions = { TextButton(onClick = { onSave(initial.copy(name = name, languages = languages, sources = sources)) },
             enabled = name.isNotBlank()) { Text(uiText(R.string.network_save)) } })

@@ -296,7 +296,7 @@ private fun StatisticsMergePicker(from: String, titles: Map<String, StatsTitle>,
     Scaffold(topBar = {
         TopAppBar(title = {
             if (searchOpen) ToolbarSearch(query, { query = it }, uiText(R.string.reading_stats_search))
-            else dev.fuyu.app.ui.WinterBarTitle(uiText(R.string.reading_stats_merge_target))
+            else dev.fuyu.app.ui.AppBarTitle(uiText(R.string.reading_stats_merge_target))
         }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.ui_092)) } },
             actions = {
                 if (searchOpen) IconButton(onClick = { searchOpen = false; query = ""; focus.clearFocus() }) {

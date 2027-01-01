@@ -145,7 +145,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
         BackHandler(onBack = closeLanguages)
         var draft by remember { mutableStateOf(visibleLanguages) }
         Scaffold(topBar = {
-            TopAppBar(title = { WinterBarTitle(uiText(R.string.ui_296)) },
+            TopAppBar(title = { AppBarTitle(uiText(R.string.ui_296)) },
                 navigationIcon = { IconButton(onClick = closeLanguages) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
                 actions = { TextButton(onClick = { vm.sourceSelection.setLanguages(draft); languages = false }) { Text(uiText(R.string.ui_162)) } })
         }) { pad ->
@@ -164,7 +164,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
     root {
         Scaffold(topBar = {
             TopAppBar(
-                title = { if (searching) ToolbarSearch(query, { query = it.take(128) }, uiText(R.string.ui_297)) else WinterBarTitle(uiText(R.string.home_sources)) },
+                title = { if (searching) ToolbarSearch(query, { query = it.take(128) }, uiText(R.string.ui_297)) else AppBarTitle(uiText(R.string.home_sources)) },
                 navigationIcon = { if (searching) IconButton(onClick = ::closeSearch) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.action_back)) } },
                 actions = {
                     if (searching) {

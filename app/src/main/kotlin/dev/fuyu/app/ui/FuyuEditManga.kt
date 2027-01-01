@@ -33,7 +33,6 @@ import org.koitharu.kotatsu.parsers.model.MangaState
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun FuyuEditManga(manga: Manga, vm: MangaViewModel, onBack: () -> Unit) {
-    SuppressWinterDecoration()
     val key = mangaKey(manga.source.name, manga.id)
     val existing = remember(key) { vm.overrides.value[key] }
     val originalTitle = manga.title
@@ -93,7 +92,7 @@ internal fun FuyuEditManga(manga: Manga, vm: MangaViewModel, onBack: () -> Unit)
     val changed = cover != null || title != originalTitle || authors != originalAuthors ||
         description != originalDescription || tags != originalTags || state != originalState
     Scaffold(topBar = {
-        TopAppBar(title = { WinterBarTitle(uiText(R.string.edit_manga)) }, navigationIcon = {
+        TopAppBar(title = { AppBarTitle(uiText(R.string.edit_manga)) }, navigationIcon = {
             IconButton(onClick = onBack, enabled = !busy) { Icon(Icons.Default.Close, uiText(R.string.action_close)) }
         }, actions = {
             Button(onClick = ::save, enabled = !busy && title.isNotBlank(), modifier = Modifier.padding(end = 8.dp)) {

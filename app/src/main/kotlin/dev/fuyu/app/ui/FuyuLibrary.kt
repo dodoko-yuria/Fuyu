@@ -137,7 +137,7 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
                 )
             } else {
                 TopAppBar(
-                    title = { if (searchOpen) ToolbarSearch(query, { query = it }, uiText(R.string.library_search)) else WinterBarTitle(uiText(R.string.ui_205)) },
+                    title = { if (searchOpen) ToolbarSearch(query, { query = it }, uiText(R.string.library_search)) else AppBarTitle(uiText(R.string.ui_205)) },
                     navigationIcon = { if (searchOpen) IconButton(onClick = { searchOpen = false; query = "" }) {
                         Icon(Icons.Default.Close, uiText(R.string.ui_107))
                     } },

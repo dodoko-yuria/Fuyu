@@ -61,19 +61,17 @@ private fun resolveFuyuScheme(context: Context, preferredMode: String, scheduled
         THEME_DARK, THEME_AMOLED -> true
         else -> systemDark
     }
+    return paletteColorScheme(context, palette, accent, dark, mode == THEME_AMOLED)
+
+}
+
+internal fun paletteColorScheme(context: Context, palette: ThemePalette, customAccent: Int, dark: Boolean, amoled: Boolean): ColorScheme {
     val base = if (palette == ThemePalette.DYNAMIC && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else if (palette.accent != null && palette.container != null) {
-        val originalAccent = Color(palette.accent)
-        val primary = if (dark) originalAccent else lerp(originalAccent, Color.Black, 0.53f)
-        val container = if (dark) Color(palette.container) else lerp(Color(palette.container), Color.White, 0.85f)
-        accentScheme(primary, dark).copy(
-            primaryContainer = container, onPrimaryContainer = on(container),
-            surfaceContainerHigh = container,
-            surfaceContainerHighest = if (dark) lerp(container, originalAccent, 0.10f) else lerp(container, originalAccent, 0.10f),
-        )
-    } else accentScheme(Color(accent), dark)
-    return if (dark && mode == THEME_AMOLED) base.toAmoled() else base
+    } else {
+        accentScheme(Color(palette.accent ?: customAccent), dark)
+    }
+    return if (dark && amoled) base.toAmoled() else base
 }
 
 /** Android controls notification backgrounds; use the actual theme primary as the accent. */

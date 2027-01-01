@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="palette_title">Color scheme</string>
+    <string name="palette_dynamic">Dynamic</string>
+    <string name="palette_blue">Blue</string>
+    <string name="palette_red">Red</string>
+    <string name="palette_orange">Orange</string>
+    <string name="palette_yellow">Yellow</string>
+    <string name="palette_green">Green</string>
+    <string name="palette_teal">Teal</string>
+    <string name="palette_purple">Purple</string>
+    <string name="palette_pink">Pink</string>
+    <string name="reader_hide_fragment">Hide fragment</string>
+    <string name="port_credit_original_kotatsu">Original Kotatsu — application and source ecosystem</string>
+</resources>

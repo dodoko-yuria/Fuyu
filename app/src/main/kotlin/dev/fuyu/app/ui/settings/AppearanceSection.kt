@@ -55,11 +55,6 @@ import dev.fuyu.app.data.THEME_DARK
 import dev.fuyu.app.data.THEME_LIGHT
 import dev.fuyu.app.data.THEME_SYSTEM
 
-private val PRESETS = listOf(
-    DEFAULT_ACCENT, 0xFFE53935.toInt(), 0xFFFB8C00.toInt(), 0xFFFDD835.toInt(),
-    0xFF43A047.toInt(), 0xFF00ACC1.toInt(), 0xFF8E24AA.toInt(), 0xFFEC407A.toInt(),
-)
-
 /** Раздел «Оформление» на вкладке настроек: тема, Material You и свой акцентный цвет. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -80,7 +75,10 @@ fun AppearanceSection(prefs: AppThemePrefs) {
     AppearanceChoice(Icons.Default.Home, uiText(R.string.startup_title), startup, starts) { startup = it; startupPrefs.edit().putString("startup", it).apply() }
     SectionTitle(uiText(R.string.ui_381))
     AppearanceChoice(Icons.Default.Palette, uiText(R.string.ui_405), mode, themes, onSelect = prefs::setMode)
-    PaletteChooser(palette, prefs::setPalette)
+    PaletteChooser(palette, accent) { selected ->
+        if (selected == dev.fuyu.app.data.ThemePalette.CUSTOM) picker = true
+        else prefs.setPalette(selected)
+    }
     var orderOpen by remember { mutableStateOf(false) }
     ListItem(headlineContent = { Text(uiText(R.string.main_tabs_order)) },
             leadingContent = { SettingsIcon(Icons.Default.Reorder) }, modifier = Modifier.settingsAnchor(R.string.main_tabs_order).clickable { orderOpen = true })
@@ -96,42 +94,7 @@ fun AppearanceSection(prefs: AppThemePrefs) {
         SettingsLabel(Icons.Default.DarkMode, modifier = Modifier.padding(horizontal = 16.dp)) { Text(uiText(R.string.theme_night_hour, nightHour)) }
         androidx.compose.material3.Slider(nightHour.toFloat(), { prefs.setNightHour(it.toInt()) }, valueRange = 0f..23f, steps = 22, modifier = Modifier.padding(horizontal = 16.dp))
     }
-    SettingsLabel(Icons.Default.Palette, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(uiText(R.string.ui_412), style = MaterialTheme.typography.bodyLarge)
-    }
-    FlowRow(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        PRESETS.forEach { c ->
-            AccentDot(Color(c), selected = palette == dev.fuyu.app.data.ThemePalette.CUSTOM && accent == c) { prefs.setAccent(c) }
-        }
-        Box(
-            modifier = Modifier.size(40.dp).clip(CircleShape)
-                .background(if (palette == dev.fuyu.app.data.ThemePalette.CUSTOM) Color(accent) else MaterialTheme.colorScheme.surfaceVariant)
-                .border(if (palette == dev.fuyu.app.data.ThemePalette.CUSTOM) 3.dp else 1.dp,
-                    MaterialTheme.colorScheme.outline, CircleShape)
-                .clickable { picker = true },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.Edit, uiText(R.string.ui_376), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
     if (picker) ColorPickerDialog(initial = accent, onDismiss = { picker = false }, onPick = { prefs.setAccent(it or 0xFF000000.toInt()); picker = false })
-}
-
-@Composable
-private fun AccentDot(color: Color, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(color)
-            .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp), tint = Color.White)
-    }
 }
 
 @Composable

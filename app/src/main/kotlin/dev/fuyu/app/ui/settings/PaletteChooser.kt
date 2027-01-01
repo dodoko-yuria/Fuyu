@@ -33,18 +33,20 @@ import dev.fuyu.app.ui.settingsAnchor
 import dev.fuyu.app.uiText
 
 private val ThemePalette.label: Int get() = when (this) {
-    ThemePalette.TOTORO -> R.string.palette_totoro
     ThemePalette.DYNAMIC -> R.string.palette_dynamic
-    ThemePalette.EXPRESSIVE -> R.string.palette_expressive
-    ThemePalette.MIKU -> R.string.palette_miku
-    ThemePalette.FROST_NIGHT -> R.string.palette_frost_night
-    ThemePalette.CHRISTMAS -> R.string.palette_christmas
-    ThemePalette.AURORA -> R.string.palette_aurora
+    ThemePalette.BLUE -> R.string.palette_blue
+    ThemePalette.RED -> R.string.palette_red
+    ThemePalette.ORANGE -> R.string.palette_orange
+    ThemePalette.YELLOW -> R.string.palette_yellow
+    ThemePalette.GREEN -> R.string.palette_green
+    ThemePalette.TEAL -> R.string.palette_teal
+    ThemePalette.PURPLE -> R.string.palette_purple
+    ThemePalette.PINK -> R.string.palette_pink
     ThemePalette.CUSTOM -> R.string.ui_412
 }
 
 @Composable
-internal fun PaletteChooser(selected: ThemePalette, onSelect: (ThemePalette) -> Unit) {
+internal fun PaletteChooser(selected: ThemePalette, customAccent: Int, onSelect: (ThemePalette) -> Unit) {
     val list = rememberLazyListState()
     LaunchedEffect(selected) {
         val index = ThemePalette.cards.indexOf(selected)
@@ -55,7 +57,7 @@ internal fun PaletteChooser(selected: ThemePalette, onSelect: (ThemePalette) -> 
         Spacer(Modifier.height(8.dp))
         LazyRow(state = list, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(ThemePalette.cards, key = { it.id }) { palette ->
-                PaletteCard(palette, selected == palette) { onSelect(palette) }
+                PaletteCard(palette, customAccent, selected == palette) { onSelect(palette) }
             }
         }
         if (selected == ThemePalette.DYNAMIC && Build.VERSION.SDK_INT < 31) {
@@ -65,17 +67,15 @@ internal fun PaletteChooser(selected: ThemePalette, onSelect: (ThemePalette) -> 
 }
 
 @Composable
-private fun PaletteCard(palette: ThemePalette, selected: Boolean, onClick: () -> Unit) {
+private fun PaletteCard(palette: ThemePalette, customAccent: Int, selected: Boolean, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val current = MaterialTheme.colorScheme
     val dark = current.background.luminance() < 0.4f
-    val dynamic = if (palette == ThemePalette.DYNAMIC && Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-    } else null
-    val accent = dynamic?.primary ?: palette.accent?.let { Color(it) } ?: current.primary
-    val container = dynamic?.primaryContainer ?: palette.container?.let { Color(it) } ?: current.primaryContainer
-    val background = if (dark) lerp(container, Color.Black, 0.32f) else lerp(container, Color.White, 0.84f)
-    val ink = if (dark) Color(0xFFE7EEFF) else Color(0xFF20232A)
+    val amoled = current.background == Color.Black
+    val scheme = dev.fuyu.app.ui.paletteColorScheme(ctx, palette, customAccent, dark, amoled)
+    val accent = scheme.primary
+    val background = scheme.primaryContainer
+    val ink = scheme.onPrimaryContainer
     val label = uiText(palette.label)
     val shape = RoundedCornerShape(16.dp)
     Column(

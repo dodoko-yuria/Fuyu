@@ -49,6 +49,8 @@ internal class MangaReaderSession(
         _ready.value[ref.chapter.id to ref.page.id]?.takeIf { it.file.isFile && it.file.length() > 0 }
     }
     private var visible = emptySet<Pair<Long, Long>>()
+    private val _visiblePages = MutableStateFlow(emptySet<Pair<Long, Long>>())
+    val visiblePages = _visiblePages.asStateFlow()
     private val _content = MutableStateFlow(MangaReaderContent.create(listOf(ReaderChapterPages(chapter, pages))))
     val content = _content.asStateFlow()
     val pages: List<MangaPage> get() = _content.value.pages.map { it.page }
@@ -111,6 +113,7 @@ internal class MangaReaderSession(
         (oldSlotIds - nextSlotIds).forEach { slots.setOnScreen(it, false) }
         (nextSlotIds - oldSlotIds).forEach { slots.setOnScreen(it, true) }
         visible = next.keys
+        _visiblePages.value = visible
     }
 
     @Synchronized

@@ -41,6 +41,26 @@ internal fun MangaReaderSettingsScreen(
             Text(uiText(R.string.kt_auto_mode))
         }
 
+        ReaderSwitch(R.string.reader_manual_webtoon, preferences.manualWebtoon) {
+            vm.setReaderPreferences(preferences.copy(manualWebtoon = it))
+        }
+        ReaderSwitch(R.string.reader_eink, preferences.eink) {
+            vm.setReaderPreferences(preferences.copy(eink = it))
+        }
+        if (preferences.eink) {
+            ReaderSwitch(R.string.reader_eink_white, preferences.einkWhite) {
+                vm.setReaderPreferences(preferences.copy(einkWhite = it))
+            }
+            ReaderSlider(R.string.reader_eink_duration, preferences.einkDuration.toFloat(), 50f..500f) {
+                vm.setReaderPreferences(preferences.copy(einkDuration = it.roundToInt()))
+            }
+            ReaderSlider(R.string.reader_eink_interval, preferences.einkInterval.toFloat(), 1f..10f) {
+                vm.setReaderPreferences(preferences.copy(einkInterval = it.roundToInt()))
+            }
+        }
+        ReaderSwitch(R.string.reader_economy, state.display.economy) {
+            vm.setReaderDisplay(state.display.copy(economy = it))
+        }
         ReaderSwitch(R.string.manga_trim, state.crop) { vm.toggleCrop() }
         SectionTitle(uiText(R.string.kt_fit))
         SettingsRadioRow(uiText(R.string.kt_fit), state.display.fit == ReaderFit.FIT) {
