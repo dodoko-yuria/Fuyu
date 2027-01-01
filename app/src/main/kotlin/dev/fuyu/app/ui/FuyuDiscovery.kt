@@ -71,6 +71,7 @@ internal class DiscoveryCache {
 internal fun FuyuFeed(vm: MangaViewModel, cache: DiscoveryCache, root: @Composable (content: @Composable () -> Unit) -> Unit,
     updateRequest: Int = 0, onSearch: () -> Unit, onSearchTitle: (String) -> Unit) {
     val events by vm.updates.collectAsStateWithLifecycle()
+    val staleKeys by vm.staleTracks.collectAsStateWithLifecycle()
     val entries by vm.entries.collectAsStateWithLifecycle()
     val busy by vm.checking.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -118,7 +119,17 @@ internal fun FuyuFeed(vm: MangaViewModel, cache: DiscoveryCache, root: @Composab
             if (tab == 0) {
                 val visible = events.mapNotNull { event -> entries.find { it.key == event.key }?.let { event to it } }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (visible.isEmpty()) item {
+                    val stale = entries.filter { it.favorite && it.key in staleKeys }
+                    if (stale.isNotEmpty()) {
+                        item { FeedHeader(uiText(R.string.stale_title)) }
+                        items(stale, key = { "stale:" + it.key }) { entry ->
+                            ListItem(headlineContent = { Text(entry.title) },
+                                supportingContent = { Text(uiText(R.string.stale_hint)) },
+                                leadingContent = { ShelfCover(entry, vm, Modifier.width(48.dp).height(72.dp)) },
+                                trailingContent = { TextButton(onClick = { vm.openStaleAlternative(entry) }) { Text(uiText(R.string.kt_find_alternatives)) } })
+                        }
+                    }
+                    if (visible.isEmpty() && stale.isEmpty()) item {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(uiText(R.string.fuyu_updates_empty))
                             FuyuTonalButton(onClick = vm::checkUpdates, enabled = !busy) { Text(uiText(R.string.ui_206)) }

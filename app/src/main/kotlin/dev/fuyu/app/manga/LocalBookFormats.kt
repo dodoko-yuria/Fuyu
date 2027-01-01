@@ -18,6 +18,12 @@ import java.net.URI
 import javax.xml.parsers.DocumentBuilderFactory
 
 internal enum class LocalKind { COMICS, PDF, EPUB }
+internal enum class LocalFilter { ALL, BOOKS, COMICS }
+internal fun acceptsLocalKind(filter: LocalFilter, kind: LocalKind?): Boolean = when (filter) {
+    LocalFilter.ALL -> true
+    LocalFilter.BOOKS -> kind == LocalKind.PDF || kind == LocalKind.EPUB
+    LocalFilter.COMICS -> kind == LocalKind.COMICS
+}
 internal data class BookLink(val title: String, val page: Int, val fragment: String? = null)
 internal data class LocalBook(val kind: LocalKind, val pages: List<String>, val outline: List<BookLink> = emptyList(),
     val title: String? = null, val cover: String? = null)

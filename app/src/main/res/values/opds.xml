@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="opds_add">Добавить каталог OPDS</string>
+    <string name="opds_name">Название</string>
+    <string name="import_folder">Импорт из папки</string>
+    <string name="folder_import_result">Импортировано %1$d, ошибок %2$d</string>
+</resources>

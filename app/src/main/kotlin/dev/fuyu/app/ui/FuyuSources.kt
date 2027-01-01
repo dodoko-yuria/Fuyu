@@ -84,6 +84,12 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
     var autoMirrors by remember { mutableStateOf(prefs.getBoolean("autoMirrors", true)) }
     var optionsMenu by remember { mutableStateOf(false) }
     val health by vm.sourceSelection.health.collectAsStateWithLifecycle()
+    val publicScores by vm.publicSourceScores.collectAsStateWithLifecycle()
+    LaunchedEffect(vm) { vm.refreshSourceScores() }
+    val hot = remember(publicScores, vm.sources) {
+        val locales = vm.sources.associate { it.name to it.locale }
+        popularSources(publicScores.first, Locale.getDefault().language) { locales[it] }
+    }
     val visibleLanguages by vm.sourceSelection.languages.collectAsStateWithLifecycle()
     var profiles by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -102,8 +108,10 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
             }.toMap()
         } else emptyMap()
     }
-    val sorted = remember(vm.sources, ranked, health) {
-        vm.sources.sortedWith(compareByDescending<ParserMangaSource> { if (ranked) localSourceScore(health[it.name]) else .5 }
+    val sorted = remember(vm.sources, ranked, health, publicScores) {
+        vm.sources.sortedWith(compareByDescending<ParserMangaSource> {
+            if (ranked) sourceComposite(publicScores.first[it.name], localSourceScore(health[it.name]), publicScores.second) else .5
+        }
             .thenBy { it.title.lowercase(Locale.ROOT) })
     }
     val shown = remember(sorted, enabled, visibleLanguages, q, domains) {
@@ -209,7 +217,8 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
                 }
                 item { SectionTitle(uiText(R.string.kt_enabled_sources, active.size)) }
                 items(active, key = { "enabled:" + it.name }) { source ->
-                    SourceRow(source, vm, true, { vm.openSource(source) }, { settings = source.name }, { batchSource = source.name })
+                    SourceRow(source, vm, true, { vm.openSource(source) }, { settings = source.name }, { batchSource = source.name },
+                        publicScores.first[source.name], source.name in hot)
                 }
                 item { SectionTitle(uiText(R.string.source_language_groups, groups.sumOf { it.value.size })) }
                 groups.forEach { (lang, sources) ->
@@ -221,7 +230,8 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
                             modifier = Modifier.clickable { expanded = ArrayList(if (lang in expanded) expanded - lang else expanded + lang) })
                     }
                     if (open) items(sources, key = { "source:" + it.name }) { source ->
-                        SourceRow(source, vm, false, { settings = source.name }, { settings = source.name }, { batchSource = source.name })
+                        SourceRow(source, vm, false, { settings = source.name }, { settings = source.name }, { batchSource = source.name },
+                            publicScores.first[source.name], source.name in hot)
                     }
                 }
             }
@@ -231,11 +241,20 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
 
 @Composable
 private fun SourceRow(source: ParserMangaSource, vm: MangaViewModel, enabled: Boolean, onOpen: () -> Unit,
-    onSettings: () -> Unit, onMigrate: () -> Unit) {
+    onSettings: () -> Unit, onMigrate: () -> Unit, score: SourceScore?, hot: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
-    ListItem(headlineContent = { Text(source.title) }, supportingContent = { Text(sourceLanguage(source.locale)) },
+    ListItem(headlineContent = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(source.title, Modifier.weight(1f, fill = false))
+            if (hot) Icon(Icons.Default.LocalFireDepartment, uiText(R.string.source_popular), Modifier.padding(start = 4.dp).size(18.dp),
+                tint = MaterialTheme.colorScheme.primary)
+        }
+    }, supportingContent = {
+        val stability = score?.takeIf { it.proven }?.let { (it.stability * 100).toInt() }
+        Text(sourceLanguage(source.locale) + if (stability != null) " · " + uiText(R.string.source_stability, stability) else "")
+    },
         leadingContent = { SourceIcon(source, vm) }, trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = enabled, onCheckedChange = { vm.enableSource(source.name, it) })

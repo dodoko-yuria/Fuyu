@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_all">All</string>
+    <string name="local_books">Books</string>
+    <string name="local_comics">Comics</string>
+    <string name="book_contents">Contents</string>
+</resources>

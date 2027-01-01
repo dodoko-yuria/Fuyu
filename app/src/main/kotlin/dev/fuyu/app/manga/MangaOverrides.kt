@@ -191,6 +191,17 @@ internal class MangaOverrides(context: Context) {
         } catch (e: Exception) { file.delete(); throw e }
     }
 
+    suspend fun importCover(bitmap: android.graphics.Bitmap): String = withContext(Dispatchers.IO) {
+        check(directory.exists() || directory.mkdirs())
+        val name = UUID.randomUUID().toString() + ".img"
+        val file = File(directory, name)
+        try {
+            file.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+            require(file.length() in 1..(20L * 1024 * 1024)) { "Cover is too large" }
+            name
+        } catch (e: Exception) { file.delete(); throw e }
+    }
+
     @Synchronized fun deleteUnused(name: String) {
         if (name.matches(Regex("[0-9a-f-]{36}\\.img")) && _entries.value.values.none { it.coverFile == name })
             File(directory, name).delete()

@@ -61,6 +61,7 @@ internal suspend fun MangaRepository.checkLibraryUpdates(p: ReaderPreferences): 
                 }
                 downloadNewChapters(details, entry, p)
                 val added = if (entry.chapterCount > 0) (count - entry.chapterCount).coerceAtLeast(0) else 0
+                staleTracks.success(entry.key, details, added > 0)
                 if (added > 0) updates.add(entry.key, added)
                 if (p.updateMetadata) shelf.refresh(details)
                 shelf.updateCount(entry.key, count, details.state?.name)
@@ -113,6 +114,11 @@ class MangaUpdateJob : JobService() {
                     val result = repository.checkLibraryUpdates(prefs)
                     retry = result.failed > 0 && result.updated == 0
                     if (result.updated > 0 && prefs.updateNotifications) notifyUpdates(result.updated)
+                    if (prefs.updateNotifications) {
+                        val stale = repository.staleTracks.pending()
+                        if (stale.isNotEmpty() && notifyUpdates(stale.size, stale = true))
+                            repository.staleTracks.notified(stale)
+                    }
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { retry = true }
@@ -128,19 +134,20 @@ class MangaUpdateJob : JobService() {
             (!prefs.updateWifi || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) &&
             (!prefs.updateUnmetered || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
     }
-    private fun notifyUpdates(count: Int) {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val manager = getSystemService(NotificationManager::class.java) ?: return
+    private fun notifyUpdates(count: Int, stale: Boolean = false): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        val manager = getSystemService(NotificationManager::class.java) ?: return false
         val channel = "library_updates"
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
             NotificationChannel(channel, uiText(R.string.fuyu_updates), NotificationManager.IMPORTANCE_DEFAULT))
         val intent = Intent(this, MainActivity::class.java).setAction("dev.fuyu.app.OPEN_UPDATES")
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pending = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val pending = PendingIntent.getActivity(this, if (stale) 1 else 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, channel).setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle(uiText(R.string.fuyu_updates)).setContentText(uiText(R.string.update_notification_count, count))
+            .setContentTitle(uiText(if (stale) R.string.stale_title else R.string.fuyu_updates))
+            .setContentText(uiText(if (stale) R.string.stale_count else R.string.update_notification_count, count))
             .setContentIntent(pending).setAutoCancel(true).build()
-        runCatching { manager.notify(84301, notification) }
+        return runCatching { manager.notify(if (stale) 84302 else 84301, notification); true }.getOrDefault(false)
     }
     override fun onStopJob(params: JobParameters): Boolean { work?.cancel(); return true }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }

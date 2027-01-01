@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_all">Все</string>
+    <string name="local_books">Книги</string>
+    <string name="local_comics">Комиксы</string>
+    <string name="book_contents">Оглавление</string>
+</resources>

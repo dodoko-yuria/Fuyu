@@ -92,6 +92,29 @@ internal class MangaPageCache(context: Context, private val host: MangaParserCon
             }
         }
 
+    /** Fetch a fresh page through the source session without altering any saved page. */
+    suspend fun probe(page: MangaPage) = withContext(Dispatchers.IO) {
+        val url = host.parser(page.source).getPageUrl(page)
+        if (url.startsWith("data:image/")) {
+            val encoded = url.substringAfter(',', "")
+            require(encoded.isNotEmpty() && encoded.length.toLong() <= MAX_PAGE_BYTES * 4 / 3 + 16)
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0)
+        } else {
+            check(directory.exists() || directory.mkdirs())
+            val temporary = File.createTempFile("probe-", ".part", directory)
+            try {
+                val request = Request.Builder().url(url).header("Accept", "image/*,*/*;q=0.8")
+                    .tag(MangaSource::class.java, page.source).build()
+                download(request, temporary)
+                requireNotNull(readInfo(temporary)) { "Invalid page image" }
+            } finally { temporary.delete() }
+        }
+        Unit
+    }
+
     suspend fun invalidate(chapter: MangaChapter, page: MangaPage) = withContext(Dispatchers.IO) {
         val name = mangaKey(chapter.source.name, chapter.id, page.id, page.url)
         locks[(name.hashCode() and Int.MAX_VALUE) % locks.size].withLock {

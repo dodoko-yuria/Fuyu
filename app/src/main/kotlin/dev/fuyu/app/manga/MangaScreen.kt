@@ -52,9 +52,17 @@ internal fun MangaScreen(onBack: () -> Unit, onOpenWeb: (String) -> Unit, vm: Ma
         MangaStage.MIGRATE -> state.manga?.let { dev.fuyu.app.ui.FuyuMigrationScreen(it, vm, ::back, state.alternatives) }
         MangaStage.READER -> {
             if (state.session != null) {
+                val session = requireNotNull(state.session)
+                val book = remember(session) {
+                    if (session.manga.source == LocalMangaSource) vm.localBook(session.manga.id) else null
+                }
                 Box(Modifier.fillMaxSize()) {
-                    MangaReaderScreen(state, vm, ::back, onOpenWeb, readerSettings) { readerSettings = true }
-                    if (readerSettings) MangaReaderSettingsScreen(state, vm) { readerSettings = false }
+                    if (book?.kind == LocalKind.EPUB) {
+                        EpubReaderScreen(state, vm, book, ::back, onOpenWeb)
+                    } else {
+                        MangaReaderScreen(state, vm, ::back, onOpenWeb, readerSettings) { readerSettings = true }
+                        if (readerSettings) MangaReaderSettingsScreen(state, vm) { readerSettings = false }
+                    }
                 }
             }
             else ReaderLoadingScreen(state.error, ::back, vm::retry, onOpenWeb, { vm.enableSource(it) })

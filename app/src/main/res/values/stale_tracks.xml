@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stale_title">Возможные проблемы с обновлениями</string>
+    <string name="stale_count">Тайтлов с необычно долгим перерывом — %1$d</string>
+    <string name="stale_hint">Проверьте источник или найдите замену</string>
+</resources>

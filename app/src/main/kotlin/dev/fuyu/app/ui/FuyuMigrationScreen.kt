@@ -53,6 +53,8 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<Manga?>(null) }
+    var validation by remember { mutableStateOf<MatchFailure?>(null) }
+    var failedCandidate by remember { mutableStateOf<Manga?>(null) }
     var numbers by remember { mutableStateOf(false) }
     var confirm by remember { mutableIntStateOf(0) }
     var committing by remember { mutableStateOf(false) }
@@ -106,10 +108,13 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
     }
     fun choose(manga: Manga) {
         if (busy) return
-        busy = true; error = false
+        busy = true; error = false; validation = null; failedCandidate = null
         scope.launch {
             try {
-                target = vm.migrationDetails(manga)
+                val check = vm.validateAlternative(manga)
+                validation = check.failure
+                if (check.failure == MatchFailure.NONE) target = check.manga
+                else failedCandidate = manga
                 numbers = false
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = true }
@@ -133,6 +138,18 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
                 MigrationHeading(original, vm, uiText(R.string.migration_original))
                 if (busy || committing || searching && target == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error) Text(uiText(R.string.fuyu_operation_failed), color = MaterialTheme.colorScheme.error)
+                validation?.let { result ->
+                    Text(uiText(when (result) {
+                        MatchFailure.NONE -> R.string.alternative_verified
+                        MatchFailure.NO_MATCH -> R.string.alternative_empty
+                        MatchFailure.TIMEOUT -> R.string.alternative_timeout
+                        MatchFailure.AUTH -> R.string.alternative_auth
+                        MatchFailure.ERROR -> R.string.fuyu_operation_failed
+                    }), color = if (result == MatchFailure.NONE) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    failedCandidate?.let { candidate ->
+                        TextButton(onClick = { choose(candidate) }, enabled = !busy) { Text(uiText(R.string.manga_retry)) }
+                    }
+                }
             }
             if (target == null) {
                 item {
@@ -183,6 +200,8 @@ internal fun FuyuMigrationScreen(original: Manga, vm: MangaViewModel, onBack: ()
                         Switch(numbers, { numbers = it }, enabled = !committing)
                     }
                     Text(uiText(R.string.migration_summary, matches.size, status?.required ?: 0))
+                    Text(uiText(R.string.alternative_unmatched, sourceChapters.size - matches.size, targetChapters.size - matches.size),
+                        style = MaterialTheme.typography.bodySmall)
                     Text(uiText(R.string.migration_notice), style = MaterialTheme.typography.bodySmall)
                     if (status?.canMove != true) Text(uiText(R.string.migration_blocked), color = MaterialTheme.colorScheme.primary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

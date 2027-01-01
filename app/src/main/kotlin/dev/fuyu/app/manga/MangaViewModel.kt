@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import coil3.toBitmap
+import coil3.request.allowHardware
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -60,6 +63,9 @@ internal class MangaViewModel(
     val periodicBackup get() = repository.periodicBackup
     val sources get() = repository.sources
     val sourceSelection get() = repository.sourceSelection
+    val staleTracks get() = repository.staleTracks.stale
+    val publicSourceScores get() = repository.publicSourceScores.state
+    suspend fun refreshSourceScores() = repository.publicSourceScores.refresh()
     val newSources get() = repository.newSources
     suspend fun pinManga(manga: Manga) = FuyuShortcuts.pinManga(repository.context, repository, manga)
     suspend fun pinSource(source: ParserMangaSource) = FuyuShortcuts.pinSource(repository.context, repository, source)
@@ -156,6 +162,30 @@ internal class MangaViewModel(
     })
     fun displayManga(manga: Manga, values: Map<String, MangaOverride>) = repository.overrides.display(manga, values)
     suspend fun importCover(uri: Uri) = repository.overrides.importCover(uri)
+    suspend fun applyAlternativeCover(original: Manga, candidate: Manga) {
+        val request = mangaCoverRequest(repository.context, candidate, true).newBuilder()
+            .size(2048, 3072).allowHardware(false).build()
+        val result = repository.coverLoader.execute(request) as? coil3.request.SuccessResult
+            ?: error("Cover unavailable")
+        val bitmap = result.image.toBitmap()
+        val file = repository.overrides.importCover(bitmap)
+        try {
+            val key = mangaKey(original.source.name, original.id)
+            repository.overrides.save(key, (overrides.value[key] ?: MangaOverride()).copy(coverFile = file))
+        } finally { repository.overrides.deleteUnused(file) }
+    }
+    suspend fun applyCoverFile(original: Manga, uri: Uri) {
+        val file = repository.overrides.importCover(uri)
+        try {
+            val key = mangaKey(original.source.name, original.id)
+            repository.overrides.save(key, (overrides.value[key] ?: MangaOverride()).copy(coverFile = file))
+        } finally { repository.overrides.deleteUnused(file) }
+    }
+    fun resetCover(original: Manga) {
+        val key = mangaKey(original.source.name, original.id)
+        val old = overrides.value[key] ?: return
+        repository.overrides.save(key, old.copy(coverFile = null))
+    }
     fun discardCover(name: String) = repository.overrides.deleteUnused(name)
     fun saveOverride(manga: Manga, value: MangaOverride) =
         repository.overrides.save(mangaKey(manga.source.name, manga.id), value)
@@ -187,6 +217,7 @@ internal class MangaViewModel(
         openedFromShelf = true
         _state.update { it.copy(stage = MangaStage.DETAILS, manga = manga, error = null, loading = false) }
     }
+    suspend fun validateAlternative(manga: Manga) = repository.validateAlternative(manga)
     suspend fun migrationDetails(manga: Manga) = repository.details(manga)
     fun migrationStatus(from: Manga, to: Manga, matches: List<ChapterMatch>) = repository.migration.status(from, to, matches)
     suspend fun migrate(from: Manga, to: Manga, matches: List<ChapterMatch>, move: Boolean) =
@@ -538,6 +569,36 @@ internal class MangaViewModel(
     }
 
     fun openExternal(manga: Manga) = loadManga(manga, fromShelf = true)
+    val opds get() = repository.opds
+    suspend fun acquireOpds(link: dev.fuyu.app.manga.opds.OpdsAcquisition, title: String, progress: (Long, Long) -> Unit) {
+        val manga = repository.opds.acquire(link, title, progress)
+        if (!repository.shelf.isFavorite(manga)) repository.shelf.toggleFavorite(manga)
+    }
+    fun localKind(id: Long): LocalKind? = repository.local.kind(id)
+
+    fun importLocalFolder(tree: Uri) {
+        viewModelScope.launch {
+            try {
+                var imported = 0
+                var failed = 0
+                for (uri in localFolderFiles(repository.context, tree)) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    try {
+                        val manga = repository.local.import(uri)
+                        if (!repository.shelf.isFavorite(manga)) repository.shelf.toggleFavorite(manga)
+                        imported++
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { failed++ }
+                }
+                _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.folder_import_result, imported, failed))
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _messages.emit(dev.fuyu.app.uiText(dev.fuyu.app.R.string.kt_import_failed)) }
+        }
+    }
+
+    fun localBook(id: Long): LocalBook? = repository.local.book(id)
+    fun localArchive(id: Long): java.io.File = repository.local.archive(id)
+
     fun importLocalArchive(uri: Uri) {
         viewModelScope.launch {
             try {
@@ -602,6 +663,12 @@ internal class MangaViewModel(
     }
 
     /** Open an action only after the selected title has loaded successfully. */
+    fun openStaleAlternative(entry: ShelfEntry): Boolean {
+        val manga = restore(entry) ?: return false
+        loadManga(manga, fromShelf = true) { _state.update { it.copy(stage = MangaStage.MIGRATE, alternatives = true) } }
+        return true
+    }
+
     fun openSavedAction(entry: ShelfEntry, stage: MangaStage): Boolean {
         require(stage == MangaStage.EDIT || stage == MangaStage.MIGRATE)
         val manga = restore(entry) ?: return false

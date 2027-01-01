@@ -46,10 +46,12 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
     private val detailsCache = MangaDetailsCache(
         java.io.File(context.cacheDir, "fuyu_title_details"), host.parsers::findSource,
     )
+    val publicSourceScores = SourceScores(context)
     val sourceIcons = MangaSourceIcons(context, host)
     val autoChapters = AutoChapterDownloads(context)
     fun clearAutoDownloadBaseline() = autoChapters.clear()
     val local = LocalMangaStore(context)
+    val opds = dev.fuyu.app.manga.opds.OpdsService(context, local)
     val downloads = MangaDownloads(context)
     @Volatile var activeReadingKey: String? = null
     val downloadHistory = MangaDownloadHistory(context)
@@ -63,6 +65,7 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
     val bookmarks = MangaBookmarks(context)
     val bookmarkThumbnails = BookmarkThumbnails(context)
     val updates = MangaUpdates(context)
+    val staleTracks = StaleTracks(context)
     val positions = MangaPositions(context)
     val readingStats = MangaReadingStats(context)
     val recommendationPreferences = MangaRecommendationPreferences(context)
@@ -290,6 +293,26 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
             val known = knownDomains(chapter.source as ParserMangaSource, parser)
             parser.getPages(chapter.copy(url = sourceUrl(chapter.url, known, parser.domain)))
         }.also { require(it.isNotEmpty()) { "No pages" } }
+    }
+
+    suspend fun validateAlternative(candidate: Manga): AlternativeValidation {
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(45_000) {
+                val manga = details(candidate, force = true)
+                val chapter = manga.chapters.orEmpty().firstOrNull()
+                    ?: return@withTimeoutOrNull AlternativeValidation(null, MatchFailure.NO_MATCH)
+                val source = chapter.source as? ParserMangaSource
+                    ?: return@withTimeoutOrNull AlternativeValidation(null, MatchFailure.ERROR)
+                val pages = sourceOperation(source) { parser ->
+                    val known = knownDomains(source, parser)
+                    parser.getPages(chapter.copy(url = sourceUrl(chapter.url, known, parser.domain)))
+                }
+                val page = pages.firstOrNull() ?: return@withTimeoutOrNull AlternativeValidation(null, MatchFailure.NO_MATCH)
+                pageCache.probe(page)
+                AlternativeValidation(manga, MatchFailure.NONE)
+            } ?: AlternativeValidation(null, MatchFailure.TIMEOUT)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { AlternativeValidation(null, migrationFailure(e)) }
     }
 
     fun hasNetwork(): Boolean = networkEnabled && connectivity?.activeNetwork != null

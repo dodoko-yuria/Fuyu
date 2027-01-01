@@ -116,6 +116,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     var filters by remember { mutableStateOf(false) }
     var assign by remember { mutableStateOf(false) }
     var cover by remember { mutableStateOf(false) }
+    var chooseCover by remember { mutableStateOf(false) }
     var removeDownload by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember(manga.source.name, manga.id) { mutableStateOf(emptySet<Long>()) }
     var anchor by remember { mutableStateOf<Long?>(null) }
@@ -208,6 +209,8 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
                                     enabled = !s.loading && !s.checkingDetails, onClick = { menu = false; vm.refreshDetails() })
                                 DropdownMenuItem(text = { Text(uiText(R.string.library_categories)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
                                     enabled = favorite, onClick = { menu = false; assign = true })
+                                DropdownMenuItem(text = { Text(uiText(R.string.cover_choices)) }, leadingIcon = { Icon(Icons.Default.Image, null) },
+                                    onClick = { menu = false; chooseCover = true })
                                 DropdownMenuItem(text = { Text(uiText(R.string.edit_manga)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
                                     enabled = !s.loading && s.error == null, onClick = { menu = false; vm.openEditor() })
                                 DropdownMenuItem(text = { Text(uiText(R.string.kt_find_alternatives)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -396,6 +399,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
             TriStateFilter(R.string.fuyu_bookmarks, R.string.fuyu_not_bookmarked, draft.bookmarked) { draft = draft.copy(bookmarked = it) }
         }
     }
+    if (chooseCover) AlternativeCovers(raw, manga, vm) { chooseCover = false }
     if (cover) {
         val context = LocalContext.current
         val request = remember(context, manga) { mangaCoverRequest(context, manga, large = true) }

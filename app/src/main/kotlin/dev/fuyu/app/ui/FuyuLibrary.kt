@@ -74,8 +74,12 @@ internal fun ObserveLibraryAppearance(prefs: SharedPreferences, onChange: () -> 
 @Composable
 internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit, onSources: () -> Unit, onBookmarks: () -> Unit) {
     val context = LocalContext.current
+    var opds by rememberSaveable { mutableStateOf(false) }
+    val importFolder = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::importLocalFolder) }
     val importArchive = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importLocalArchive) }
+    if (opds) { OpdsScreen(vm) { opds = false }; return }
     val prefs = remember(context) { context.getSharedPreferences("fuyu_library_view", 0) }
     val cats by vm.categories.collectAsStateWithLifecycle()
     val allEntries by vm.entries.collectAsStateWithLifecycle()
@@ -101,6 +105,14 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
         listMode = prefs.getBoolean("list", false)
     }
     var filter by remember { mutableStateOf(LibraryFilter.entries.find { it.name == prefs.getString("filter", null) } ?: LibraryFilter.ALL) }
+    var localFilter by remember { mutableStateOf(LocalFilter.entries.find { it.name == prefs.getString("localFilter", null) } ?: LocalFilter.ALL) }
+    val localKinds by produceState<Map<Long, LocalKind>>(emptyMap(), allEntries) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            allEntries.filter { it.source == LocalMangaSource.name }.mapNotNull { entry ->
+                vm.localKind(entry.id)?.let { entry.id to it }
+            }.toMap()
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val missing = uiText(R.string.saved_source_missing)
@@ -108,8 +120,10 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
     val members = remember(allEntries, cats, category) {
         allEntries.filter { it.favorite && category.id in cats.membership(it.key) }
     }
-    val entries = remember(members, category, cats, query, filter, downloaded) {
-        val ordered = filterLibrary(sortLibrary(members.filter { it.title.contains(query.trim(), true) }, category.sort), filter, downloaded)
+    val entries = remember(members, category, cats, query, filter, downloaded, localFilter, localKinds) {
+        val ordered = filterLibrary(sortLibrary(members.filter {
+            it.title.contains(query.trim(), true) && acceptsLocalKind(localFilter, if (it.source == LocalMangaSource.name) localKinds[it.id] else null)
+        }, category.sort), filter, downloaded)
         val pins = cats.pins[category.id].orEmpty().withIndex().associate { it.value to it.index }
         ordered.sortedBy { pins[it.key] ?: Int.MAX_VALUE }
     }
@@ -150,6 +164,10 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
                             FuyuDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(text = { Text(uiText(R.string.kt_import_archive)) }, leadingIcon = { Icon(Icons.Default.FileOpen, null) },
                                     onClick = { menuOpen = false; importArchive.launch(arrayOf("*/*")) })
+                                DropdownMenuItem(text = { Text(uiText(R.string.import_folder)) }, onClick = {
+                                    menuOpen = false; importFolder.launch(null)
+                                })
+                                DropdownMenuItem(text = { Text("OPDS") }, onClick = { menuOpen = false; opds = true })
                                 DropdownMenuItem(modifier = Modifier.testTag("library-action_search"), text = { Text(uiText(R.string.action_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) }, onClick = { menuOpen = false; searchOpen = true })
                                 DropdownMenuItem(modifier = Modifier.testTag("library-library_sort_filter"), text = { Text(uiText(R.string.library_sort_filter)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) }, onClick = { menuOpen = false; viewDialog = true })
                                 DropdownMenuItem(modifier = Modifier.testTag("library-library_view"), text = { Text(uiText(R.string.library_view)) }, leadingIcon = { Icon(Icons.Default.GridView, null) }, onClick = { menuOpen = false; appearanceDialog = true })
@@ -186,9 +204,24 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = onSources) { Text(uiText(R.string.open_sources)) }
                 TextButton(onClick = { importArchive.launch(arrayOf("*/*")) }) { Text(uiText(R.string.kt_import_archive)) }
+                TextButton(onClick = { importFolder.launch(null) }) { Text(uiText(R.string.import_folder)) }
+                TextButton(onClick = { opds = true }) { Text("OPDS") }
             }
         } else Column(Modifier.padding(pad).fillMaxSize()) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (localKinds.isNotEmpty() || localFilter != LocalFilter.ALL) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LocalFilter.entries.forEach { option ->
+                    FilterChip(selected = localFilter == option, onClick = {
+                        localFilter = option
+                        prefs.edit().putString("localFilter", option.name).apply()
+                    }, label = { Text(uiText(when (option) {
+                        LocalFilter.ALL -> R.string.local_all
+                        LocalFilter.BOOKS -> R.string.local_books
+                        LocalFilter.COMICS -> R.string.local_comics
+                    })) })
+                }
+            }
             val visibleCategories = cats.visible
             if (visibleCategories.size > 1) {
                 val categoryScroll = rememberLazyListState()

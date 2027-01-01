@@ -82,6 +82,9 @@ internal class LocalMangaStore(context: Context) {
         require(bounds.outWidth in 1..100_000 && bounds.outHeight in 1..100_000) { "Invalid image" }
     }
 
+    private val kinds = java.util.concurrent.ConcurrentHashMap<Long, LocalKind>()
+    fun kind(id: Long): LocalKind? = kinds[id] ?: book(id)?.kind?.also { kinds[id] = it }
+
     private val pageLocks = Array(32) { Any() }
 
     fun book(id: Long): LocalBook? = runCatching {

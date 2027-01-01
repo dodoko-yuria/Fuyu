@@ -5,6 +5,8 @@ import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import java.util.Locale
 
+internal data class AlternativeValidation(val manga: Manga?, val failure: MatchFailure)
+
 internal data class ChapterMatch(val from: MangaChapter, val to: MangaChapter, val byNumber: Boolean)
 
 /** Match only unique identities. List position is never used to transfer reading data. */

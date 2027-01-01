@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="opds_add">Add OPDS catalogue</string>
+    <string name="opds_name">Name</string>
+    <string name="import_folder">Import folder</string>
+    <string name="folder_import_result">Imported %1$d, failed %2$d</string>
+</resources>

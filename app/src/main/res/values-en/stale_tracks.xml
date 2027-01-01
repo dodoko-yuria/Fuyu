@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stale_title">Possible update problems</string>
+    <string name="stale_count">Titles with unusually long pauses — %1$d</string>
+    <string name="stale_hint">Check the source or find a replacement</string>
+</resources>

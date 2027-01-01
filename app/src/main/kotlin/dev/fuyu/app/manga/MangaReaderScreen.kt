@@ -129,6 +129,10 @@ internal fun MangaReaderScreen(
     val session = state.session ?: return
     val activeChapter = state.chapter ?: session.chapter
     val chapterPageCount = session.chapterPageCount(activeChapter.id).coerceAtLeast(1)
+    val book = remember(session) {
+        if (session.manga.source == LocalMangaSource) vm.localBook(session.manga.id) else null
+    }
+    var bookOutline by remember(session) { mutableStateOf(false) }
     val sheetContainer = if (MaterialTheme.colorScheme.background == Color.Black) Color.Black
         else androidx.compose.material3.BottomSheetDefaults.ContainerColor
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -442,6 +446,12 @@ internal fun MangaReaderScreen(
                 )
             }
         }
+        if (bookOutline && book != null) {
+            BookContentsDialog(book.outline, { bookOutline = false }) { link ->
+                session.pageIndex(activeChapter.id, link.page)?.let(::seekPage)
+                bookOutline = false
+            }
+        }
         if (flash && prefs.eink) Box(Modifier.fillMaxSize().background(if (prefs.einkWhite) Color.White else Color.Black))
         if (controls) {
             Box(Modifier.align(Alignment.TopCenter)) {
@@ -453,9 +463,14 @@ internal fun MangaReaderScreen(
                         }
                     },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, uiText(R.string.manga_back)) } },
-                    actions = { IconButton(onClick = { sheet = "settings" }) {
-                        Icon(Icons.Default.MoreVert, uiText(R.string.manga_reader_settings))
-                    } },
+                    actions = {
+                        if (book?.outline?.isNotEmpty() == true) IconButton(onClick = { bookOutline = true }) {
+                            Icon(Icons.Default.MenuBook, uiText(R.string.book_contents))
+                        }
+                        IconButton(onClick = { sheet = "settings" }) {
+                            Icon(Icons.Default.MoreVert, uiText(R.string.manga_reader_settings))
+                        }
+                    },
                     // System bars animate their insets. Keep the panel's position
                     // fixed while Android independently shows the status icons.
                     windowInsets = WindowInsets.statusBarsIgnoringVisibility
