@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.8.0
+
+- Replace winter decorations with the standard launcher artwork and a unified color-scheme selector, including a separate custom color.
+- Add left-to-right and right-to-left spreads, optional manual Webtoon chapter transitions, E-Ink refresh settings and low-memory image decoding.
+- Add alternative cover previews and deduplication, source replacement validation, stale-title notifications and public source scores.
+- Open local PDF and EPUB books, browse and download from OPDS catalogs, and filter local files by type.
+- Reuse bounded ZIP handles and preserve theme, catalog and reading settings in backups.
+
 ## 0.7.1
 
 - Open global search directly from the History toolbar and keep sorting and appearance in its menu.

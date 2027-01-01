@@ -31,3 +31,10 @@ and periodic backups are adapted from
 the corresponding modules listed in docs/KotatsuPort.md.
 The upstream code is distributed under GNU GPL version 3. Copyright remains
 with its respective contributors.
+
+Fuyu 0.8.0 Kotatsu-Redo adaptations
+https://github.com/Kotatsu-Redo/Kotatsu-Redo
+Revision 7f8b37758c2c16ab7f763c10b08bb7c890e36e64
+Adapted stale-track policy, source ranking, PDF outline parser and tests,
+alternative covers, OPDS handling and ZIP pool concepts.
+GNU General Public License, version 3. Copyright remains with the upstream contributors.
