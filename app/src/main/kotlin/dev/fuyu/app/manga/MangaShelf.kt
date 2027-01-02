@@ -103,7 +103,7 @@ internal class MangaShelf(context: Context) {
                 emptyList()
             }
             check(AppPreferences.commitDatabaseWrite {
-                dao.replaceAll(scope, legacy.map(ShelfEntry::toRow), legacy.flatMap(ShelfEntry::completedRows))
+                dao.replaceAll(scope, legacy.map { it.toRow() }, legacy.flatMap { it.completedRows() })
             }) { "Could not migrate the library to Room" }
             check(migrations.edit().putBoolean("library_relational_v1", true).commit()) {
                 "Could not mark the library migration complete"
@@ -160,8 +160,8 @@ internal class MangaShelf(context: Context) {
     }
 
     private fun persistAll(entries: List<ShelfEntry>, wait: Boolean = false) {
-        val titles = entries.map(ShelfEntry::toRow)
-        val completed = entries.flatMap(ShelfEntry::completedRows)
+        val titles = entries.map { it.toRow() }
+        val completed = entries.flatMap { it.completedRows() }
         val write: suspend () -> Unit = { dao.replaceAll(scope, titles, completed) }
         if (wait) check(AppPreferences.commitDatabaseWrite(write)) { "Could not save library" }
         else AppPreferences.enqueueDatabaseWrite(write)
