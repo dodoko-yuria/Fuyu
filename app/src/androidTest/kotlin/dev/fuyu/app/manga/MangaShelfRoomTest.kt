@@ -61,7 +61,7 @@ class MangaShelfRoomTest {
         val repository = MangaRepository(context, networkEnabled = false)
         val backup = repository.backup.export(setOf(BackupGroup.LIBRARY))
         val exported = JSONObject(backup).getJSONObject("sections")
-            .getJSONObject("fuyu_shelf").getJSONArray("entries")
+            .getJSONObject("fuyu_shelf").getString("entries").let(::JSONArray)
         assertEquals(1, exported.length())
         assertEquals(entry, ShelfEntry.from(exported.getJSONObject(0)))
 

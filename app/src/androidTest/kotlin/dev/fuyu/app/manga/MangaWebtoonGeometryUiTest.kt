@@ -216,6 +216,11 @@ class MangaWebtoonGeometryUiTest {
         val cropHeight = 12_000
         val cropFile = File(files, "$cropWidth-$cropHeight-crop.png")
         writeFixture(cropFile, cropWidth, cropHeight, cropBorder = true)
+        val cropBounds = requireNotNull(tileBounds(CachedMangaPage(cropFile, cropWidth, cropHeight), crop = true))
+        assertTrue("The crop fixture must trim its white borders",
+            cropBounds.left > 0 && cropBounds.top > 0 &&
+                cropBounds.right < cropWidth && cropBounds.bottom < cropHeight)
+        val cropRatio = cropBounds.width().toFloat() / cropBounds.height()
         compose.runOnIdle { moveScrollTo?.invoke(0) }
         compose.waitUntil(5_000) { scroll.value == 0 }
         compose.runOnIdle {
@@ -224,6 +229,7 @@ class MangaWebtoonGeometryUiTest {
             currentPage = CachedMangaPage(cropFile, cropWidth, cropHeight)
             frameRatio = cropWidth.toFloat() / cropHeight
         }
+        compose.waitUntil(5_000) { frameRatio == cropRatio }
         waitForEdges(EdgeColor.GREEN)
         saveScreenshot(File(evidence, "crop-trimmed-image-edges.png"))
         assertTrue("The crop fixture must retain the full measured image width", edgesMatch(EdgeColor.GREEN))

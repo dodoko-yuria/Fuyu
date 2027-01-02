@@ -80,7 +80,7 @@ class KotatsuPortIntegrationTest {
         fail("Timed out waiting for the reader")
     }
 
-    @Test fun retiredShikimoriPreferencesAreCleared() = context().use { ctx ->
+    @Test fun retiredShikimoriCredentialsAreClearedWithoutDroppingPublicCatalogPreferences() = context().use { ctx ->
         ctx.getSharedPreferences("fuyu_shiki_links", Context.MODE_PRIVATE).edit()
             .putString("fixture", "old-link").commit()
         ctx.getSharedPreferences("fuyu_shiki_vault", Context.MODE_PRIVATE).edit()
@@ -92,10 +92,11 @@ class KotatsuPortIntegrationTest {
         ).commit()
 
         val options = MangaRecommendationPreferences(ctx).state.value
-        assertEquals(setOf("AniList", "MangaUpdates"), options.catalogs)
+        // The private tracker was retired, but the public recommendation catalog was restored in 0.5.0.
+        assertEquals(setOf("AniList", "Shikimori", "MangaUpdates"), options.catalogs)
         val migrated = recommendations.getString("settings", "").orEmpty()
-        assertFalse(migrated.contains("Shikimori"))
-        assertFalse(migrated.contains("shikimori:"))
+        assertTrue(migrated.contains("Shikimori"))
+        assertTrue(migrated.contains("shikimori:42"))
         assertTrue(migrated.contains("anilist:7"))
 
         MangaRepository(ctx, networkEnabled = false)
@@ -165,13 +166,15 @@ class KotatsuPortIntegrationTest {
             fixtureArchive(listOf("bad.png" to byteArrayOf(1, 2, 3))),
         )) assertTrue(runCatching { repo.local.importStream(ByteArrayInputStream(invalid), "Invalid") }.isFailure)
 
-        // A disabled remote source can still read already downloaded chapters.
+        // A disabled remote source can still package verified pages already in the image cache.
         val source = repo.sources.first()
         val remoteChapter = MangaChapter(803L, "Chapter", 1f, 0, "/chapter", "A", 0, "main", source)
         val remote = fixtureRemote(source, remoteChapter)
         val remotePages = (1..3).map { MangaPage(it.toLong(), "/page/$it", null, source) }
         val cache = File(ctx.cacheDir, "fuyu_manga_pages").apply { mkdirs() }
-        remotePages.forEach { page -> File(cache, mangaKey(source.name, remoteChapter.id, page.id) + ".img").writeBytes(png) }
+        remotePages.forEach { page ->
+            File(cache, mangaKey(source.name, remoteChapter.id, page.id, page.url) + ".img").writeBytes(png)
+        }
         repo.sourceSelection.setEnabled(source.name, false)
         for (format in DownloadFormat.entries) {
             repo.downloads.format = format

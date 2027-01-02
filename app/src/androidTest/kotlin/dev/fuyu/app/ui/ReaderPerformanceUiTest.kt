@@ -64,13 +64,31 @@ class ReaderPerformanceUiTest {
     private fun probeFloat(name: String) = probe?.getField(name)?.getFloat(null) ?: 1f
     private fun resetRecognition() { probe?.getField("recognizedAt")?.setLong(null, 0) }
 
-    private fun waitFor(description: String, timeout: Long = 15_000, condition: () -> Boolean) {
+    private fun waitFor(
+        description: String,
+        timeout: Long = 15_000,
+        details: (() -> String)? = null,
+        condition: () -> Boolean,
+    ) {
         val deadline = SystemClock.uptimeMillis() + timeout
         while (SystemClock.uptimeMillis() < deadline) {
             if (condition()) return
             SystemClock.sleep(25)
         }
-        fail("Timed out waiting for $description")
+        fail("Timed out waiting for $description${details?.invoke()?.let { " ($it)" }.orEmpty()}")
+    }
+
+    private fun accessibilitySummary(): String {
+        val root = automation.rootInActiveWindow ?: return "<no accessibility root>"
+        val labels = mutableListOf<String>()
+        fun collect(node: AccessibilityNodeInfo) {
+            val label = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                .distinct().joinToString("|")
+            if (label.isNotBlank()) labels += label
+            for (index in 0 until node.childCount) node.getChild(index)?.let(::collect)
+        }
+        collect(root)
+        return labels.take(80).joinToString(" / ").take(3000)
     }
 
     private fun node(description: String? = null, text: String? = null, substring: Boolean = false): AccessibilityNodeInfo? {
@@ -580,7 +598,11 @@ class ReaderPerformanceUiTest {
                     waitFor("chapter controls in $mode") { controlsVisible() }
                 }
                 fun goToChapter(description: String, chapter: MangaChapter) {
-                    waitFor("chapter button in $mode") { node(description = description) != null }
+                    waitFor("chapter button in $mode", details = {
+                        "chapter=${f.vm.state.value.chapter?.id}, " +
+                            "adjacent=${f.vm.adjacentChapter(if (description == uiText(R.string.manga_next_chapter)) 1 else -1)?.id}, " +
+                            "controls=${controlsVisible()}, accessibility=${accessibilitySummary()}"
+                    }) { node(description = description) != null }
                     val bounds = Rect()
                     node(description = description)!!.getBoundsInScreen(bounds)
                     tap(bounds.exactCenterX(), bounds.exactCenterY())
