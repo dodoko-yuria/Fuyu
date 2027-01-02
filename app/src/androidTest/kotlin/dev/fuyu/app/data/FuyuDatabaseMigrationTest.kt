@@ -87,7 +87,7 @@ class FuyuDatabaseMigrationTest {
             val titles = runBlocking(Dispatchers.IO) { database.library().all("migration-test:") }
             assertEquals(1, titles.size)
             assertEquals("Migration fixture", titles.single().title.title)
-            assertEquals(listOf(1234L), titles.single().completed.map { it.chapterId })
+            assertEquals(1234L, requireNotNull(titles.single().completedChapterId))
             assertEquals(emptyList<LibraryCategoryRow>(), runBlocking(Dispatchers.IO) {
                 database.categories().categories("migration-test:")
             })

@@ -12,7 +12,10 @@ import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -202,8 +205,9 @@ class KotatsuPortEvidenceTest {
                 capture("04-reader-menu")
                 compose.onNodeWithText(uiText(R.string.manga_reader_settings)).performClick()
                 compose.waitUntil(15_000) {
-                    compose.onNodeWithText(uiText(R.string.kt_page_gap), substring = true)
-                        .fetchSemanticsNodes().isNotEmpty()
+                    runCatching {
+                        compose.onNodeWithText(uiText(R.string.kt_page_gap), substring = true).assertExists()
+                    }.isSuccess
                 }
                 compose.onNodeWithText(uiText(R.string.kt_page_gap), substring = true).assertExists()
                 compose.onNodeWithText(uiText(R.string.manga_reader_appearance)).assertExists()

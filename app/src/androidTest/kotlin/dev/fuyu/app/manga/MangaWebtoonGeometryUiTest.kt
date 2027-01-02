@@ -27,6 +27,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.launch
@@ -44,6 +46,7 @@ import java.util.zip.DeflaterOutputStream
 @RunWith(AndroidJUnit4::class)
 class MangaWebtoonGeometryUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private var failed by mutableStateOf(false)
 
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
@@ -149,7 +152,6 @@ class MangaWebtoonGeometryUiTest {
         var currentPage by mutableStateOf<CachedMangaPage?>(null)
         var frameRatio by mutableFloatStateOf(0.7f)
         var crop by mutableStateOf(false)
-        var failed by mutableStateOf(false)
         val scroll = ScrollState(0)
         var moveScrollTo: ((Int) -> Unit)? = null
 
