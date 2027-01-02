@@ -1,5 +1,6 @@
 # Fuyu
 
+[![AI Slop](https://narusenia.github.io/ai-slop-badge/badges/ai-slop.svg)](https://narusenia.github.io/ai-slop-badge/)
 Android manga reader built with Kotlin and Jetpack Compose.
 
 ![Fuyu](icon.png)
