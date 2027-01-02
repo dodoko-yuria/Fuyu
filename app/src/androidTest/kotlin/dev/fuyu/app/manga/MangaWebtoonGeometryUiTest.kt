@@ -2,7 +2,10 @@
 package dev.fuyu.app.manga
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -183,6 +186,7 @@ class MangaWebtoonGeometryUiTest {
         dimensions.forEach { (width, height) ->
             val file = File(files, "$width-$height.png")
             writeFixture(file, width, height)
+            assertBlueSourceEdge(file, width, height)
             compose.runOnIdle { moveScrollTo?.invoke(0) }
             compose.waitUntil(5_000) { scroll.value == 0 }
             compose.runOnIdle {
@@ -235,6 +239,29 @@ class MangaWebtoonGeometryUiTest {
         assertTrue("The crop fixture must retain the full measured image width", edgesMatch(EdgeColor.GREEN))
     }
 
+    @Suppress("DEPRECATION")
+    private fun assertBlueSourceEdge(file: File, width: Int, height: Int) {
+        val decoder = BitmapRegionDecoder.newInstance(file.absolutePath, false)
+        try {
+            val bitmap = decoder.decodeRegion(
+                Rect(width - 16, height / 2 - 2, width, height / 2 + 3),
+                BitmapFactory.Options(),
+            ) ?: error("Could not decode fixture edge")
+            try {
+                val color = bitmap.getPixel(bitmap.width - 1, bitmap.height / 2)
+                assertTrue(
+                    "Fixture source's right edge is not blue: " +
+                        "(${Color.red(color)},${Color.green(color)},${Color.blue(color)})",
+                    Color.blue(color) > 160 && Color.red(color) < 100,
+                )
+            } finally {
+                bitmap.recycle()
+            }
+        } finally {
+            decoder.recycle()
+        }
+    }
+
     private fun waitForEdges(expected: EdgeColor) {
         val deadline = SystemClock.elapsedRealtime() + 30_000
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -264,7 +291,19 @@ class MangaWebtoonGeometryUiTest {
         } finally {
             strip.recycle()
         }
+        val bluePixels = compose.onRoot().captureToImage().asAndroidBitmap().let { image ->
+            try {
+                val center = image.height / 2
+                (0 until image.width).filter { x ->
+                    val color = image.getPixel(x, center)
+                    Color.blue(color) > 160 && Color.red(color) < 100
+                }
+            } finally {
+                image.recycle()
+            }
+        }
         assertTrue("Rendered tile pixels did not reach both screen edges: $expected; " +
-            "failed=$failed, bitmap=$bitmapSize, edge RGB pairs=$pixels, right strip=$rightStrip", false)
+            "failed=$failed, bitmap=$bitmapSize, edge RGB pairs=$pixels, right strip=$rightStrip, " +
+            "blue pixels on center row=$bluePixels", false)
     }
 }

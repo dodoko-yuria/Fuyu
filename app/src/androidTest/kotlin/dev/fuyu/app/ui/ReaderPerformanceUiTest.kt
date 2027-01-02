@@ -647,9 +647,14 @@ class ReaderPerformanceUiTest {
                 f.vm.state.value.session != null && f.vm.state.value.session !== continuousSession &&
                     f.vm.state.value.chapter?.id == f.chapter.id
             }
+            // openChapter publishes its state before Compose has replaced the chapter's reader subtree.
+            SystemClock.sleep(500)
             if (!controlsVisible()) {
                 tap(f.x(), f.y())
-                waitFor("reader controls after Webtoon") { controlsVisible() }
+                waitFor("reader controls after Webtoon", details = {
+                    "mode=${f.vm.state.value.mode}, chapter=${f.vm.state.value.chapter?.id}, " +
+                        "controls=${controlsVisible()}, accessibility=${accessibilitySummary()}"
+                }) { controlsVisible() }
             }
             if (!controlsVisible()) { tap(f.x(), f.y()); waitFor("menu") { controlsVisible() } }
             val settings = node(description = uiText(R.string.manga_reader_settings))!!
