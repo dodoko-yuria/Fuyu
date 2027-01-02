@@ -8,9 +8,8 @@ import org.json.JSONObject
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 
-/** Display preferences are independent for each source and title. */
+/** Chapter filters and reader display preferences are independent for each source and title. */
 internal data class TitlePreferences(
-    val reverse: Boolean = true,
     val read: Int = 0,
     val downloaded: Int = 0,
     val bookmarked: Int = 0,
@@ -21,6 +20,26 @@ internal data class TitlePreferences(
     val display: ReaderDisplay = ReaderDisplay(),
     val chapterGrid: Boolean = false,
 )
+
+/** Legacy per-title `reverse` fields are intentionally not read or written. */
+internal class GlobalChapterSortPreferences(context: Context) {
+    private val prefs = context.roomPreferences("fuyu_reader_preferences")
+
+    fun newestFirst(): Boolean = prefs.getBoolean(KEY_NEWEST_FIRST, true)
+
+    fun setNewestFirst(value: Boolean) {
+        check(prefs.edit().putBoolean(KEY_NEWEST_FIRST, value).commit()) {
+            "Could not save global chapter sort"
+        }
+    }
+
+    companion object {
+        internal const val KEY_NEWEST_FIRST = "chapterSortNewestFirst"
+    }
+}
+
+internal fun orderedChapters(chapters: List<MangaChapter>, newestFirst: Boolean): List<MangaChapter> =
+    if (newestFirst) chapters.asReversed() else chapters
 
 /** Width is measured in dp, with extra room for larger text. */
 internal fun chapterGridSpan(widthDp: Int, fontScale: Float): Int =
@@ -82,25 +101,26 @@ internal class MangaTitlePreferences(context: Context) {
         return runCatching {
             val obj = JSONObject(raw)
             TitlePreferences(
-                obj.optBoolean("reverse", true), obj.optInt("read").coerceIn(0, 2),
-                obj.optInt("downloaded").coerceIn(0, 2), obj.optInt("bookmarked").coerceIn(0, 2),
-                if (obj.has("branch")) obj.getString("branch") else null,
-                if (obj.has("translator")) obj.getString("translator") else null,
-                obj.optString("readerMode").takeIf { value -> value == "AUTO" || MangaReaderMode.entries.any { it.name == value } },
-                if (obj.has("crop")) obj.getBoolean("crop") else null,
-                ReaderDisplay(obj.optInt("gap", 0).coerceIn(0, 48),
+                read = obj.optInt("read").coerceIn(0, 2),
+                downloaded = obj.optInt("downloaded").coerceIn(0, 2),
+                bookmarked = obj.optInt("bookmarked").coerceIn(0, 2),
+                branch = if (obj.has("branch")) obj.getString("branch") else null,
+                translator = if (obj.has("translator")) obj.getString("translator") else null,
+                readerMode = obj.optString("readerMode").takeIf { value -> value == "AUTO" || MangaReaderMode.entries.any { it.name == value } },
+                crop = if (obj.has("crop")) obj.getBoolean("crop") else null,
+                display = ReaderDisplay(obj.optInt("gap", 0).coerceIn(0, 48),
                     ReaderFit.entries.find { it.name == obj.optString("fit") } ?: ReaderFit.FIT,
                     obj.optDouble("maxZoom", 4.0).toFloat().coerceIn(1f, 6f),
                     obj.optDouble("readerBrightness", 0.0).toFloat().coerceIn(-1f, 1f),
                     obj.optDouble("contrast", 1.0).toFloat().coerceIn(.5f, 2f),
                     obj.optDouble("saturation", 1.0).toFloat().coerceIn(0f, 2f), obj.optBoolean("inverted"), obj.optBoolean("economy")),
-                obj.optBoolean("chapterGrid"),
+                chapterGrid = obj.optBoolean("chapterGrid"),
             )
         }.getOrDefault(TitlePreferences())
     }
 
     fun save(source: String, id: Long, value: TitlePreferences) {
-        val obj = JSONObject().put("reverse", value.reverse).put("read", value.read.coerceIn(0, 2))
+        val obj = JSONObject().put("read", value.read.coerceIn(0, 2))
             .put("downloaded", value.downloaded.coerceIn(0, 2)).put("bookmarked", value.bookmarked.coerceIn(0, 2))
         value.branch?.let { obj.put("branch", it) }
         value.translator?.let { obj.put("translator", it) }

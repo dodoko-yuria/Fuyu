@@ -101,8 +101,14 @@ internal class MangaViewModel(
     suspend fun relatedManga(manga: Manga, options: RecommendationOptions) = repository.relatedManga(manga, options)
     val revision get() = repository.revision
     val coverLoader get() = repository.coverLoader
+    private val _chapterSortNewestFirst = MutableStateFlow(repository.chapterSortPreferences.newestFirst())
+    val chapterSortNewestFirst = _chapterSortNewestFirst.asStateFlow()
     private val _readerPreferences = MutableStateFlow(repository.readerPreferences.get())
     val readerPreferences = _readerPreferences.asStateFlow()
+    fun setChapterSortNewestFirst(value: Boolean) {
+        repository.chapterSortPreferences.setNewestFirst(value)
+        _chapterSortNewestFirst.value = value
+    }
     fun setReaderPreferences(value: ReaderPreferences) {
         val previous = _readerPreferences.value
         repository.readerPreferences.save(value)
@@ -116,6 +122,7 @@ internal class MangaViewModel(
     }
     fun reloadReaderPreferences() {
         val restored = repository.readerPreferences.get()
+        _chapterSortNewestFirst.value = repository.chapterSortPreferences.newestFirst()
         _readerPreferences.value = restored
         repository.recommendationPreferences.reload()
         MangaUpdateScheduler.schedule(repository.context, restored, startup = false)

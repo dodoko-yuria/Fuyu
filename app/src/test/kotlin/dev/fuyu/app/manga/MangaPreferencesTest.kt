@@ -43,6 +43,15 @@ class MangaPreferencesTest {
         assertNull(resumeChapter(chapters, null, "main", "A", false))
     }
 
+    @Test fun chapterOrderUsesOnlyTheSelectedGlobalDirection() {
+        val source = object : MangaSource { override val name = "test" }
+        val chapters = (1L..3L).map { id ->
+            MangaChapter(id, "Chapter $id", id.toFloat(), 0, "/$id", null, 0, null, source)
+        }
+        assertEquals(listOf(3L, 2L, 1L), orderedChapters(chapters, newestFirst = true).map { it.id })
+        assertEquals(listOf(1L, 2L, 3L), orderedChapters(chapters, newestFirst = false).map { it.id })
+    }
+
     @Test fun sanitizesCredentialsAndQueryStrings() {
         val clean = sanitizeDiagnostic("https://example.org/a?token=secret\nAuthorization: Bearer abc")
         assertFalse(clean.contains("secret"))

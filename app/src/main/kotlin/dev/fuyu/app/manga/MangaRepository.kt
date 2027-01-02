@@ -86,6 +86,7 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
             finally { watch.cancel() }
         }
     val readerPreferences = MangaReaderPreferences(context)
+    val chapterSortPreferences = GlobalChapterSortPreferences(context)
     val titlePreferences = MangaTitlePreferences(context)
     val catalogPreferences = MangaCatalogPreferences(context)
     val sourcePreferences get() = host.sourcePreferences

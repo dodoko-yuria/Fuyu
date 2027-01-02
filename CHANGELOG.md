@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add global chapter sorting shared across titles and preserved in portable backups.
+
 ## 0.8.3
 
 - Migrate app preferences, library/reading/download metadata, and diagnostic logs to Room while preserving existing data and the portable backup format.

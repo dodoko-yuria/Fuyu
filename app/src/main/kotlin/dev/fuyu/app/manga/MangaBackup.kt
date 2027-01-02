@@ -145,7 +145,13 @@ internal class MangaBackup(
                     })
                 }
                 "fuyu_recommendation_preferences" -> mapOf("settings" to string("settings").also { JSONObject(it) })
-                "fuyu_reader_preferences" -> mapOf("settings" to string("settings").also { JSONObject(it) })
+                "fuyu_reader_preferences" -> buildMap<String, Any> {
+                    put("settings", string("settings").also { JSONObject(it) })
+                    if (section.has(GlobalChapterSortPreferences.KEY_NEWEST_FIRST)) {
+                        put(GlobalChapterSortPreferences.KEY_NEWEST_FIRST,
+                            section.getBoolean(GlobalChapterSortPreferences.KEY_NEWEST_FIRST))
+                    }
+                }
                 "fuyu_title_preferences", "fuyu_catalog_preferences" -> buildMap<String, Any> {
                     for (key in section.keys()) {
                         require(if (name == "fuyu_title_preferences") key.matches(Regex("[0-9a-f]{64}"))
@@ -209,7 +215,13 @@ internal class MangaBackup(
             data.filterKeys {
                 it != "fuyu_cover_backup" && it != "fuyu_source_profiles" && it !in relational
             }.forEach { (name, values) ->
-                check(write(name, values)) { "Could not save backup" }
+                val compatibleValues = if (name == "fuyu_reader_preferences" &&
+                    GlobalChapterSortPreferences.KEY_NEWEST_FIRST !in values
+                ) {
+                    values + (GlobalChapterSortPreferences.KEY_NEWEST_FIRST to
+                        prefs(name).getBoolean(GlobalChapterSortPreferences.KEY_NEWEST_FIRST, true))
+                } else values
+                check(write(name, compatibleValues)) { "Could not save backup" }
             }
             data["fuyu_shelf"]?.let { values ->
                 val array = JSONArray(values.getValue("entries") as String)

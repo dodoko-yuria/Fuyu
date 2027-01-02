@@ -85,6 +85,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val chapterSortNewestFirst by vm.chapterSortNewestFirst.collectAsStateWithLifecycle()
     val entry = entries.find { it.source == manga.source.name && it.id == manga.id }
     val favorite = entry?.favorite == true
     val read = entry?.completedChapters.orEmpty()
@@ -122,7 +123,7 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
         (translators.size < 2 || chapterTranslator(c) == activeTranslator) &&
             chapterLabel(c).contains(query.trim(), true) && matches(c.id, read, options.read) &&
             matches(c.id, marked, options.bookmarked) && matches(c.id, downloadedIds, options.downloaded)
-    }.let { if (options.reverse) it.asReversed() else it }
+    }.let { orderedChapters(it, chapterSortNewestFirst) }
     val gridSpan = chapterGridSpan(LocalConfiguration.current.screenWidthDp, LocalDensity.current.fontScale)
     var gridAnchor by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     fun captureGridAnchor() {
@@ -159,13 +160,13 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     BackHandler(enabled = selecting || searchOpen) {
         if (selecting) { selected = emptySet(); anchor = null } else { searchOpen = false; query = "" }
     }
-    LaunchedEffect(options.chapterGrid, gridSpan) {
+    LaunchedEffect(options.chapterGrid, chapterSortNewestFirst, gridSpan) {
         val saved = gridAnchor ?: return@LaunchedEffect
         val index = chapters.indexOfFirst { it.id == saved.first }
         if (index >= 0) listState.scrollToItem(chapterStart + if (options.chapterGrid) index / gridSpan else index, -saved.second)
         gridAnchor = null
     }
-    LaunchedEffect(query, options.reverse, options.read, options.downloaded, options.bookmarked, activeBranch, activeTranslator) {
+    LaunchedEffect(query, chapterSortNewestFirst, options.read, options.downloaded, options.bookmarked, activeBranch, activeTranslator) {
         selected = emptySet(); anchor = null
     }
     LaunchedEffect(chapters) { selected = selected.intersect(chapters.mapTo(hashSetOf()) { it.id }) }
@@ -363,15 +364,23 @@ internal fun FuyuMangaDetails(s: MangaState, vm: MangaViewModel, onBack: () -> U
     if (assign) CategoryAssignDialog(mangaKey(manga.source.name, manga.id), vm) { assign = false }
     if (filters) {
         var draft by remember { mutableStateOf(options) }
+        var draftNewestFirst by remember { mutableStateOf(chapterSortNewestFirst) }
         SortFilterDialog(onDismiss = { filters = false }, onConfirm = {
-            if (draft.chapterGrid != options.chapterGrid) captureGridAnchor()
-            updateOptions(draft); filters = false
-            if (draft.copy(chapterGrid = options.chapterGrid) != options) { selected = emptySet(); anchor = null }
+            val titleOptionsChanged = draft != options
+            val filtersChanged = draft.copy(chapterGrid = options.chapterGrid) != options
+            val sortChanged = draftNewestFirst != chapterSortNewestFirst
+            if (draft.chapterGrid != options.chapterGrid || sortChanged) captureGridAnchor()
+            if (titleOptionsChanged) updateOptions(draft)
+            if (sortChanged) vm.setChapterSortNewestFirst(draftNewestFirst)
+            filters = false
+            if (filtersChanged || sortChanged) { selected = emptySet(); anchor = null }
         }) {
             SortFilterRows(listOf(R.string.chapters_list, R.string.chapters_grid), if (draft.chapterGrid) 1 else 0) {
                 draft = draft.copy(chapterGrid = it == 1)
             }
-            SortFilterRows(listOf(R.string.history_newest, R.string.history_oldest), if (draft.reverse) 0 else 1) { draft = draft.copy(reverse = it == 0) }
+            SortFilterRows(listOf(R.string.history_newest, R.string.history_oldest), if (draftNewestFirst) 0 else 1) {
+                draftNewestFirst = it == 0
+            }
             TriStateFilter(R.string.title_read_filter, R.string.title_unread_filter, draft.read) { draft = draft.copy(read = it) }
             TriStateFilter(R.string.title_downloaded_filter, R.string.title_not_downloaded_filter, draft.downloaded) { draft = draft.copy(downloaded = it) }
             TriStateFilter(R.string.fuyu_bookmarks, R.string.fuyu_not_bookmarked, draft.bookmarked) { draft = draft.copy(bookmarked = it) }

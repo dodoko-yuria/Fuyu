@@ -16,9 +16,6 @@ import java.util.concurrent.Future
  * Reads stay synchronous from a process-local snapshot; Room writes are serialized off the UI thread.
  */
 internal object AppPreferences {
-    private const val META_SCOPE = "__fuyu_migrations"
-    private const val LEGACY_MIGRATION = "shared_preferences_v1"
-    private const val LEGACY_CLEANUP = "shared_preferences_cleanup_v1"
     private val lock = Any()
     private val writer = Executors.newSingleThreadExecutor()
     private val files = mutableMapOf<String, RoomPreferenceFile>()
@@ -27,49 +24,6 @@ internal object AppPreferences {
     private lateinit var privateDatabase: FuyuDatabase
     @Volatile private var initialValues: Map<String, Map<String, Any>> = emptyMap()
     private val privateNames = setOf("fuyu_cookie_paths", "fuyu_parser_preferences", "fuyu_source_sessions")
-
-    private val legacyNames = setOf(
-        "fuyu_auto_download_seen",
-        "fuyu_bookmarks",
-        "fuyu_catalog_preferences",
-        "fuyu_cookie_paths",
-        "fuyu_crash",
-        "fuyu_diagnostics",
-        "fuyu_download_format",
-        "fuyu_download_history",
-        "fuyu_downloads",
-        "fuyu_external_storage",
-        "fuyu_library_categories",
-        "fuyu_library_view",
-        "fuyu_manga_positions",
-        "fuyu_network",
-        "fuyu_new_sources",
-        "fuyu_onboarding",
-        "fuyu_opds",
-        "fuyu_overrides",
-        "fuyu_page_exports",
-        "fuyu_parser_preferences",
-        "fuyu_periodic_backup",
-        "fuyu_public_source_scores",
-        "fuyu_reader_preferences",
-        "fuyu_reading_stats",
-        "fuyu_recommendation_notices",
-        "fuyu_recommendation_preferences",
-        "fuyu_search",
-        "fuyu_shelf",
-        "fuyu_source_health",
-        "fuyu_source_sessions",
-        "fuyu_sources",
-        "fuyu_stale_tracks",
-        "fuyu_theme",
-        "fuyu_title_preferences",
-        "fuyu_title_queries",
-        "fuyu_ui_language",
-        "fuyu_updates",
-        "fuyu_widgets",
-        "reader_hidden_images",
-        "reader_pace",
-    )
 
     /** Must run before app components first read persistent settings. Safe to call more than once. */
     fun initialize(context: Context) {
@@ -80,30 +34,6 @@ internal object AppPreferences {
             val db = FuyuDatabase.get(app)
             val privateDb = FuyuDatabase.get(app, "fuyu-private.db")
             val loaded = runBlocking(Dispatchers.IO) {
-                suspend fun migrate(database: FuyuDatabase, names: Set<String>) {
-                    val dao = database.preferences()
-                    database.withTransaction {
-                        if (dao.value(META_SCOPE, LEGACY_MIGRATION) == null) {
-                            val old = names.flatMap { scope ->
-                                app.getSharedPreferences(scope, Context.MODE_PRIVATE).all.mapNotNull { (key, value) ->
-                                    value?.toRow(scope, key)
-                                }
-                            }
-                            dao.put(old + PreferenceRow(META_SCOPE, LEGACY_MIGRATION, "boolean", "true"))
-                        }
-                    }
-                }
-                migrate(db, legacyNames - privateNames)
-                migrate(privateDb, legacyNames.intersect(privateNames))
-                // Remove old XML only after the Room transaction (including its marker) succeeds.
-                if (db.preferences().value(META_SCOPE, LEGACY_CLEANUP) == null) {
-                    for (name in legacyNames) {
-                        check(app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()) {
-                            "Could not retire legacy preferences: $name"
-                        }
-                    }
-                    db.preferences().put(listOf(PreferenceRow(META_SCOPE, LEGACY_CLEANUP, "boolean", "true")))
-                }
                 (db.preferences().all() + privateDb.preferences().all()).asSequence()
                     .groupBy({ it.scope }, { it.key to it.toValue() })
                     .mapValues { (_, entries) -> entries.toMap() }
