@@ -558,13 +558,15 @@ class ReaderPerformanceUiTest {
             for (mode in MangaReaderMode.entries) {
                 instrumentation.runOnMainSync { f.vm.setMode(mode) }
                 SystemClock.sleep(600)
+                // In double-page layouts the exact screen center is the seam between two hit targets.
+                val menuX = f.x(if (mode == MangaReaderMode.DOUBLE_LTR || mode == MangaReaderMode.DOUBLE_RTL) .42f else .5f)
                 val visible = controlsVisible()
                 val page = f.vm.state.value.pageIndex
                 val taps = probeInt("tapCount")
                 val transforms = probeInt("transformCount")
-                tap(f.x(), f.y())
+                tap(menuX, f.y())
                 waitFor("first tap") { controlsVisible() != visible }
-                tap(f.x(), f.y())
+                tap(menuX, f.y())
                 waitFor("second tap") { controlsVisible() == visible }
                 assertEquals("$mode taps changed page", page, f.vm.state.value.pageIndex)
                 if (probe != null) {
@@ -589,12 +591,12 @@ class ReaderPerformanceUiTest {
                 SystemClock.sleep(600)
                 assertEquals("$mode scroll changed menu", visible, controlsVisible())
                 if (probe != null) assertEquals("$mode scroll became a tap", beforeScroll, probeInt("tapCount"))
-                tap(f.x(), f.y())
+                tap(menuX, f.y())
                 waitFor("menu toggled in $mode") { controlsVisible() != visible }
-                tap(f.x(), f.y())
+                tap(menuX, f.y())
                 waitFor("menu restored in $mode") { controlsVisible() == visible }
                 if (!controlsVisible()) {
-                    tap(f.x(), f.y())
+                    tap(menuX, f.y())
                     waitFor("chapter controls in $mode") { controlsVisible() }
                 }
                 fun goToChapter(description: String, chapter: MangaChapter) {

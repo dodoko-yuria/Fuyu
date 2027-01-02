@@ -241,6 +241,20 @@ class MangaWebtoonGeometryUiTest {
             if (!failed && edgesMatch(expected)) return
             SystemClock.sleep(120)
         }
-        assertTrue("Rendered tile pixels did not reach both screen edges: $expected", false)
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val bitmapSize = "${bitmap.width}x${bitmap.height}"
+        val pixels = try {
+            val center = bitmap.height / 2
+            (center - 2..center + 2).joinToString { y ->
+                val left = bitmap.getPixel(0, y)
+                val right = bitmap.getPixel(bitmap.width - 1, y)
+                "(${Color.red(left)},${Color.green(left)},${Color.blue(left)})/" +
+                    "(${Color.red(right)},${Color.green(right)},${Color.blue(right)})"
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        assertTrue("Rendered tile pixels did not reach both screen edges: $expected; " +
+            "failed=$failed, bitmap=$bitmapSize, edge RGB pairs=$pixels", false)
     }
 }
