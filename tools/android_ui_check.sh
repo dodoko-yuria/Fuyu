@@ -23,6 +23,7 @@ adb shell getprop ro.product.cpu.abi | tee -a evidence/device.txt
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$scale" 1
 done
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings get global animator_duration_scale | tee -a evidence/device.txt
 
 if [[ "${GITHUB_REF_NAME:-}" == android-ui/full-ui-* ]]; then

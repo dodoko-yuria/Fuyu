@@ -120,6 +120,19 @@ class ReaderPerformanceUiTest {
     }
 
     private fun tap(x: Float, y: Float): Long {
+        val immersivePrompt = node(text = "Got it") ?: node(text = "Понятно")
+        if (immersivePrompt != null) {
+            val bounds = Rect()
+            immersivePrompt.getBoundsInScreen(bounds)
+            injectTap(bounds.exactCenterX(), bounds.exactCenterY())
+            waitFor("system immersive prompt dismissal", timeout = 3_000) {
+                node(text = "Got it") == null && node(text = "Понятно") == null
+            }
+        }
+        return injectTap(x, y)
+    }
+
+    private fun injectTap(x: Float, y: Float): Long {
         val down = SystemClock.uptimeMillis()
         event(down, down, MotionEvent.ACTION_DOWN, x, y)
         SystemClock.sleep(35)
@@ -601,7 +614,9 @@ class ReaderPerformanceUiTest {
                 }
                 fun goToChapter(description: String, chapter: MangaChapter) {
                     waitFor("chapter button in $mode", details = {
-                        "chapter=${f.vm.state.value.chapter?.id}, " +
+                        "description='$description', target=${chapter.id}, " +
+                            "chapter=${f.vm.state.value.chapter?.id}, " +
+                            "chapters=${f.vm.state.value.manga?.chapters?.map { it.id }}, " +
                             "adjacent=${f.vm.adjacentChapter(if (description == uiText(R.string.manga_next_chapter)) 1 else -1)?.id}, " +
                             "controls=${controlsVisible()}, accessibility=${accessibilitySummary()}"
                     }) { node(description = description) != null }

@@ -254,7 +254,17 @@ class MangaWebtoonGeometryUiTest {
         } finally {
             bitmap.recycle()
         }
+        val strip = compose.onRoot().captureToImage().asAndroidBitmap()
+        val rightStrip = try {
+            val center = strip.height / 2
+            (maxOf(0, strip.width - 16) until strip.width).joinToString { x ->
+                val color = strip.getPixel(x, center)
+                "$x:${Color.red(color)},${Color.green(color)},${Color.blue(color)}"
+            }
+        } finally {
+            strip.recycle()
+        }
         assertTrue("Rendered tile pixels did not reach both screen edges: $expected; " +
-            "failed=$failed, bitmap=$bitmapSize, edge RGB pairs=$pixels", false)
+            "failed=$failed, bitmap=$bitmapSize, edge RGB pairs=$pixels, right strip=$rightStrip", false)
     }
 }
