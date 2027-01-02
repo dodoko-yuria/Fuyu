@@ -12,7 +12,6 @@ import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Relation
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
@@ -261,11 +260,7 @@ internal data class CrashReportRow(
 
 internal data class LibraryTitleWithProgress(
     @Embedded val title: LibraryTitleRow,
-    @Relation(
-        parentColumns = ["scope", "source_name", "manga_id"],
-        entityColumns = ["scope", "source_name", "manga_id"],
-    )
-    val completed: List<LibraryReadChapterRow>,
+    @ColumnInfo(name = "completed_chapter_id") val completedChapterId: Long?,
 )
 
 @Dao
@@ -291,8 +286,18 @@ internal interface PreferenceDao {
 
 @Dao
 internal interface LibraryDao {
-    @Transaction
-    @Query("SELECT * FROM library_titles WHERE scope = :scope ORDER BY source_name, manga_id")
+    @Query(
+        """
+        SELECT library_titles.*, library_read_chapters.chapter_id AS completed_chapter_id
+        FROM library_titles
+        LEFT JOIN library_read_chapters
+            ON library_titles.scope = library_read_chapters.scope
+            AND library_titles.source_name = library_read_chapters.source_name
+            AND library_titles.manga_id = library_read_chapters.manga_id
+        WHERE library_titles.scope = :scope
+        ORDER BY library_titles.source_name, library_titles.manga_id, library_read_chapters.chapter_id
+        """,
+    )
     suspend fun all(scope: String): List<LibraryTitleWithProgress>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

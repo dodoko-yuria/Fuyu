@@ -117,7 +117,14 @@ internal class MangaShelf(context: Context) {
 
     private fun readEntries(): List<ShelfEntry> {
         check(AppPreferences.awaitWrites()) { "Could not wait for library writes" }
-        return runBlocking(Dispatchers.IO) { dao.all(scope).map { it.toEntry() } }
+        return runBlocking(Dispatchers.IO) {
+            dao.all(scope)
+                .groupBy { it.title.sourceName to it.title.mangaId }
+                .values
+                .map { rows ->
+                    rows.first().toEntry(rows.mapNotNull { it.completedChapterId }.toSet())
+                }
+        }
     }
 
     private fun ShelfEntry.toRow() = LibraryTitleRow(
@@ -131,7 +138,7 @@ internal class MangaShelf(context: Context) {
         LibraryReadChapterRow(scope, source, id, chapterId)
     }
 
-    private fun LibraryTitleWithProgress.toEntry(): ShelfEntry {
+    private fun LibraryTitleWithProgress.toEntry(completedChapters: Set<Long>): ShelfEntry {
         val authors = runCatching {
             val array = JSONArray(title.authors)
             (0 until array.length()).mapTo(linkedSetOf()) { array.getString(it) }
@@ -141,7 +148,7 @@ internal class MangaShelf(context: Context) {
             title = title.title, cover = title.cover, largeCover = title.largeCover, authors = authors,
             favorite = title.favorite, lastRead = title.lastRead, addedAt = title.addedAt,
             chapterCount = title.chapterCount,
-            completedChapters = completed.mapTo(linkedSetOf()) { it.chapterId },
+            completedChapters = completedChapters,
             publicationState = title.publicationState, contentRating = title.contentRating,
         )
     }
