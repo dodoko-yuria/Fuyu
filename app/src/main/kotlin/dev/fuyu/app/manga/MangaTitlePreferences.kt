@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import org.json.JSONObject
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -68,7 +70,7 @@ internal fun chapterNeighbors(chapters: List<MangaChapter>, chapter: MangaChapte
 }
 
 internal class MangaTitlePreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_title_preferences", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_title_preferences")
     fun copyIfAbsent(from: Manga, to: Manga) {
         if (prefs.contains(mangaKey(from.source.name, from.id)) && !prefs.contains(mangaKey(to.source.name, to.id))) {
             save(to.source.name, to.id, get(from.source.name, from.id).copy(branch = null, translator = null))

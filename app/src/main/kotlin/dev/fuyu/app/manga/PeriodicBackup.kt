@@ -2,6 +2,8 @@
 // Periodic backup workflow adapted from Kotatsu-Redo's periodic backup module.
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
@@ -29,7 +31,7 @@ internal data class PeriodicBackupSettings(val enabled: Boolean = false, val tre
 internal class PeriodicBackup(private val context: Context, private val backup: MangaBackup) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
-    private val prefs = app.getSharedPreferences("fuyu_periodic_backup", Context.MODE_PRIVATE)
+    private val prefs = app.roomPreferences("fuyu_periodic_backup")
     private fun owned(): List<String> = runCatching {
         val a = JSONArray(prefs.getString("owned", "[]"))
         (0 until a.length()).map { a.getString(it) }

@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.fuyu.app.data.AppPreferences
+import dev.fuyu.app.data.ScopedRoomPreferencesContext
+import dev.fuyu.app.data.roomPreferences
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,10 +16,10 @@ class ReadingStatsUpgradeTest {
     @Test fun v031BucketsSurviveReloadMergeAndDeletion() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "fuyu_stats_test_${System.nanoTime()}"
-        val isolated = object : ContextWrapper(app) {
-            override fun getSharedPreferences(n: String, mode: Int) = super.getSharedPreferences(name, mode)
+        val isolated = object : ContextWrapper(app), ScopedRoomPreferencesContext {
+            override val roomPreferencePrefix = "$name:"
         }
-        val prefs = isolated.getSharedPreferences("fuyu_reading_stats", Context.MODE_PRIVATE)
+        val prefs = isolated.roomPreferences("fuyu_reading_stats")
         val a = "a".repeat(64)
         val b = "b".repeat(64)
         val old = """{"2024-02-29:$a":{"day":"2024-02-29","key":"$a","title":"Same","millis":30000,"chapters":1},"2024-02-29:$b":{"day":"2024-02-29","key":"$b","title":"Same","millis":30000,"chapters":2}}"""
@@ -42,7 +45,7 @@ class ReadingStatsUpgradeTest {
             stats.reload()
             assertTrue(stats.entries.value.isEmpty())
         } finally {
-            app.deleteSharedPreferences(name)
+            AppPreferences.clearScopedDataForTests(isolated)
         }
     }
 }

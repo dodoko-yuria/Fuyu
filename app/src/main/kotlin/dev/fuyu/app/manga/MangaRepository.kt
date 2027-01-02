@@ -92,7 +92,7 @@ internal class MangaRepository(context: Context, private val networkEnabled: Boo
     val shelf = MangaShelf(context)
     val categories = LibraryCategories(context)
     val migration = MangaMigration(this)
-    val backup = MangaBackup(context, shelf, categories, bookmarks, updates, overrides, readingStats,
+    val backup = MangaBackup(context, shelf, categories, positions, bookmarks, updates, overrides, readingStats,
         onRestored = { opds.reload() }) { sourceSelection }
     val periodicBackup = PeriodicBackup(context, backup)
     val canLoadSourceIcons get() = networkEnabled

@@ -7,6 +7,9 @@ import android.content.SharedPreferences
 import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.fuyu.app.data.AppPreferences
+import dev.fuyu.app.data.ScopedRoomPreferencesContext
+import dev.fuyu.app.data.roomPreferences
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
@@ -25,8 +28,9 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /** Each test owns its files and preferences. Production data is never cleared. */
-internal class PortTestContext(base: Context) : ContextWrapper(base), Closeable {
-    private val prefix = "port-test-${UUID.randomUUID()}"
+internal class PortTestContext(base: Context) : ContextWrapper(base), Closeable, ScopedRoomPreferencesContext {
+    private val prefix = "port-test-${UUID.randomUUID()}:"
+    override val roomPreferencePrefix get() = prefix
     private val root = File(base.cacheDir, prefix).apply { mkdirs() }
     private val names = mutableSetOf<String>()
     override fun getApplicationContext(): Context = this
@@ -37,6 +41,7 @@ internal class PortTestContext(base: Context) : ContextWrapper(base), Closeable 
         return super.getSharedPreferences("$prefix-$name", mode)
     }
     override fun close() {
+        AppPreferences.clearScopedDataForTests(this)
         names.forEach { baseContext.deleteSharedPreferences("$prefix-$it") }
         root.deleteRecursively()
     }
@@ -80,7 +85,7 @@ class KotatsuPortIntegrationTest {
             .putString("fixture", "old-link").commit()
         ctx.getSharedPreferences("fuyu_shiki_vault", Context.MODE_PRIVATE).edit()
             .putString("fixture", "old-token").commit()
-        val recommendations = ctx.getSharedPreferences("fuyu_recommendation_preferences", Context.MODE_PRIVATE)
+        val recommendations = ctx.roomPreferences("fuyu_recommendation_preferences")
         recommendations.edit().putString(
             "settings",
             """{"catalogs":["AniList","Shikimori","MangaUpdates"],"hidden":["shikimori:42","anilist:7"]}""",
@@ -101,8 +106,8 @@ class KotatsuPortIntegrationTest {
     @Test fun selectionDomainsAndLegacyMigration() = context().use { ctx ->
         val repo = MangaRepository(ctx, networkEnabled = false)
         val a = repo.sources[0]; val b = repo.sources[1]
-        ctx.getSharedPreferences("fuyu_sources", 0).edit().putStringSet("pinned", setOf(a.name, b.name)).commit()
-        ctx.getSharedPreferences("fuyu_search", 0).edit().putStringSet("sources", setOf(a.name)).commit()
+        ctx.roomPreferences("fuyu_sources").edit().putStringSet("pinned", setOf(a.name, b.name)).commit()
+        ctx.roomPreferences("fuyu_search").edit().putStringSet("sources", setOf(a.name)).commit()
         val selection = repo.sourceSelection
         assertEquals(setOf(a.name), selection.enabled.value)
         assertEquals(setOf(b.name), selection.pending.value)

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,7 +34,7 @@ internal data class CatalogPreferences(
 }
 
 internal class MangaCatalogPreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_catalog_preferences", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_catalog_preferences")
     fun get(source: String): CatalogPreferences = runCatching {
         val o = JSONObject(prefs.getString(source, "{}") ?: "{}")
         fun set(key: String): Set<String> = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapTo(hashSetOf()) { a.getString(it) } }.orEmpty()

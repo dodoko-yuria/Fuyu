@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import org.json.JSONArray
 
@@ -17,8 +19,8 @@ internal fun <T> randomCatalogItem(items: List<T>, random: kotlin.random.Random 
 
 /** Search scopes are independent of reading history and source selection. */
 internal class SearchHistory(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_title_queries", Context.MODE_PRIVATE)
-    private val legacy = context.getSharedPreferences("fuyu_search", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_title_queries")
+    private val legacy = context.roomPreferences("fuyu_search")
     private fun scope(source: String?) = searchScopeKey(source)
     @Synchronized fun list(source: String?): List<String> {
         val key = scope(source)

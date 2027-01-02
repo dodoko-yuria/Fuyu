@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -79,7 +81,7 @@ internal fun FuyuLibrary(vm: MangaViewModel, root: @Composable (content: @Compos
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::importLocalFolder) }
     val importArchive = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importLocalArchive) }
-    val prefs = remember(context) { context.getSharedPreferences("fuyu_library_view", 0) }
+    val prefs = remember(context) { context.roomPreferences("fuyu_library_view") }
     val cats by vm.categories.collectAsStateWithLifecycle()
     val allEntries by vm.entries.collectAsStateWithLifecycle()
     val busy by vm.checking.collectAsStateWithLifecycle()

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.AppPreferences
+import dev.fuyu.app.data.MangaDownloadRow
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
@@ -42,7 +47,9 @@ internal data class MangaDownload(
 internal class MangaDownloads(context: Context) {
     private val directory = File(context.filesDir, "fuyu_downloads")
     private val archiveCache = File(context.cacheDir, "fuyu_download_archive")
-    private val formatPrefs = context.getSharedPreferences("fuyu_download_format", Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val scope = AppPreferences.preferenceScope(context)
+    private val formatPrefs = context.roomPreferences("fuyu_download_format")
     var format: DownloadFormat
         get() = if (formatPrefs.getString("format", null) == "CBZ") DownloadFormat.CBZ else DownloadFormat.FOLDER
         set(value) { formatPrefs.edit().putString("format", value.name).apply() }
@@ -52,13 +59,67 @@ internal class MangaDownloads(context: Context) {
         private set
     private val pageNames = java.util.concurrent.ConcurrentHashMap<String, Map<Long, String>>()
     val external = MangaExternalStorage(context)
-    private val prefs = context.getSharedPreferences("fuyu_downloads", Context.MODE_PRIVATE)
-    private fun load(): List<MangaDownload> = runCatching {
-        val array = JSONArray(prefs.getString("entries", "[]"))
-        (0 until array.length()).mapNotNull { i ->
-            runCatching { MangaDownload.from(array.getJSONObject(i)) }.getOrNull()
-        }.distinctBy { it.key }
-    }.getOrDefault(emptyList())
+    private val prefs = context.roomPreferences("fuyu_downloads")
+    private val migrations = context.roomPreferences("__fuyu_migrations")
+    private val dao = AppPreferences.database(app).mangaDownloads()
+    private fun legacy(raw: String): Pair<List<MangaDownload>, Boolean> {
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList<MangaDownload>() to false
+        var complete = true
+        val entries = (0 until array.length()).mapNotNull { index ->
+            runCatching { MangaDownload.from(array.getJSONObject(index)) }.getOrElse {
+                complete = false
+                null
+            }
+        }
+        return entries.distinctBy { it.key } to complete
+    }
+
+    private fun load(): List<MangaDownload> {
+        if (!migrations.getBoolean("downloads_relational_v1", false)) {
+            val raw = prefs.getString("entries", "[]") ?: "[]"
+            val (old, fullyParsed) = legacy(raw)
+            check(AppPreferences.commitDatabaseWrite {
+                dao.replace(scope, old.mapIndexed { index, item -> item.toRow(index) })
+            }) { "Could not migrate download metadata to Room" }
+            check(migrations.edit().putBoolean("downloads_relational_v1", true).commit()) {
+                "Could not mark download migration complete"
+            }
+            if (fullyParsed) {
+                check(prefs.edit().remove("entries").commit()) { "Could not retire the old download index" }
+            }
+        }
+        check(AppPreferences.awaitWrites()) { "Could not wait for download-index writes" }
+        return runBlocking(kotlinx.coroutines.Dispatchers.IO) { dao.all(scope).map(::fromRow) }
+    }
+
+    private fun MangaDownload.toRow(position: Int) = MangaDownloadRow(
+        scope = scope,
+        downloadKey = key,
+        sourceName = entry.source,
+        mangaId = entry.id,
+        chapterId = chapterId,
+        chapterUrl = chapterUrl,
+        chapterTitle = chapterTitle,
+        pages = pages,
+        bytes = bytes,
+        time = time,
+        externalFolder = externalFolder,
+        format = format.name,
+        sortOrder = position,
+        entryJson = entry.json().toString(),
+    )
+
+    private fun fromRow(row: MangaDownloadRow) = MangaDownload(
+        entry = ShelfEntry.from(JSONObject(row.entryJson)),
+        chapterId = row.chapterId,
+        chapterUrl = row.chapterUrl,
+        chapterTitle = row.chapterTitle,
+        pages = row.pages,
+        bytes = row.bytes,
+        time = row.time,
+        externalFolder = row.externalFolder,
+        format = DownloadFormat.entries.find { it.name == row.format } ?: DownloadFormat.FOLDER,
+    )
     private val _entries = MutableStateFlow(load())
     val entries = _entries.asStateFlow()
     @Volatile private var chapterIndex = index(_entries.value)
@@ -67,12 +128,17 @@ internal class MangaDownloads(context: Context) {
     }
 
     private fun save(list: List<MangaDownload>) {
-        check(prefs.edit().putString("entries", JSONArray().apply { list.forEach { put(it.json()) } }.toString()).commit()) {
+        val unique = list.distinctBy { it.key }
+        val rows = unique.mapIndexed { index, item -> item.toRow(index) }
+        check(AppPreferences.commitDatabaseWrite { dao.replace(scope, rows) }) {
             "Could not save download index"
         }
-        chapterIndex = index(list)
-        _entries.value = list
+        chapterIndex = index(unique)
+        _entries.value = unique
     }
+
+    @Synchronized
+    fun replaceEntries(entries: List<MangaDownload>) = save(entries)
 
     private fun find(chapter: MangaChapter) = chapterIndex[Triple(chapter.source.name, chapter.id, chapter.url)]
 

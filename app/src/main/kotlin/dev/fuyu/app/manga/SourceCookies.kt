@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import android.webkit.CookieManager
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Store only visited paths so a domain's cookies can be expired at their original paths. */
 internal class SourceCookies(context: Context) {
     private val app = context.applicationContext
-    private val prefs = context.getSharedPreferences("fuyu_cookie_paths", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_cookie_paths")
     fun visited(url: String) {
         val parsed = url.toHttpUrlOrNull() ?: return
         val paths = prefs.getStringSet(parsed.host, emptySet()).orEmpty().toMutableSet()

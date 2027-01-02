@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -21,6 +20,7 @@ import dev.fuyu.app.UiLanguage
 import dev.fuyu.app.data.AppThemePrefs
 import dev.fuyu.app.data.THEME_LIGHT
 import dev.fuyu.app.data.THEME_AMOLED
+import dev.fuyu.app.data.roomPreferences
 import dev.fuyu.app.manga.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import dev.fuyu.app.uiText
@@ -97,12 +97,13 @@ class FullUiAuditTest {
     @Test fun captureSettingsRoutes() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("fullUiAudit") == "true")
         val language = InstrumentationRegistry.getArguments().getString("auditLocale") ?: "ru"
-        context.getSharedPreferences("fuyu_ui_language", Context.MODE_PRIVATE).edit().putString("language", language).commit()
-        context.getSharedPreferences("fuyu_onboarding", Context.MODE_PRIVATE).edit().putBoolean("finished", true).commit()
+        context.roomPreferences("fuyu_ui_language").edit().putString("language", language).commit()
+        context.roomPreferences("fuyu_onboarding").edit().putBoolean("finished", true).commit()
         UiLanguage.init(context)
         val theme = AppThemePrefs(context).apply { setSchedule(false); setMaterialYou(false); setMode(if (variant == "en-amoled") THEME_AMOLED else THEME_LIGHT) }
         val candidate = context.resources.getIdentifier("port_updates", "string", context.packageName) != 0
-        val sources = MangaRepository(context).sources
+        val repository = MangaRepository(context)
+        val sources = repository.sources
         if (candidate) {
             val cover = File(context.cacheDir, "audit-cover.png")
             val bitmap = Bitmap.createBitmap(160, 240, Bitmap.Config.ARGB_8888)
@@ -123,10 +124,8 @@ class FullUiAuditTest {
                 item
             }
             bitmap.recycle()
-            context.getSharedPreferences("fuyu_downloads", Context.MODE_PRIVATE).edit()
-                .putString("entries", JSONArray(downloads.map { it.json() }).toString()).commit()
+            repository.downloads.replaceEntries(downloads)
         }
-        val repository = MangaRepository(context)
         val vm = MangaViewModel(repository)
         compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
         compose.setContent { FuyuTheme(theme) { FuyuHome(theme, vm = vm) } }

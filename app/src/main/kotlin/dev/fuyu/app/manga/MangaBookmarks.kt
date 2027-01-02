@@ -2,9 +2,15 @@
 // Page identity and backup fields adapted from Kotatsu-Redo Bookmark and BookmarkBackup.
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.AppPreferences
+import dev.fuyu.app.data.MangaBookmarkRow
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -51,12 +57,74 @@ internal fun transferBookmark(mark: MangaBookmark, destination: ShelfEntry, chap
 internal fun bookmarkBackupEntry(entry: ShelfEntry) = entry.copy(cover = null, largeCover = null)
 
 internal class MangaBookmarks(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_bookmarks", Context.MODE_PRIVATE)
-    private fun load(): List<MangaBookmark> = runCatching { parse(prefs.getString("entries", "[]") ?: "[]") }
-        .getOrDefault(emptyList())
+    private val app = context.applicationContext
+    private val scope = AppPreferences.preferenceScope(context)
+    private val prefs = context.roomPreferences("fuyu_bookmarks")
+    private val migrations = context.roomPreferences("__fuyu_migrations")
+    private val dao = AppPreferences.database(app).bookmarks()
+
+    private fun parseLegacy(raw: String): Pair<List<MangaBookmark>, Boolean> {
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList<MangaBookmark>() to false
+        var complete = true
+        val entries = (0 until array.length()).mapNotNull { index ->
+            runCatching { MangaBookmark.from(array.getJSONObject(index)) }.getOrElse {
+                complete = false
+                null
+            }
+        }
+        return entries.distinctBy { it.key } to complete
+    }
+
+    private fun load(): List<MangaBookmark> {
+        if (!migrations.getBoolean("bookmarks_relational_v1", false)) {
+            val raw = prefs.getString("entries", "[]") ?: "[]"
+            val (parsed, fullyParsed) = parseLegacy(raw)
+            check(AppPreferences.commitDatabaseWrite { dao.replace(scope, parsed.mapIndexed { index, mark -> mark.toRow(index) }) }) {
+                "Could not migrate bookmarks to Room"
+            }
+            check(migrations.edit().putBoolean("bookmarks_relational_v1", true).commit()) {
+                "Could not mark bookmark migration complete"
+            }
+            if (fullyParsed) {
+                check(prefs.edit().remove("entries").commit()) { "Could not retire the old bookmark snapshot" }
+            }
+        }
+        return readBookmarks()
+    }
+
+    private fun readBookmarks(): List<MangaBookmark> {
+        check(AppPreferences.awaitWrites()) { "Could not wait for bookmark writes" }
+        return runBlocking(Dispatchers.IO) { dao.all(scope).map(::fromRow) }
+    }
+
+    private fun MangaBookmark.toRow(position: Int) = MangaBookmarkRow(
+        scope = scope,
+        bookmarkKey = key,
+        sourceName = entry.source,
+        mangaId = entry.id,
+        chapterId = chapterId,
+        chapterTitle = chapterTitle,
+        pageId = pageId,
+        pageIndex = pageIndex,
+        offset = offset,
+        createdAt = createdAt,
+        sortOrder = position,
+        entryJson = entry.json().toString(),
+    )
+
+    private fun fromRow(row: MangaBookmarkRow) = MangaBookmark(
+        entry = ShelfEntry.from(JSONObject(row.entryJson)),
+        chapterId = row.chapterId,
+        chapterTitle = row.chapterTitle,
+        pageId = row.pageId,
+        pageIndex = row.pageIndex,
+        offset = row.offset,
+        createdAt = row.createdAt,
+    )
+
     private val _entries = MutableStateFlow(load())
     val entries = _entries.asStateFlow()
-    @Synchronized fun reload() { _entries.value = load() }
+    @Synchronized fun reload() { _entries.value = readBookmarks() }
 
     @Synchronized fun toggle(manga: Manga, chapter: MangaChapter) =
         toggle(MangaBookmark(ShelfEntry.from(manga, false, 0), chapter.id, chapter.title.orEmpty(),
@@ -86,10 +154,14 @@ internal class MangaBookmarks(context: Context) {
     }
 
     private fun save(entries: List<MangaBookmark>) {
-        val array = JSONArray().apply { entries.forEach { put(it.json()) } }
-        check(prefs.edit().putString("entries", array.toString()).commit()) { "Could not save bookmarks" }
-        _entries.value = entries
+        val unique = entries.distinctBy { it.key }
+        val rows = unique.mapIndexed { index, mark -> mark.toRow(index) }
+        check(AppPreferences.commitDatabaseWrite { dao.replace(scope, rows) }) { "Could not save bookmarks" }
+        _entries.value = unique
     }
+
+    @Synchronized
+    fun restore(entries: List<MangaBookmark>) = save(entries)
 
     companion object {
         fun parse(raw: String): List<MangaBookmark> {

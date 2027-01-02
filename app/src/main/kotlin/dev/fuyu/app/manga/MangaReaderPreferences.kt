@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,7 +41,7 @@ internal fun tapZone(x: Float, y: Float): Int =
     (y.coerceIn(0f, .9999f) * 3).toInt() * 3 + (x.coerceIn(0f, .9999f) * 3).toInt()
 
 internal class MangaReaderPreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_reader_preferences", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_reader_preferences")
     fun get(): ReaderPreferences = runCatching {
         val o = JSONObject(prefs.getString("settings", "{}") ?: "{}")
         fun set(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapTo(hashSetOf()) { a.getString(it) } }.orEmpty()

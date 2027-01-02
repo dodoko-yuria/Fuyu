@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -53,7 +55,7 @@ internal data class MangaOverride(
 internal class MangaOverrides(context: Context) {
     private val app = context.applicationContext
     private val directory = File(app.filesDir, "fuyu_covers")
-    private val prefs = app.getSharedPreferences("fuyu_overrides", Context.MODE_PRIVATE)
+    private val prefs = app.roomPreferences("fuyu_overrides")
 
     private fun load(): Map<String, MangaOverride> = runCatching {
         val json = JSONObject(prefs.getString("entries", "{}") ?: "{}")

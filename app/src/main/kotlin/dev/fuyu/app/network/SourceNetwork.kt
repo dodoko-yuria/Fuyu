@@ -1,5 +1,7 @@
 package dev.fuyu.app.network
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.CookieJar
@@ -32,7 +34,7 @@ enum class SourceDns(val id: String, val title: String, val endpoint: String?, v
 }
 
 class SourceNetwork(context: Context) {
-    val prefs = context.getSharedPreferences("fuyu_network", Context.MODE_PRIVATE)
+    val prefs = context.roomPreferences("fuyu_network")
 
     companion object {
         fun decodeCertificate(bytes: ByteArray): java.security.cert.X509Certificate =

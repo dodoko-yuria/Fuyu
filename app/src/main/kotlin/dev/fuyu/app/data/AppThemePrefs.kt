@@ -15,7 +15,7 @@ const val DEFAULT_ACCENT: Int = 0xFF2196F3.toInt()
 
 /** Оформление всего приложения (не читалки): тема, Material You и свой акцентный цвет. */
 class AppThemePrefs(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_theme", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_theme")
 
     private val _mode = MutableStateFlow(prefs.getString("mode", THEME_SYSTEM) ?: THEME_SYSTEM)
     /** THEME_SYSTEM, THEME_LIGHT, THEME_DARK или THEME_AMOLED (тёмная с чёрным фоном). */

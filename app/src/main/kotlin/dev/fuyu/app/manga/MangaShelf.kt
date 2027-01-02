@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.AppPreferences
+import dev.fuyu.app.data.LibraryReadChapterRow
+import dev.fuyu.app.data.LibraryTitleRow
+import dev.fuyu.app.data.LibraryTitleWithProgress
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -71,22 +79,99 @@ internal data class ShelfEntry(
 
 /** Stores manga metadata only. Page positions live in MangaPositions. */
 internal class MangaShelf(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_shelf", Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val scope = AppPreferences.preferenceScope(context)
+    private val prefs = context.roomPreferences("fuyu_shelf")
+    private val migrations = context.roomPreferences("__fuyu_migrations")
+    private val dao = AppPreferences.database(app).library()
     private val _entries = MutableStateFlow(load())
     val entries = _entries.asStateFlow()
 
-    private fun load(): List<ShelfEntry> = runCatching {
-        val array = JSONArray(prefs.getString("entries", "[]"))
-        (0 until array.length()).mapNotNull { i ->
-            runCatching { ShelfEntry.from(array.getJSONObject(i)) }.getOrNull()
-        }.distinctBy { it.key }
-    }.getOrDefault(emptyList())
+    private fun load(): List<ShelfEntry> {
+        if (!migrations.getBoolean("library_relational_v1", false)) {
+            var fullyParsed = true
+            val legacy = runCatching {
+                val array = JSONArray(prefs.getString("entries", "[]"))
+                (0 until array.length()).mapNotNull { i ->
+                    runCatching { ShelfEntry.from(array.getJSONObject(i)) }.getOrElse {
+                        fullyParsed = false
+                        null
+                    }
+                }.distinctBy { it.key }
+            }.getOrElse {
+                fullyParsed = false
+                emptyList()
+            }
+            check(AppPreferences.commitDatabaseWrite {
+                dao.replaceAll(scope, legacy.map(ShelfEntry::toRow), legacy.flatMap(ShelfEntry::completedRows))
+            }) { "Could not migrate the library to Room" }
+            check(migrations.edit().putBoolean("library_relational_v1", true).commit()) {
+                "Could not mark the library migration complete"
+            }
+            if (fullyParsed) {
+                check(prefs.edit().remove("entries").commit()) { "Could not retire the old library snapshot" }
+            }
+        }
+        return readEntries()
+    }
+
+    private fun readEntries(): List<ShelfEntry> {
+        check(AppPreferences.awaitWrites()) { "Could not wait for library writes" }
+        return runBlocking(Dispatchers.IO) { dao.all(scope).map { it.toEntry() } }
+    }
+
+    private fun ShelfEntry.toRow() = LibraryTitleRow(
+        scope = scope, sourceName = source, mangaId = id, url = url, publicUrl = publicUrl, title = title,
+        cover = cover, largeCover = largeCover, authors = JSONArray(authors.toList()).toString(),
+        favorite = favorite, lastRead = lastRead, addedAt = addedAt, chapterCount = chapterCount,
+        publicationState = publicationState, contentRating = contentRating,
+    )
+
+    private fun ShelfEntry.completedRows() = completedChapters.map { chapterId ->
+        LibraryReadChapterRow(scope, source, id, chapterId)
+    }
+
+    private fun LibraryTitleWithProgress.toEntry(): ShelfEntry {
+        val authors = runCatching {
+            val array = JSONArray(title.authors)
+            (0 until array.length()).mapTo(linkedSetOf()) { array.getString(it) }
+        }.getOrDefault(emptySet())
+        return ShelfEntry(
+            source = title.sourceName, id = title.mangaId, url = title.url, publicUrl = title.publicUrl,
+            title = title.title, cover = title.cover, largeCover = title.largeCover, authors = authors,
+            favorite = title.favorite, lastRead = title.lastRead, addedAt = title.addedAt,
+            chapterCount = title.chapterCount,
+            completedChapters = completed.mapTo(linkedSetOf()) { it.chapterId },
+            publicationState = title.publicationState, contentRating = title.contentRating,
+        )
+    }
+
+    private fun persist(entry: ShelfEntry) {
+        val row = entry.toRow()
+        val completed = entry.completedRows()
+        AppPreferences.enqueueDatabaseWrite { dao.put(row, completed) }
+    }
+
+    private fun persistAll(entries: List<ShelfEntry>, wait: Boolean = false) {
+        val titles = entries.map(ShelfEntry::toRow)
+        val completed = entries.flatMap(ShelfEntry::completedRows)
+        val write: suspend () -> Unit = { dao.replaceAll(scope, titles, completed) }
+        if (wait) check(AppPreferences.commitDatabaseWrite(write)) { "Could not save library" }
+        else AppPreferences.enqueueDatabaseWrite(write)
+    }
+
+    @Synchronized
+    fun replaceAll(entries: List<ShelfEntry>) {
+        val unique = entries.distinctBy { it.key }
+        persistAll(unique, wait = true)
+        _entries.value = unique
+    }
 
     fun isFavorite(manga: Manga): Boolean = _entries.value.any {
         it.source == manga.source.name && it.id == manga.id && it.favorite
     }
 
-    @Synchronized fun reload() { _entries.value = load() }
+    @Synchronized fun reload() { _entries.value = readEntries() }
 
     @Synchronized
     fun toggleFavorite(manga: Manga): Boolean {
@@ -101,9 +186,9 @@ internal class MangaShelf(context: Context) {
     @Synchronized
     fun removeFavorite(key: String) {
         val previous = _entries.value.find { it.key == key && it.favorite } ?: return
-        val next = _entries.value.map { if (it.key == key) previous.copy(favorite = false) else it }
-        prefs.edit().putString("entries", JSONArray().apply { next.forEach { put(it.json()) } }.toString()).apply()
-        _entries.value = next
+        val updated = previous.copy(favorite = false)
+        _entries.value = _entries.value.map { if (it.key == key) updated else it }
+        persist(updated)
     }
 
     @Synchronized
@@ -147,8 +232,8 @@ internal class MangaShelf(context: Context) {
             else if (entry.favorite || entry.completedChapters.isNotEmpty()) entry.copy(lastRead = 0)
             else null
         }
-        prefs.edit().putString("entries", JSONArray().apply { next.forEach { put(it.json()) } }.toString()).apply()
         _entries.value = next
+        persistAll(next)
     }
 
     @Synchronized
@@ -177,8 +262,7 @@ internal class MangaShelf(context: Context) {
     @Synchronized fun removeMigrated(key: String) = persistMigration(_entries.value.filterNot { it.key == key })
 
     private fun persistMigration(next: List<ShelfEntry>) {
-        val json = JSONArray().apply { next.forEach { put(it.json()) } }.toString()
-        check(prefs.edit().putString("entries", json).commit()) { "Could not save library" }
+        persistAll(next, wait = true)
         _entries.value = next
     }
 
@@ -195,8 +279,7 @@ internal class MangaShelf(context: Context) {
             completedChapters = if (chapters == null) completedChapters else completedChapters.intersect(chapters),
         )
         val next = _entries.value.filterNot { it.key == entry.key } + entry
-        val serialized = JSONArray().apply { next.forEach { put(it.json()) } }.toString()
-        prefs.edit().putString("entries", serialized).apply()
         _entries.value = next
+        persist(entry)
     }
 }

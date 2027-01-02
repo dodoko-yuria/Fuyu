@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
+import dev.fuyu.app.data.roomPreferences
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -43,7 +45,7 @@ import java.util.Locale
 @Composable
 internal fun FuyuHistory(vm: MangaViewModel, root: @Composable (content: @Composable () -> Unit) -> Unit, onSources: () -> Unit, onGlobalSearch: () -> Unit) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("fuyu_library_view", 0) }
+    val prefs = remember(context) { context.roomPreferences("fuyu_library_view") }
     val all by vm.entries.collectAsStateWithLifecycle()
     var columns by remember { mutableIntStateOf(prefs.getInt("columns", 0).coerceIn(0, 6)) }
     var listMode by remember { mutableStateOf(prefs.getBoolean("list", false)) }

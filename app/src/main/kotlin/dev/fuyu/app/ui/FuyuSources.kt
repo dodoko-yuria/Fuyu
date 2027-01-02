@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
+import dev.fuyu.app.data.roomPreferences
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -76,7 +78,7 @@ internal fun FuyuSources(vm: MangaViewModel, root: @Composable (content: @Compos
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val prefs = remember(context) { context.getSharedPreferences("fuyu_sources", 0) }
+    val prefs = remember(context) { context.roomPreferences("fuyu_sources") }
     val enabled by vm.sourceSelection.enabled.collectAsStateWithLifecycle()
     val pending by vm.sourceSelection.pending.collectAsStateWithLifecycle()
     val ranked by vm.sourceSelection.rankLocally.collectAsStateWithLifecycle()

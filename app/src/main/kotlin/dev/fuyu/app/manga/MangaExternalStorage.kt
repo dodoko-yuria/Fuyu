@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -14,7 +16,7 @@ import java.util.UUID
 internal class MangaExternalStorage(context: Context) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
-    private val prefs = app.getSharedPreferences("fuyu_external_storage", Context.MODE_PRIVATE)
+    private val prefs = app.roomPreferences("fuyu_external_storage")
     private val cache = File(app.cacheDir, "fuyu_external_pages")
     val tree: String? get() = prefs.getString("tree", null)
 

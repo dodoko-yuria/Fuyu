@@ -4,6 +4,9 @@ package dev.fuyu.app.manga
 import android.net.ConnectivityManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.fuyu.app.data.AppPreferences
+import dev.fuyu.app.data.ScopedRoomPreferencesContext
+import dev.fuyu.app.data.roomPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -58,7 +61,8 @@ class DetailsDiskUiTest {
     @Test fun downloadedDetailsRequireTheOriginalSession() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(app.cacheDir, "download-session-fixture").apply { deleteRecursively(); mkdirs() }
-        val context = object : android.content.ContextWrapper(app) {
+        val context = object : android.content.ContextWrapper(app), ScopedRoomPreferencesContext {
+            override val roomPreferencePrefix = "download-details-test-${System.nanoTime()}:"
             override fun getFilesDir(): File = directory
             override fun getSharedPreferences(name: String, mode: Int) =
                 app.getSharedPreferences("ui-test-" + name, mode)
@@ -75,7 +79,7 @@ class DetailsDiskUiTest {
         val data = org.json.JSONObject().put("chapters", org.json.JSONArray())
             .put("description", "Private description").put("sourceSession", "account-a")
         manifest.writeText(data.toString())
-        val prefs = context.getSharedPreferences("fuyu_downloads", 0)
+        val prefs = context.roomPreferences("fuyu_downloads")
         prefs.edit().putString("entries", org.json.JSONArray().put(item.json()).toString()).commit()
         try {
             val downloads = MangaDownloads(context)
@@ -85,7 +89,10 @@ class DetailsDiskUiTest {
             manifest.writeText(data.toString())
             assertNull(downloads.details(title, "account-a"))
             assertTrue(manifest.isFile)
-        } finally { prefs.edit().clear().commit(); directory.deleteRecursively() }
+        } finally {
+            AppPreferences.clearScopedDataForTests(context)
+            directory.deleteRecursively()
+        }
     }
 
 }

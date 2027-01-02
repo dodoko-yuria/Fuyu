@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -21,7 +23,7 @@ internal data class SourceBrowserScope(val source: String, val domain: String)
 
 /** Cookies are encrypted locally and partitioned by parser source and cookie domain. */
 internal class SourceSessionStore(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_source_sessions", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_source_sessions")
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, List<Pair<HttpUrl, Cookie>>>>()
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.AppPreferences
+import dev.fuyu.app.data.ReadingCompletionRow
+import dev.fuyu.app.data.ReadingStatRow
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.koitharu.kotatsu.parsers.model.Manga
 import java.time.LocalDate
@@ -50,48 +57,144 @@ internal object ReadingStatsSummary {
 
 /** Time is recorded while the reader is visible. Entries are aggregated by local day and title. */
 internal class MangaReadingStats(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_reading_stats", Context.MODE_PRIVATE)
-    private fun load(): List<ReadingStat> = runCatching {
-        val root = JSONObject(prefs.getString("entries", "{}") ?: "{}")
-        root.keys().asSequence().mapNotNull { id ->
+    private val app = context.applicationContext
+    private val scope = AppPreferences.preferenceScope(context)
+    private val prefs = context.roomPreferences("fuyu_reading_stats")
+    private val migrations = context.roomPreferences("__fuyu_migrations")
+    private val dao = AppPreferences.database(app).readingStats()
+
+    private fun parseStats(raw: String): Pair<List<ReadingStat>, Boolean> {
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList<ReadingStat>() to false
+        var complete = true
+        val entries = root.keys().asSequence().mapNotNull { id ->
             runCatching {
-                val v = root.getJSONObject(id)
-                val day = v.getString("day").also { LocalDate.parse(it) }
-                ReadingStat(day, v.getString("key"), v.getString("title"),
-                    v.getLong("millis").coerceAtLeast(0), v.getInt("chapters").coerceAtLeast(0))
-            }.getOrNull()
+                val value = root.getJSONObject(id)
+                val day = value.getString("day").also { LocalDate.parse(it) }
+                val key = value.getString("key").also { require(it.matches(Regex("[0-9a-f]{64}"))) }
+                ReadingStat(day, key, value.getString("title"),
+                    value.getLong("millis").coerceAtLeast(0), value.getInt("chapters").coerceAtLeast(0))
+            }.getOrElse {
+                complete = false
+                null
+            }
         }.toList()
-    }.getOrDefault(emptyList())
+        return entries to complete
+    }
     // Completion identities are separate from shelf read flags. Tokens retain their source key
     // when statistics are merged, so equal numeric chapter IDs from different sources stay distinct.
-    private fun loadCompleted(): Map<String, Set<String>> = runCatching {
-        val root = JSONObject(prefs.getString("completed", "{}") ?: "{}")
-        root.keys().asSequence().associateWith { key ->
-            val array = root.getJSONArray(key)
-            (0 until array.length()).mapTo(linkedSetOf()) { array.getString(it) }
+    private fun parseCompleted(raw: String): Pair<Map<String, Set<String>>, Boolean> {
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyMap<String, Set<String>>() to false
+        var complete = true
+        val identities = linkedMapOf<String, Set<String>>()
+        root.keys().forEach { key ->
+            if (!key.matches(Regex("[0-9a-f]{64}"))) {
+                complete = false
+                return@forEach
+            }
+            val array = runCatching { root.getJSONArray(key) }.getOrElse {
+                complete = false
+                return@forEach
+            }
+            val tokens = linkedSetOf<String>()
+            for (index in 0 until array.length()) {
+                val token = try {
+                    array.getString(index)
+                } catch (_: Exception) {
+                    complete = false
+                    continue
+                }
+                val chapterId = token.substringAfterLast(':', "")
+                if (token.substringBeforeLast(':', "") != key || chapterId.toLongOrNull() == null) {
+                    complete = false
+                } else {
+                    tokens += token
+                }
+            }
+            identities[key] = tokens
         }
-    }.getOrDefault(emptyMap())
-    private var completed = loadCompleted()
-    private val _entries = MutableStateFlow(load())
-    val entries = _entries.asStateFlow()
-    @Synchronized fun reload() { completed = loadCompleted(); _entries.value = load() }
-    private fun save(list: List<ReadingStat>, identities: Map<String, Set<String>> = completed, durable: Boolean = false): Boolean {
-        val json = JSONObject().apply {
-            list.forEach { s ->
-                put(s.day + ":" + s.key, JSONObject().put("day", s.day).put("key", s.key)
-                    .put("title", s.title).put("millis", s.millis).put("chapters", s.chapters))
+        return identities to complete
+    }
+
+    private fun migrateLegacy() {
+        if (migrations.getBoolean("reading_stats_relational_v1", false)) return
+        val entriesRaw = prefs.getString("entries", "{}") ?: "{}"
+        val completedRaw = prefs.getString("completed", "{}") ?: "{}"
+        val (stats, statsComplete) = parseStats(entriesRaw)
+        val (identities, identitiesComplete) = parseCompleted(completedRaw)
+        check(AppPreferences.commitDatabaseWrite {
+            dao.replace(scope, stats.map { it.toRow() }, identities.toRows())
+        }) { "Could not migrate reading statistics to Room" }
+        check(migrations.edit().putBoolean("reading_stats_relational_v1", true).commit()) {
+            "Could not mark reading statistics migration complete"
+        }
+        val edit = prefs.edit()
+        if (statsComplete) edit.remove("entries")
+        if (identitiesComplete) edit.remove("completed")
+        check(edit.commit()) { "Could not retire the old reading statistics snapshot" }
+    }
+
+    private fun ReadingStat.toRow() = ReadingStatRow(scope, day, key, title, millis, chapters)
+
+    private fun Map<String, Set<String>>.toRows() = flatMap { (key, tokens) ->
+        tokens.mapNotNull { token ->
+            token.substringAfterLast(':').toLongOrNull()?.let { chapterId ->
+                ReadingCompletionRow(scope, key, chapterId)
             }
         }
-        val ids = JSONObject().apply {
-            identities.forEach { (key, values) -> put(key, org.json.JSONArray(values.toList())) }
+    }
+
+    private suspend fun readStats(): List<ReadingStat> =
+        dao.stats(scope).map { ReadingStat(it.day, it.titleKey, it.title, it.millis, it.chapters) }
+
+    private suspend fun readCompleted(): Map<String, Set<String>> =
+        dao.completions(scope).groupBy({ it.titleKey }, { "${it.titleKey}:${it.chapterId}" })
+            .mapValues { (_, tokens) -> tokens.toSet() }
+
+    private fun serializeStats(list: List<ReadingStat>) = JSONObject().apply {
+        list.forEach { stat ->
+            put(stat.day + ":" + stat.key, JSONObject().put("day", stat.day).put("key", stat.key)
+                .put("title", stat.title).put("millis", stat.millis).put("chapters", stat.chapters))
         }
-        val edit = prefs.edit().putString("entries", json.toString()).putString("completed", ids.toString())
+    }.toString()
+
+    private fun serializeCompleted(identities: Map<String, Set<String>>) = JSONObject().apply {
+        identities.forEach { (key, values) -> put(key, org.json.JSONArray(values.toList())) }
+    }.toString()
+
+    init { migrateLegacy() }
+    private var completed = runBlocking(Dispatchers.IO) { readCompleted() }
+    private val _entries = MutableStateFlow(runBlocking(Dispatchers.IO) { readStats() })
+    val entries = _entries.asStateFlow()
+    @Synchronized fun reload() {
+        check(AppPreferences.awaitWrites()) { "Could not wait for reading-stat writes" }
+        runBlocking(Dispatchers.IO) {
+            completed = readCompleted()
+            _entries.value = readStats()
+        }
+    }
+    private fun save(list: List<ReadingStat>, identities: Map<String, Set<String>> = completed, durable: Boolean = false): Boolean {
+        val statRows = list.map { it.toRow() }
+        val completionRows = identities.toRows()
+        val write: suspend () -> Unit = { dao.replace(scope, statRows, completionRows) }
         if (durable) {
-            if (!edit.commit()) return false
-        } else edit.apply()
+            if (!AppPreferences.commitDatabaseWrite(write)) return false
+        } else AppPreferences.enqueueDatabaseWrite(write)
         completed = identities
         _entries.value = list
         return true
+    }
+
+    @Synchronized
+    fun backupValues(): Map<String, Any> = mapOf(
+        "entries" to serializeStats(_entries.value),
+        "completed" to serializeCompleted(completed),
+    )
+
+    @Synchronized
+    fun restoreValues(values: Map<String, Any>): Boolean {
+        val entriesRaw = values["entries"] as? String ?: return false
+        val identitiesRaw = values["completed"] as? String ?: "{}"
+        return save(parseStats(entriesRaw).first, parseCompleted(identitiesRaw).first, durable = true)
     }
     private fun increment(key: String, title: String, millis: Long, chapter: Boolean,
         identities: Map<String, Set<String>> = completed) {

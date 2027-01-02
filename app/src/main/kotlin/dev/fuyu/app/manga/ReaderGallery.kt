@@ -2,6 +2,8 @@
 // Page export and sharing adapted from Kotatsu-Redo PageSaveHelper and ShareHelper.
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -65,7 +67,7 @@ internal fun readerImageType(file: File): ReaderImageType {
 internal class ReaderImageExports(context: Context) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
-    private val prefs = app.getSharedPreferences("fuyu_page_exports", Context.MODE_PRIVATE)
+    private val prefs = app.roomPreferences("fuyu_page_exports")
 
     val tree: String? get() = prefs.getString("tree", null)
 

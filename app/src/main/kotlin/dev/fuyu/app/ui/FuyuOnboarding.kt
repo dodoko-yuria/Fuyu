@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,7 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun shouldShowOnboarding(context: Context): Boolean {
-    if (context.getSharedPreferences("fuyu_onboarding", Context.MODE_PRIVATE).getBoolean("finished", false)) return false
+    if (context.roomPreferences("fuyu_onboarding").getBoolean("finished", false)) return false
     val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull() ?: return false
     return info.firstInstallTime == info.lastUpdateTime
 }

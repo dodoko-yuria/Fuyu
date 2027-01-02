@@ -2,6 +2,8 @@
 // New-chapter scheduling follows Kotatsu-Redo's automatic download behaviour.
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import android.os.StatFs
 import kotlinx.coroutines.CancellationException
@@ -9,7 +11,7 @@ import org.json.JSONArray
 import org.koitharu.kotatsu.parsers.model.Manga
 
 internal class AutoChapterDownloads(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_auto_download_seen", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_auto_download_seen")
     fun clear() { prefs.edit().clear().apply() }
     fun seen(key: String): Set<Long>? {
         val raw = prefs.getString(key, null) ?: return null

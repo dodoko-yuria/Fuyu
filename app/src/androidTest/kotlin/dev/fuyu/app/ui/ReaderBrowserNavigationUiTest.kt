@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.fuyu.app.R
 import dev.fuyu.app.UiLanguage
 import dev.fuyu.app.data.AppThemePrefs
+import dev.fuyu.app.data.roomPreferences
 import dev.fuyu.app.manga.*
 import dev.fuyu.app.uiText
 import org.json.JSONArray
@@ -33,11 +34,11 @@ class ReaderBrowserNavigationUiTest {
     @Test fun readerAndBrowserReturnToTheSameTitle() {
         val context = compose.activity.applicationContext
         UiLanguage.init(context)
-        val onboarding = context.getSharedPreferences("fuyu_onboarding", 0)
+        val repository = MangaRepository(context)
+        val onboarding = context.roomPreferences("fuyu_onboarding")
         val wasFinished = onboarding.getBoolean("finished", false)
         onboarding.edit().putBoolean("finished", true).commit()
-        val prefs = context.getSharedPreferences("fuyu_downloads", 0)
-        val previousEntries = prefs.getString("entries", null)
+        val previousEntries = repository.downloads.entries.value
         val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
         val requested = CountDownLatch(1)
         val serverThread = thread(isDaemon = true, name = "fixture-http") {
@@ -58,7 +59,7 @@ class ReaderBrowserNavigationUiTest {
                 }
             }
         }
-        val source = MangaRepository(context).sources.first()
+        val source = repository.sources.first()
         val site = "http://127.0.0.1:${server.localPort}/fixture"
         val chapter = MangaChapter(849260034L, "Fixture chapter", 1f, 0, "/chapter", null, 0, null, source)
         val manga = Manga(id = 849260033L, title = "Reader navigation fixture", altTitles = emptySet(),
@@ -78,16 +79,14 @@ class ReaderBrowserNavigationUiTest {
             File(directory, "manifest.json").writeText(JSONObject()
                 .put("pages", JSONArray().put(JSONObject().put("id", 1L).put("url", "/page").put("preview", JSONObject.NULL)))
                 .put("chapters", JSONArray()).toString())
-            val entries = JSONArray(previousEntries ?: "[]").put(entry.json())
-            check(prefs.edit().putString("entries", entries.toString()).commit())
-            val repo = MangaRepository(context)
+            repository.downloads.replaceEntries(previousEntries + entry)
             val loader = MangaDetailsLoader(
-                session = repo::detailsSession,
+                session = repository::detailsSession,
                 snapshot = { DetailsSnapshot(manga, System.currentTimeMillis()) },
                 fetch = { _, _ -> error("The fixture must use its local snapshot") },
                 online = { false },
             )
-            val vm = MangaViewModel(repo, loader)
+            val vm = MangaViewModel(repository, loader)
             compose.setContent { FuyuHome(AppThemePrefs(context), vm = vm) }
             compose.runOnIdle { vm.openManga(manga) }
             compose.waitUntil(20_000) { vm.state.value.stage == MangaStage.DETAILS }
@@ -111,9 +110,7 @@ class ReaderBrowserNavigationUiTest {
         } finally {
             server.close()
             serverThread.join(2000)
-            prefs.edit().apply {
-                if (previousEntries == null) remove("entries") else putString("entries", previousEntries)
-            }.commit()
+            repository.downloads.replaceEntries(previousEntries)
             onboarding.edit().putBoolean("finished", wasFinished).commit()
             directory.deleteRecursively()
         }

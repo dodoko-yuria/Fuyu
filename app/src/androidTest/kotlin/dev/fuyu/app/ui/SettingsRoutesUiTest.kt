@@ -9,8 +9,11 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.fuyu.app.R
 import dev.fuyu.app.UiLanguage
+import dev.fuyu.app.data.AppPreferences
 import dev.fuyu.app.data.AppThemePrefs
+import dev.fuyu.app.data.ScopedRoomPreferencesContext
 import dev.fuyu.app.data.THEME_LIGHT
+import dev.fuyu.app.data.roomPreferences
 import dev.fuyu.app.manga.*
 import dev.fuyu.app.uiText
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +30,9 @@ import java.io.File
 import java.util.UUID
 
 /** Keeps test preferences and downloaded files separate from the installed application. */
-private class UiTestContext(base: Context) : ContextWrapper(base) {
-    private val prefix = "ui-test-" + UUID.randomUUID()
+private class UiTestContext(base: Context) : ContextWrapper(base), ScopedRoomPreferencesContext {
+    private val prefix = "ui-test-" + UUID.randomUUID() + ":"
+    override val roomPreferencePrefix get() = prefix
     private val root = File(base.filesDir, prefix).apply { mkdirs() }
     private val cache = File(root, "cache").apply { mkdirs() }
     private val names = mutableSetOf<String>()
@@ -40,6 +44,7 @@ private class UiTestContext(base: Context) : ContextWrapper(base) {
     override fun getSystemService(name: String): Any? =
         if (name == Context.JOB_SCHEDULER_SERVICE) null else super.getSystemService(name)
     fun close() {
+        AppPreferences.clearScopedDataForTests(this)
         names.forEach { baseContext.deleteSharedPreferences(it) }
         root.deleteRecursively()
     }
@@ -139,17 +144,26 @@ class SettingsRoutesUiTest {
         back()
         repeat(150) { diagnostics.record("x".repeat(8192), level = DiagnosticLevel.INFO) }
         diagnostics.setFileEnabled(true)
-        val file = File(context.filesDir, "diagnostics/logs.json")
-        compose.waitUntil(15000) { file.isFile && file.length() > 0 }
-        assertTrue(file.length() <= 1024 * 1024)
-        assertFalse(file.readText().contains("token=secret"))
+        fun persistedLogs() = runBlocking {
+            AppPreferences.database(context).diagnosticLogs().all(AppPreferences.preferenceScope(context))
+        }
+        compose.waitUntil(15000) { persistedLogs().isNotEmpty() }
+        val saved = persistedLogs()
+        assertTrue(saved.sumOf { it.message.toByteArray(Charsets.UTF_8).size } <= 1024 * 1024)
+        assertFalse(saved.any { it.message.contains("token=secret") })
         diagnostics.setFileEnabled(false)
-        val before = file.readText()
+        val before = persistedLogs()
         diagnostics.record("not saved")
-        assertEquals(before, file.readText())
+        assertEquals(before, persistedLogs())
+        context.roomPreferences("fuyu_crash").edit()
+            .putString("reports", JSONArray().put("legacy report").toString())
+            .putString("last", "legacy last report")
+            .commit()
+        assertEquals(listOf("legacy report", "legacy last report"), CrashJournal.read(context))
         repeat(7) { CrashJournal.append(context, IllegalStateException("token=secret")) }
         assertEquals(5, CrashJournal.read(context).size)
         assertTrue(CrashJournal.read(context).none { it.contains("token=secret") })
+        assertFalse(context.roomPreferences("fuyu_crash").contains("reports"))
     }
 
     @Test fun queueGroupsBySourceAndClearsOnlyCompletedRecords() {
@@ -195,15 +209,28 @@ class SettingsRoutesUiTest {
     }
 
     @Test fun oldLogsRemainReadableWithoutInventingLevels() {
-        context.getSharedPreferences("fuyu_diagnostics", 0).edit().putString("entries",
-            JSONArray().put(JSONObject().put("time", 1).put("network", false)
-                .put("message", "old token=secret")).toString()).commit()
-        val diagnostics = MangaDiagnostics(context)
-        assertNull(diagnostics.entries.value.single().level)
-        assertFalse(diagnostics.entries.value.single().message.contains("secret"))
-        diagnostics.clear(network = true)
-        assertEquals(1, MangaDiagnostics(context).entries.value.size)
-        diagnostics.clear(network = false)
-        assertTrue(MangaDiagnostics(context).entries.value.isEmpty())
+        val isolated = UiTestContext(compose.activity.applicationContext)
+        try {
+            isolated.roomPreferences("fuyu_diagnostics").edit().putString("entries",
+                JSONArray().put(JSONObject().put("time", 1).put("network", false)
+                    .put("message", "old token=secret")).toString()).commit()
+            val legacyFile = File(isolated.filesDir, "diagnostics/logs.json").apply {
+                parentFile!!.mkdirs()
+                writeText(JSONArray().put(JSONObject().put("time", 2).put("network", true)
+                    .put("message", "legacy network")).toString())
+            }
+            val diagnostics = MangaDiagnostics(isolated)
+            assertEquals(2, diagnostics.entries.value.size)
+            assertNull(diagnostics.entries.value.last().level)
+            assertFalse(diagnostics.entries.value.last().message.contains("secret"))
+            assertFalse(legacyFile.exists())
+            assertFalse(isolated.roomPreferences("fuyu_diagnostics").contains("entries"))
+            diagnostics.clear(network = true)
+            assertEquals(1, MangaDiagnostics(isolated).entries.value.size)
+            diagnostics.clear(network = false)
+            assertTrue(MangaDiagnostics(isolated).entries.value.isEmpty())
+        } finally {
+            isolated.close()
+        }
     }
 }

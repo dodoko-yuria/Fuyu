@@ -3,6 +3,8 @@
 // SourceRanker and SourceProbeRecorder. No scores are uploaded.
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,8 +78,8 @@ internal data class SourceProfileSelection(
 }
 
 internal class MangaSourceSelection(context: Context, sources: List<ParserMangaSource>) {
-    private val prefs = context.getSharedPreferences("fuyu_sources", Context.MODE_PRIVATE)
-    private val search = context.getSharedPreferences("fuyu_search", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_sources")
+    private val search = context.roomPreferences("fuyu_search")
     private val known = sources.mapTo(hashSetOf()) { it.name }
     private val knownLanguages = sources.mapTo(hashSetOf()) { it.locale }
     private val pinned = prefs.getStringSet("pinned", emptySet()).orEmpty().toSet().intersect(known)
@@ -105,7 +107,7 @@ internal class MangaSourceSelection(context: Context, sources: List<ParserMangaS
     val pending = _pending.asStateFlow()
     private val _rank = MutableStateFlow(prefs.getBoolean("rankLocally", false))
     val rankLocally = _rank.asStateFlow()
-    private val healthPrefs = context.getSharedPreferences("fuyu_source_health", Context.MODE_PRIVATE)
+    private val healthPrefs = context.roomPreferences("fuyu_source_health")
     private fun readHealth(): Map<String, SourceObservation> = healthPrefs.all.mapNotNull { (name, value) ->
         runCatching {
             val obj = JSONObject(value as String)

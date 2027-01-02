@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.CancellationException
@@ -87,7 +89,7 @@ internal fun normalizedGenre(s: String) = when (val value = s.trim().lowercase(L
 }
 
 internal class MangaRecommendationPreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_recommendation_preferences", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_recommendation_preferences")
     private fun load() = runCatching {
         val o = JSONObject(prefs.getString("settings", "{}") ?: "{}")
         val fields = mutableMapOf<String, Any?>()

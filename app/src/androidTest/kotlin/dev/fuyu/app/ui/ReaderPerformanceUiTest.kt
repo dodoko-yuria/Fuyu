@@ -3,7 +3,6 @@ package dev.fuyu.app.ui
 
 import android.app.Instrumentation
 import android.app.UiAutomation
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
@@ -29,6 +28,7 @@ import dev.fuyu.app.UiLanguage
 import dev.fuyu.app.data.AppThemePrefs
 import dev.fuyu.app.data.THEME_AMOLED
 import dev.fuyu.app.data.THEME_LIGHT
+import dev.fuyu.app.data.roomPreferences
 import dev.fuyu.app.manga.*
 import dev.fuyu.app.ui.FuyuTheme
 import dev.fuyu.app.uiText
@@ -160,25 +160,28 @@ class ReaderPerformanceUiTest {
     private fun withFixture(block: (Fixture) -> Unit) {
         val context = instrumentation.targetContext
         UiLanguage.init(context)
-        val onboarding = context.getSharedPreferences("fuyu_onboarding", Context.MODE_PRIVATE)
+        val onboarding = context.roomPreferences("fuyu_onboarding")
         val finished = onboarding.getBoolean("finished", false)
         onboarding.edit().putBoolean("finished", true).commit()
-        val downloads = context.getSharedPreferences("fuyu_downloads", Context.MODE_PRIVATE)
-        val oldEntries = downloads.getString("entries", null)
-        val themePrefs = context.getSharedPreferences("fuyu_theme", Context.MODE_PRIVATE)
+        val repo = MangaRepository(context)
+        val oldEntries = repo.downloads.entries.value
+        val themePrefs = context.roomPreferences("fuyu_theme")
         val oldTheme = themePrefs.all.toMap()
-        val source = MangaRepository(context).sources.first()
-        val positions = context.getSharedPreferences("fuyu_manga_positions", Context.MODE_PRIVATE)
-        val titles = context.getSharedPreferences("fuyu_title_preferences", Context.MODE_PRIVATE)
+        val source = repo.sources.first()
+        val positions = MangaPositions(context)
+        val oldPositions = positions.exportState()
+        val titles = context.roomPreferences("fuyu_title_preferences")
         val titleKey = mangaKey(source.name, 849260099L)
         val lastKey = "last:$titleKey"
         val pageKeys = (0..1).map { "page:" + mangaKey(source.name, 849260099L, 849260100L + it) }
         val oldTitle = titles.getString(titleKey, null)
-        val oldLast = if (positions.contains(lastKey)) positions.getLong(lastKey, 0) else null
-        val oldPages = pageKeys.map { if (positions.contains(it)) positions.getInt(it, 0) else null }
-        val oldMode = positions.getString("mode", null)
         titles.edit().remove(titleKey).commit()
-        positions.edit().remove(lastKey).apply { pageKeys.forEach { remove(it) } }.commit()
+        positions.restoreState(oldPositions.toMutableMap().apply {
+            remove(lastKey)
+            pageKeys.forEach { remove(it) }
+            put(lastKey, 849260100L)
+            put(pageKeys.first(), 1)
+        })
         val chapters = (0..1).map { i ->
             MangaChapter(849260100L + i, "Reader fixture chapter ${i+1}", (i+1).toFloat(),
                 0, "/reader-fixture-chapter-$i", null, 0, null, source)
@@ -195,7 +198,7 @@ class ReaderPerformanceUiTest {
         val height = (metrics.heightPixels * scale).toInt().coerceAtLeast(1)
         val dirs = mutableListOf<File>()
         try {
-            val entries = JSONArray(oldEntries ?: "[]")
+            val entries = oldEntries.toMutableList()
             for (chapter in chapters) {
                 val entry = MangaDownload(ShelfEntry.from(manga, false, 0), chapter.id, chapter.url,
                     chapter.title.orEmpty(), 3, 1, 1)
@@ -225,10 +228,9 @@ class ReaderPerformanceUiTest {
                 }
                 File(dir, "manifest.json").writeText(JSONObject().put("pages", pages)
                     .put("chapters", JSONArray()).toString())
-                entries.put(entry.json())
+                entries += entry
             }
-            check(downloads.edit().putString("entries", entries.toString()).commit())
-            val repo = MangaRepository(context)
+            repo.downloads.replaceEntries(entries)
             val loader = MangaDetailsLoader(session = repo::detailsSession,
                 snapshot = { DetailsSnapshot(manga, System.currentTimeMillis()) },
                 fetch = { _, _ -> error("Fixture must use its local snapshot") }, online = { false })
@@ -261,19 +263,10 @@ class ReaderPerformanceUiTest {
                 block(Fixture(activity, vm, theme, chapters[0], chapters[1], area))
             }
         } finally {
-            downloads.edit().apply {
-                if (oldEntries == null) remove("entries") else putString("entries", oldEntries)
-            }.commit()
+            repo.downloads.replaceEntries(oldEntries)
             onboarding.edit().putBoolean("finished", finished).commit()
             titles.edit().apply { if (oldTitle == null) remove(titleKey) else putString(titleKey, oldTitle) }.commit()
-            positions.edit().apply {
-                if (oldLast == null) remove(lastKey) else putLong(lastKey, oldLast)
-                pageKeys.forEachIndexed { index, key ->
-                    val old = oldPages[index]
-                    if (old == null) remove(key) else putInt(key, old)
-                }
-                if (oldMode == null) remove("mode") else putString("mode", oldMode)
-            }.commit()
+            positions.restoreState(oldPositions)
             themePrefs.edit().clear().apply {
                 oldTheme.forEach { (k, v) -> when (v) {
                     is String -> putString(k, v)

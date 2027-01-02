@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.content.res.Resources
+import dev.fuyu.app.data.roomPreferences
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import java.util.Locale
@@ -14,7 +15,7 @@ object UiLanguage {
     private const val PREFS = "fuyu_ui_language"
     private const val KEY = "language"
     @Volatile private lateinit var localized: Context
-    fun selected(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun selected(context: Context): String = context.roomPreferences(PREFS)
         .getString(KEY, "system")?.takeIf { it in setOf("system", "ru", "en") } ?: "system"
 
     fun wrap(context: Context): Context {
@@ -30,7 +31,7 @@ object UiLanguage {
     fun select(context: Context, code: String) {
         require(code in setOf("system", "ru", "en"))
         if (selected(context) == code) return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, code).apply()
+        context.roomPreferences(PREFS).edit().putString(KEY, code).apply()
         init(context)
         var current = context
         while (current is ContextWrapper && current !is Activity) current = current.baseContext

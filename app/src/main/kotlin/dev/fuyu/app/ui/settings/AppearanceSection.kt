@@ -1,5 +1,7 @@
 package dev.fuyu.app.ui.settings
 
+import dev.fuyu.app.data.roomPreferences
+
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
@@ -66,7 +68,7 @@ fun AppearanceSection(prefs: AppThemePrefs) {
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val language = dev.fuyu.app.UiLanguage.selected(context)
-    val startupPrefs = remember(context) { context.getSharedPreferences("fuyu_theme", android.content.Context.MODE_PRIVATE) }
+    val startupPrefs = remember(context) { context.roomPreferences("fuyu_theme") }
     var startup by remember { mutableStateOf(startupPrefs.getString("startup", "history") ?: "history") }
     val languages = listOf("system" to uiText(R.string.language_system), "ru" to "Русский", "en" to "English")
     val starts = listOf("history" to R.string.ui_109, "library" to R.string.ui_205, "feed" to R.string.feed_title, "plugins" to R.string.ui_292, "settings" to R.string.ui_192, "last" to R.string.startup_last).map { it.first to uiText(it.second) }

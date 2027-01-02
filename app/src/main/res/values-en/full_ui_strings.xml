@@ -40,7 +40,7 @@
     <string name="port_verify">Verify download index</string>
     <string name="port_verify_hint">Check file availability without deleting data</string>
     <string name="port_verify_result">Available: %1$d, unavailable: %2$d</string>
-    <string name="port_file_logging">Save to file</string>
+    <string name="port_file_logging">Keep logs on device</string>
     <string name="port_file_logging_hint">Keep logs on the device, up to 1 MB</string>
     <string name="port_verbose_hint">Include DEBUG messages</string>
     <string name="port_crash_hint">Last 5 fatal errors</string>

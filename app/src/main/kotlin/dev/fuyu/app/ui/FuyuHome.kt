@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
+import dev.fuyu.app.data.roomPreferences
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -41,7 +43,7 @@ internal fun FuyuHome(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingActio
 private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.IncomingAction?,
     onHandled: (Long) -> Unit, vm: MangaViewModel) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("fuyu_theme", 0) }
+    val prefs = remember(context) { context.roomPreferences("fuyu_theme") }
     var tab by rememberSaveable {
         val choice = prefs.getString("startup", "history")
         val start = if (choice == "last") prefs.getString("lastTab", "history") else choice
@@ -130,7 +132,7 @@ private fun FuyuHomeContent(theme: AppThemePrefs, incoming: dev.fuyu.app.Incomin
         confirmButton = { TextButton(onClick = { linkError = false }) { Text(uiText(R.string.action_close)) } })
     if (onboarding) {
             FuyuOnboarding(theme, vm) {
-            context.getSharedPreferences("fuyu_onboarding", 0).edit().putBoolean("finished", true).apply()
+            context.roomPreferences("fuyu_onboarding").edit().putBoolean("finished", true).apply()
             onboarding = false
         }
         return

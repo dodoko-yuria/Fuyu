@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.AppPreferences
+import dev.fuyu.app.data.LibraryCategoryPinRow
+import dev.fuyu.app.data.LibraryCategoryRow
+import dev.fuyu.app.data.LibraryCategoryMembershipRow
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -35,56 +43,199 @@ internal data class CategoryState(
 
 /** Categories and memberships are independent of manga metadata. Deleting a category keeps its manga. */
 internal class LibraryCategories(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_library_categories", Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val scope = AppPreferences.preferenceScope(context)
+    private val prefs = context.roomPreferences("fuyu_library_categories")
+    private val migrations = context.roomPreferences("__fuyu_migrations")
+    private val dao = AppPreferences.database(app).categories()
     private val _state = MutableStateFlow(load())
     val state = _state.asStateFlow()
 
-    private fun load(): CategoryState = runCatching {
-        val json = JSONObject(prefs.getString("state", "{}") ?: "{}")
-        val list = json.optJSONArray("categories") ?: JSONArray()
-        val users = (0 until list.length()).mapNotNull { i ->
+    private fun parse(raw: String): Pair<CategoryState, Boolean> {
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return CategoryState() to false
+        var complete = true
+        val list = when {
+            !json.has("categories") -> JSONArray()
+            json.optJSONArray("categories") != null -> json.getJSONArray("categories")
+            else -> {
+                complete = false
+                JSONArray()
+            }
+        }
+        val decoded = (0 until list.length()).mapNotNull { index ->
             runCatching {
-                val c = list.getJSONObject(i)
-                val id = c.getString("id")
-                LibraryCategory(id, c.optString("name"),
-                    LibrarySort.entries.find { it.name == c.optString("sort") } ?: LibrarySort.RECENT,
-                    c.optBoolean("visible", true), c.optBoolean("tracking", true))
-            }.getOrNull()
-        }.distinctBy { it.id }
+                val category = list.getJSONObject(index)
+                val id = category.getString("id")
+                LibraryCategory(id, category.optString("name"),
+                    LibrarySort.entries.find { it.name == category.optString("sort") } ?: LibrarySort.RECENT,
+                    category.optBoolean("visible", true), category.optBoolean("tracking", true))
+            }.getOrElse {
+                complete = false
+                null
+            }
+        }
+        if (decoded.distinctBy { it.id }.size != decoded.size) complete = false
+        if (decoded.any { !it.system && it.name.isBlank() }) complete = false
+        val users = decoded.distinctBy { it.id }
         val system = users.find { it.system }?.copy(name = "") ?: LibraryCategory(UNCATEGORIZED)
         val categories = listOf(system) + users.filterNot { it.system || it.name.isBlank() }
         val valid = categories.filterNot { it.system }.mapTo(hashSetOf()) { it.id }
-        val a = json.optJSONObject("assignments")
-        val assignments = a?.keys()?.asSequence()?.associateWith { key ->
-            val ids = a.optJSONArray(key) ?: JSONArray()
-            (0 until ids.length()).map { ids.optString(it) }.filter { it in valid }.toSet()
-        }.orEmpty().filterValues { it.isNotEmpty() }
-        val pinsJson = json.optJSONObject("pins")
-        val categoryIds = categories.mapTo(hashSetOf()) { it.id }
-        val pins = pinsJson?.keys()?.asSequence()?.filter { it in categoryIds }?.associateWith { key ->
-            val arr = pinsJson.optJSONArray(key) ?: JSONArray()
-            (0 until arr.length()).map { arr.optString(it) }.distinct()
-        }.orEmpty()
-        CategoryState(if (categories.none { it.visible }) categories.map { if (it.system) it.copy(visible = true) else it } else categories, assignments, pins)
-    }.getOrDefault(CategoryState())
 
-    @Synchronized fun reload() { _state.value = load() }
+        fun objectValue(name: String): JSONObject? = when {
+            !json.has(name) -> null
+            json.optJSONObject(name) != null -> json.getJSONObject(name)
+            else -> {
+                complete = false
+                null
+            }
+        }
+
+        val assignmentJson = objectValue("assignments")
+        val assignments = assignmentJson?.keys()?.asSequence()?.mapNotNull { key ->
+            val array = assignmentJson.optJSONArray(key)
+            if (array == null) {
+                complete = false
+                return@mapNotNull null
+            }
+            val ids = (0 until array.length()).mapNotNull { index ->
+                runCatching { array.getString(index) }.getOrElse {
+                    complete = false
+                    null
+                }
+            }
+            if (ids.any { it !in valid }) complete = false
+            key to ids.filter { it in valid }.toSet()
+        }?.toMap().orEmpty().filterValues { it.isNotEmpty() }
+        val pinsJson = objectValue("pins")
+        val categoryIds = categories.mapTo(hashSetOf()) { it.id }
+        val pins = pinsJson?.keys()?.asSequence()?.mapNotNull { key ->
+            val array = pinsJson.optJSONArray(key)
+            if (array == null) {
+                complete = false
+                return@mapNotNull null
+            }
+            if (key !in categoryIds) complete = false
+            val keys = (0 until array.length()).mapNotNull { index ->
+                runCatching { array.getString(index) }.getOrElse {
+                    complete = false
+                    null
+                }
+            }
+            key to keys.distinct()
+        }?.filter { it.first in categoryIds }?.toMap().orEmpty()
+        val visibleCategories = if (categories.none { it.visible }) {
+            categories.map { if (it.system) it.copy(visible = true) else it }
+        } else categories
+        return CategoryState(visibleCategories, assignments, pins) to complete
+    }
+
+    fun validateState(raw: String) {
+        require(parse(raw).second) { "Invalid category state" }
+    }
+
+    private fun load(): CategoryState {
+        if (!migrations.getBoolean("categories_relational_v1", false)) {
+            val raw = prefs.getString("state", "{}") ?: "{}"
+            val (parsed, fullyParsed) = parse(raw)
+            check(AppPreferences.commitDatabaseWrite {
+                dao.replace(scope, parsed.categoryRows(), parsed.membershipRows(), parsed.pinRows())
+            }) { "Could not migrate library categories to Room" }
+            check(migrations.edit().putBoolean("categories_relational_v1", true).commit()) {
+                "Could not mark category migration complete"
+            }
+            if (fullyParsed) {
+                check(prefs.edit().remove("state").commit()) { "Could not retire the old category snapshot" }
+            }
+        }
+        return readState()
+    }
+
+    private fun readState(): CategoryState {
+        check(AppPreferences.awaitWrites()) { "Could not wait for category writes" }
+        return runBlocking(Dispatchers.IO) {
+            val categories = dao.categories(scope)
+            val memberships = dao.memberships(scope)
+            val pins = dao.pins(scope)
+            val ordered = categories.map {
+                LibraryCategory(
+                    id = it.categoryId,
+                    name = it.name,
+                    sort = LibrarySort.entries.find { sort -> sort.name == it.sort } ?: LibrarySort.RECENT,
+                    visible = it.visible,
+                    tracking = it.tracking,
+                )
+            }
+            val valid = ordered.filterNot { it.system }.mapTo(hashSetOf()) { it.id }
+            val assignments = memberships.asSequence()
+                .filter { it.categoryId in valid }
+                .groupBy({ it.mangaKey }, { it.categoryId })
+                .mapValues { (_, ids) -> ids.toSet() }
+            val pinGroups = pins.groupBy { it.categoryId }.mapValues { (_, rows) ->
+                rows.sortedBy { it.sortOrder }.map { it.mangaKey }
+            }
+            val withSystem = if (ordered.any { it.system }) ordered else listOf(LibraryCategory(UNCATEGORIZED)) + ordered
+            CategoryState(
+                if (withSystem.none { it.visible }) withSystem.map { if (it.system) it.copy(visible = true) else it } else withSystem,
+                assignments,
+                pinGroups,
+            )
+        }
+    }
+
+    private fun CategoryState.categoryRows() = categories.mapIndexed { index, category ->
+        LibraryCategoryRow(scope, category.id, category.name, category.sort.name, category.visible, category.tracking, index)
+    }
+
+    private fun CategoryState.membershipRows() = assignments.flatMap { (key, ids) ->
+        ids.map { categoryId -> LibraryCategoryMembershipRow(scope, key, categoryId) }
+    }
+
+    private fun CategoryState.pinRows() = pins.flatMap { (categoryId, keys) ->
+        keys.distinct().mapIndexed { index, key -> LibraryCategoryPinRow(scope, categoryId, key, index) }
+    }
+
+    private fun save(next: CategoryState, wait: Boolean = false) {
+        val categories = next.categoryRows()
+        val memberships = next.membershipRows()
+        val pins = next.pinRows()
+        val write: suspend () -> Unit = { dao.replace(scope, categories, memberships, pins) }
+        if (wait) check(AppPreferences.commitDatabaseWrite(write)) { "Could not save library categories" }
+        else AppPreferences.enqueueDatabaseWrite(write)
+    }
+
+    fun backupState(): String = serializeState(state.value)
+
+    @Synchronized
+    fun restoreState(raw: String) {
+        val next = parse(raw).first
+        save(next, wait = true)
+        _state.value = next
+    }
+
+    @Synchronized fun reload() { _state.value = readState() }
 
     @Synchronized
     private fun change(transform: (CategoryState) -> CategoryState) {
         val next = transform(_state.value)
-        val categories = JSONArray().apply {
-            next.categories.forEach { c ->
-                put(JSONObject().put("id", c.id).put("name", c.name).put("sort", c.sort.name).put("visible", c.visible).put("tracking", c.tracking))
-            }
-        }
-        val assignments = JSONObject().apply {
-            next.assignments.forEach { (key, ids) -> put(key, JSONArray(ids.toList())) }
-        }
-        val pins = JSONObject().apply { next.pins.forEach { (id, keys) -> put(id, JSONArray(keys)) } }
-        prefs.edit().putString("state", JSONObject().put("categories", categories).put("assignments", assignments).put("pins", pins).toString()).apply()
+        if (next == _state.value) return
+        save(next)
         _state.value = next
     }
+
+    private fun serializeState(state: CategoryState) = JSONObject().apply {
+        put("categories", JSONArray().apply {
+            state.categories.forEach { category ->
+                put(JSONObject().put("id", category.id).put("name", category.name).put("sort", category.sort.name)
+                    .put("visible", category.visible).put("tracking", category.tracking))
+            }
+        })
+        put("assignments", JSONObject().apply {
+            state.assignments.forEach { (key, ids) -> put(key, JSONArray(ids.toList())) }
+        })
+        put("pins", JSONObject().apply {
+            state.pins.forEach { (id, keys) -> put(id, JSONArray(keys)) }
+        })
+    }.toString()
 
     fun save(id: String?, name: String, sort: LibrarySort, visible: Boolean, tracking: Boolean = true) = change { s ->
         if (id == null) {

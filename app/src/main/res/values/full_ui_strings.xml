@@ -40,7 +40,7 @@
     <string name="port_verify">Проверить индекс загрузок</string>
     <string name="port_verify_hint">Проверить доступность файлов без удаления данных</string>
     <string name="port_verify_result">Доступно: %1$d, недоступно: %2$d</string>
-    <string name="port_file_logging">Сохранять в файл</string>
+    <string name="port_file_logging">Сохранять на устройстве</string>
     <string name="port_file_logging_hint">Хранить журнал на устройстве, до 1 МБ</string>
     <string name="port_verbose_hint">Добавлять сообщения уровня DEBUG</string>
     <string name="port_crash_hint">Последние 5 фатальных ошибок</string>

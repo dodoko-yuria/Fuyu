@@ -2,6 +2,8 @@
 // Source catalog comparison adapted from Kotatsu-Redo MangaSourcesRepository.
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,7 +13,7 @@ internal fun addedSources(previous: Set<String>?, current: Set<String>): Set<Str
     if (previous == null) emptySet() else current - previous
 
 internal class NewSources(context: Context, sources: List<ParserMangaSource>) {
-    private val prefs = context.getSharedPreferences("fuyu_new_sources", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_new_sources")
     private val known = sources.mapTo(hashSetOf()) { it.name }
     private val _enabled = MutableStateFlow(prefs.getBoolean("suggest", true))
     val enabled = _enabled.asStateFlow()

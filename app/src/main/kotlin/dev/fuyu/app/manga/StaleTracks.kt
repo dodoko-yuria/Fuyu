@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,7 +13,7 @@ import org.koitharu.kotatsu.parsers.model.MangaState as PublicationState
 
 /** Only successful checks update the record. Network failures leave the previous dates intact. */
 internal class StaleTracks(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_stale_tracks", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_stale_tracks")
     private data class Record(val state: String?, val last: Long, val log: Long, val checked: Long, val dates: List<Long>)
     private fun load(): MutableMap<String, Record> = runCatching {
         val root = JSONObject(prefs.getString("records", "{}") ?: "{}")

@@ -2,6 +2,8 @@
 // Ranking weights and popular-source rules adapted from Kotatsu-Redo SourceRank.
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +41,7 @@ internal fun popularSources(scores: Map<String, SourceScore>, language: String, 
 
 /** Public aggregates only. Requests contain a region and no account or reading information. */
 internal class SourceScores(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_public_source_scores", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_public_source_scores")
     private val region = Locale.getDefault().country.takeIf { it.matches(Regex("[A-Z]{2}")) } ?: "OTHER"
     private val lock = Mutex()
     private val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build()

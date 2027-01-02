@@ -1,6 +1,11 @@
 plugins {
     id("com.android.application")
+    id("com.google.devtools.ksp")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 android {
@@ -79,6 +84,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp-tls:5.1.0")
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:5.1.0")
     implementation("androidx.collection:collection:1.5.0")
+    implementation("androidx.room:room-runtime:2.8.4")
+    implementation("androidx.room:room-ktx:2.8.4")
+    ksp("androidx.room:room-compiler:2.8.4")
     implementation("org.jsoup:jsoup:1.21.2")
     implementation("com.github.clquwu:kotatsu-parsers-redo:5f2e793e97") {
         exclude(group = "org.json", module = "json")

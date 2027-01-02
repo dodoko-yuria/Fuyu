@@ -2,6 +2,8 @@
 // Feed parsing adapted from Kotatsu-Redo. See NOTICE.
 package dev.fuyu.app.manga.opds
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import dev.fuyu.app.manga.LocalKind
 import dev.fuyu.app.manga.LocalMangaStore
@@ -54,7 +56,7 @@ internal fun validateCatalogues(raw: String): String {
 
 internal class OpdsService(context: Context, private val local: LocalMangaStore) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("fuyu_opds", Context.MODE_PRIVATE)
+    private val prefs = app.roomPreferences("fuyu_opds")
     private fun load(): List<OpdsCatalogue> = runCatching {
         val a = JSONArray(prefs.getString("catalogues", "[]"))
         (0 until a.length()).mapNotNull { i ->

@@ -2,6 +2,8 @@
 // Domain validation follows Kotatsu-Redo SourceSettings, with separate user and automatic choices.
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.koitharu.kotatsu.parsers.config.ConfigKey
@@ -22,7 +24,7 @@ internal fun normalizeSourceDomain(input: String): String? {
 }
 
 internal class MangaSourcePreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_parser_preferences", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_parser_preferences")
     private fun name(source: MangaSource, key: ConfigKey<*>) = source.name + ":" + key.key
     private fun automatic(source: MangaSource) = "auto:" + source.name
     private fun history(source: MangaSource) = "domains:" + source.name

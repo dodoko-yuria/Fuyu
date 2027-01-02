@@ -2,6 +2,8 @@
 // Fuyu storage and decoding adapter for Kotatsu-Redo's local image matcher.
 package dev.fuyu.app.reader.erase
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -74,7 +76,7 @@ internal fun readerLuma(file: File, width: Int, height: Int): PageLuma? {
 }
 
 internal class HiddenImagesStore private constructor(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("reader_hidden_images", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.roomPreferences("reader_hidden_images")
     private val thumbs = File(context.applicationContext.filesDir, "reader_hidden_thumbnails")
     private fun bytes(value: String?): ByteArray? = value?.takeIf { it.isNotEmpty() }?.let {
         runCatching { Base64.decode(it, Base64.NO_WRAP) }.getOrNull()

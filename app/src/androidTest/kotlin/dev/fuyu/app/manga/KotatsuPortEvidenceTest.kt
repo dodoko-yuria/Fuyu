@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -24,6 +23,7 @@ import dev.fuyu.app.UiLanguage
 import dev.fuyu.app.data.AppThemePrefs
 import dev.fuyu.app.data.THEME_AMOLED
 import dev.fuyu.app.data.THEME_LIGHT
+import dev.fuyu.app.data.roomPreferences
 import dev.fuyu.app.ui.FuyuSources
 import dev.fuyu.app.ui.FuyuTheme
 import dev.fuyu.app.uiText
@@ -142,7 +142,7 @@ class KotatsuPortEvidenceTest {
 
     @Test fun captureSourcesAndContinuousZoom() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("kotatsuEvidence") == "true")
-        val language = context.getSharedPreferences("fuyu_ui_language", Context.MODE_PRIVATE)
+        val language = context.roomPreferences("fuyu_ui_language")
         val oldLanguage = language.getString("language", null)
         if (variant == "ru-light") frameDir.deleteRecursively()
         language.edit().putString("language", if (variant == "ru-light") "ru" else "en").commit()

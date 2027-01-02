@@ -1,6 +1,7 @@
 package dev.fuyu.app
 
 import android.app.Application
+import dev.fuyu.app.data.AppPreferences
 import dev.fuyu.app.data.AppThemePrefs
 import dev.fuyu.app.manga.MangaRepository
 import dev.fuyu.app.manga.MangaViewModel
@@ -12,6 +13,7 @@ import org.koin.dsl.module
 class FuyuApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        AppPreferences.initialize(this)
         UiLanguage.init(this)
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->

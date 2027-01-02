@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -19,6 +18,7 @@ import dev.fuyu.app.R
 import dev.fuyu.app.UiLanguage
 import dev.fuyu.app.data.AppThemePrefs
 import dev.fuyu.app.data.THEME_LIGHT
+import dev.fuyu.app.data.roomPreferences
 import dev.fuyu.app.manga.MangaRepository
 import dev.fuyu.app.manga.MangaViewModel
 import dev.fuyu.app.manga.ShelfEntry
@@ -49,9 +49,9 @@ class RouteComparisonUiTest {
 
     @Test fun compareRoutes() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("routeComparison") == "true")
-        context.getSharedPreferences("fuyu_ui_language", Context.MODE_PRIVATE).edit().putString("language", "ru").commit()
-        context.getSharedPreferences("fuyu_onboarding", Context.MODE_PRIVATE).edit().putBoolean("finished", true).commit()
-        context.getSharedPreferences("fuyu_search", Context.MODE_PRIVATE).edit().putStringSet("sources", emptySet()).commit()
+        context.roomPreferences("fuyu_ui_language").edit().putString("language", "ru").commit()
+        context.roomPreferences("fuyu_onboarding").edit().putBoolean("finished", true).commit()
+        context.roomPreferences("fuyu_search").edit().putStringSet("sources", emptySet()).commit()
         UiLanguage.init(context)
         val repository = MangaRepository(context)
         val entries = (0..2).map { index ->

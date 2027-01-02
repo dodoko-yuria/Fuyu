@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.ui
 
+import dev.fuyu.app.data.roomPreferences
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -232,7 +234,7 @@ internal fun DiscoveryCard(manga: Manga, vm: MangaViewModel, modifier: Modifier)
 @Composable
 internal fun FuyuGlobalSearch(vm: MangaViewModel, cache: DiscoveryCache, initialQuery: String? = null, onBack: () -> Unit) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("fuyu_search", 0) }
+    val prefs = remember(context) { context.roomPreferences("fuyu_search") }
     val enabledSources by vm.sourceSelection.enabled.collectAsStateWithLifecycle()
     var selected by rememberSaveable { mutableStateOf(ArrayList(vm.sourceSelection.searchNames())) }
     val historyStore = remember(context) { SearchHistory(context) }

@@ -2,6 +2,8 @@
 // Notification scheduling and suggestion selection adapted from Kotatsu-Redo SuggestionsWorker.
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -39,7 +41,7 @@ internal data class RecommendationOffer(val key: String, val title: String, val 
     }
 }
 internal class RecommendationNotices(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_recommendation_notices", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_recommendation_notices")
     private fun shown() = prefs.getStringSet("shown", emptySet()).orEmpty().toSet()
     fun eligible(key: String, now: Long, permitted: Boolean) = mayNotify(now, prefs.getLong("time", 0), shown(), key, permitted)
     @Synchronized fun record(offer: RecommendationOffer, now: Long): String {

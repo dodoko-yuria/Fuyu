@@ -2,6 +2,8 @@
 // Adapted from Kotatsu-Redo ReadingPaceTracker and PaceStore (7f8b37758c2c).
 package dev.fuyu.app.reader.pace
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 internal data class ReaderPaceStatus(val webtoon: PaceReading, val paged: PaceReading)
 
 internal class ReaderPaceTracker(context: Context, private val now: () -> Long = SystemClock::elapsedRealtime) {
-    private val prefs = context.applicationContext.getSharedPreferences("reader_pace", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.roomPreferences("reader_pace")
     private val estimator = PaceEstimator(PaceCodec.decodeWebtoon(prefs.getString("webtoon", null)),
         PaceCodec.decodePaged(prefs.getString("paged", null)))
     private var running = false

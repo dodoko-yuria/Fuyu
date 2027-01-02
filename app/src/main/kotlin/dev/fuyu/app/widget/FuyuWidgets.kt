@@ -2,6 +2,8 @@
 // Widget data and privacy behaviour adapted from Kotatsu-Redo's recent and shelf widgets.
 package dev.fuyu.app.widget
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -27,7 +29,7 @@ import java.io.File
 
 internal data class WidgetConfig(val category: String = UNCATEGORIZED, val count: Int = 5)
 internal class WidgetPreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_widgets", Context.MODE_PRIVATE)
+    private val prefs = context.roomPreferences("fuyu_widgets")
     fun get(id: Int) = WidgetConfig(prefs.getString("category:$id", UNCATEGORIZED) ?: UNCATEGORIZED,
         prefs.getInt("count:$id", 5).coerceIn(1, 6))
     fun save(id: Int, config: WidgetConfig) {

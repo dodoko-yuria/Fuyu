@@ -3,6 +3,8 @@
 // Modified 2026-12-27: Fuyu uses its existing network preferences and built-in parsers only.
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.roomPreferences
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -189,7 +191,7 @@ internal class MangaParserContext(context: Context, private val diagnostics: Man
         try { return operation(current) }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (original: Exception) {
-            val enabled = app.getSharedPreferences("fuyu_sources", 0).getBoolean("autoMirrors", true)
+            val enabled = app.roomPreferences("fuyu_sources").getBoolean("autoMirrors", true)
             if (!online || !enabled || !canTryMirror(original) ||
                 sourcePreferences.hasExplicitDomain(source, current.configKeyDomain)) throw original
             val url = ("https://" + current.domain + "/").toHttpUrlOrNull()

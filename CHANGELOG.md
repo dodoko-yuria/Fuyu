@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrate app preferences, library/reading/download metadata, and diagnostic logs to Room while preserving existing data and the portable backup format.
+
 ## 0.8.2
 
 - Remove Android shortcuts and Fuyu lock (PIN and biometrics) together with their settings sections.

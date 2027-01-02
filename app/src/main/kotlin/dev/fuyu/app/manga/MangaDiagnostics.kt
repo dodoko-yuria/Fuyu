@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.fuyu.app.manga
 
+import dev.fuyu.app.data.AppPreferences
+import dev.fuyu.app.data.CrashReportRow
+import dev.fuyu.app.data.DiagnosticLogRow
+import dev.fuyu.app.data.roomPreferences
+
 import android.content.Context
 import android.util.AtomicFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,20 +52,91 @@ internal fun diagnosticCause(error: Throwable): String = sanitizeDiagnostic(buil
 }).take(8192)
 
 internal class MangaDiagnostics(context: Context) {
-    private val prefs = context.getSharedPreferences("fuyu_diagnostics", Context.MODE_PRIVATE)
-    private val file = AtomicFile(File(context.filesDir, "diagnostics/logs.json"))
+    private val app = context.applicationContext
+    private val scope = AppPreferences.preferenceScope(context)
+    private val prefs = context.roomPreferences("fuyu_diagnostics")
+    private val migrations = context.roomPreferences("__fuyu_migrations")
+    private val dao = AppPreferences.database(app).diagnosticLogs()
+    private val legacyFilePath = File(context.filesDir, "diagnostics/logs.json")
+    private val legacyFile = AtomicFile(legacyFilePath)
     private val writer = Executors.newSingleThreadExecutor()
     private var generation = 0L
-    private fun decode(raw: String): List<DiagnosticEntry> = runCatching {
-        val array = JSONArray(raw)
-        (0 until array.length()).mapNotNull { i -> runCatching { DiagnosticEntry.from(array.getJSONObject(i)) }.getOrNull() }
-    }.getOrDefault(emptyList())
-
-    private var disk = runCatching { file.openRead().bufferedReader().use { decode(it.readText()) } }.getOrDefault(emptyList())
-    private val legacy = decode(prefs.getString("entries", "[]") ?: "[]").filterNot {
-        prefs.getBoolean(if (it.network) "hideLegacyNetwork" else "hideLegacyApp", false)
+    private fun decode(raw: String): Pair<List<DiagnosticEntry>, Boolean> {
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList<DiagnosticEntry>() to false
+        var complete = true
+        val entries = (0 until array.length()).mapNotNull { index ->
+            runCatching { DiagnosticEntry.from(array.getJSONObject(index)) }.getOrElse {
+                complete = false
+                null
+            }
+        }
+        return entries to complete
     }
-    private val _entries = kotlinx.coroutines.flow.MutableStateFlow((disk + legacy).distinct().sortedByDescending { it.time }.take(1000))
+
+    private fun readLegacyFile(): Pair<List<DiagnosticEntry>, Boolean> {
+        if (!legacyFilePath.exists()) return emptyList<DiagnosticEntry>() to true
+        return runCatching {
+            legacyFile.openRead().bufferedReader().use { decode(it.readText()) }
+        }.getOrElse { emptyList<DiagnosticEntry>() to false }
+    }
+
+    private fun DiagnosticEntry.toRow(index: Int) = DiagnosticLogRow(
+        scope = scope,
+        sortOrder = index,
+        time = time,
+        network = network,
+        message = sanitizeDiagnostic(message).take(8192),
+        level = level?.name,
+        subsystem = sanitizeDiagnostic(subsystem).take(80),
+    )
+
+    private fun DiagnosticLogRow.toEntry() = DiagnosticEntry(
+        time = time,
+        network = network,
+        message = sanitizeDiagnostic(message).take(8192),
+        level = DiagnosticLevel.entries.find { it.name == level },
+        subsystem = sanitizeDiagnostic(subsystem).take(80),
+    )
+
+    private fun bounded(entries: List<DiagnosticEntry>): List<DiagnosticEntry> {
+        var bytes = 2
+        val accepted = mutableListOf<DiagnosticEntry>()
+        for (entry in entries.take(1000)) {
+            val length = entry.json().toString().toByteArray(Charsets.UTF_8).size +
+                if (accepted.isEmpty()) 0 else 1
+            if (bytes + length > 1024 * 1024) break
+            bytes += length
+            accepted += entry
+        }
+        return accepted
+    }
+
+    private fun readPersistent(): List<DiagnosticEntry> {
+        if (!migrations.getBoolean("diagnostics_relational_v1", false)) {
+            val (diskEntries, diskComplete) = readLegacyFile()
+            val legacyRaw = prefs.getString("entries", "[]") ?: "[]"
+            val (preferenceEntries, preferencesComplete) = decode(legacyRaw)
+            val visibleLegacy = preferenceEntries.filterNot {
+                prefs.getBoolean(if (it.network) "hideLegacyNetwork" else "hideLegacyApp", false)
+            }
+            val imported = bounded((diskEntries + visibleLegacy).distinct().sortedByDescending { it.time })
+            check(AppPreferences.commitDatabaseWrite {
+                dao.replace(scope, imported.mapIndexed { index, entry -> entry.toRow(index) })
+            }) { "Could not migrate diagnostic logs to Room" }
+            check(migrations.edit().putBoolean("diagnostics_relational_v1", true).commit()) {
+                "Could not mark diagnostic-log migration complete"
+            }
+            if (preferencesComplete) {
+                prefs.edit().remove("entries").remove("hideLegacyApp").remove("hideLegacyNetwork").commit()
+            }
+            if (diskComplete) runCatching { legacyFile.delete() }
+        }
+        check(AppPreferences.awaitWrites()) { "Could not wait for diagnostic-log writes" }
+        return runBlocking(Dispatchers.IO) { dao.all(scope).map { it.toEntry() } }
+    }
+
+    private var disk = readPersistent()
+    private val _entries = kotlinx.coroutines.flow.MutableStateFlow(disk)
     val entries = _entries.asStateFlow()
     private val _enabled = kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean("enabled", false))
     val enabled = _enabled.asStateFlow()
@@ -80,40 +158,18 @@ internal class MangaDiagnostics(context: Context) {
         val epoch = generation
         writer.execute {
             synchronized(this) {
-                if (_fileEnabled.value && epoch == generation && runCatching { persist(entries) }.isSuccess) {
-                    if (legacy.isNotEmpty()) prefs.edit().remove("entries").remove("hideLegacyApp").remove("hideLegacyNetwork").apply()
+                if (_fileEnabled.value && epoch == generation) {
+                    val accepted = bounded(entries)
+                    if (AppPreferences.commitDatabaseWrite {
+                            dao.replace(scope, accepted.mapIndexed { index, entry -> entry.toRow(index) })
+                        }
+                    ) {
+                        disk = accepted
+                    }
                 }
             }
         }
     }
-
-    /** Keep the newest complete records within the actual UTF-8 byte limit. */
-    private fun persist(entries: List<DiagnosticEntry>) {
-        val array = JSONArray()
-        var bytes = 2
-        val accepted = mutableListOf<DiagnosticEntry>()
-        for (entry in entries) {
-            val obj = entry.json()
-            val length = obj.toString().toByteArray(Charsets.UTF_8).size + if (accepted.isEmpty()) 0 else 1
-            if (bytes + length > 1024 * 1024) break
-            bytes += length
-            array.put(obj)
-            accepted.add(entry)
-        }
-        val parent = File(contextDir)
-        check(parent.exists() || parent.mkdirs())
-        val stream = file.startWrite()
-        try {
-            stream.write(array.toString().toByteArray(Charsets.UTF_8))
-            file.finishWrite(stream)
-            disk = accepted
-        } catch (e: Exception) {
-            file.failWrite(stream)
-            throw e
-        }
-    }
-
-    private val contextDir = File(context.filesDir, "diagnostics").absolutePath
 
     @Synchronized fun record(message: String, network: Boolean = false, debug: Boolean = false,
         level: DiagnosticLevel = if (debug) DiagnosticLevel.DEBUG else DiagnosticLevel.INFO,
@@ -131,27 +187,82 @@ internal class MangaDiagnostics(context: Context) {
         _entries.value = _entries.value.filter { it.network != network }
         prefs.edit().putBoolean(if (network) "hideLegacyNetwork" else "hideLegacyApp", true).apply()
         val remaining = disk.filter { it.network != network }
-        if (disk.isNotEmpty()) runCatching { persist(remaining) }
+        if (disk.isNotEmpty()) {
+            val accepted = bounded(remaining)
+            if (AppPreferences.commitDatabaseWrite {
+                    dao.replace(scope, accepted.mapIndexed { index, entry -> entry.toRow(index) })
+                }
+            ) {
+                disk = accepted
+            }
+        }
         if (_fileEnabled.value) enqueue(_entries.value)
     }
 }
 
 /** Crashes are independent of optional event logging and are capped at five. */
 internal object CrashJournal {
-    private fun prefs(context: Context) = context.getSharedPreferences("fuyu_crash", Context.MODE_PRIVATE)
-    fun read(context: Context): List<String> {
+    private fun prefs(context: Context) = context.roomPreferences("fuyu_crash")
+
+    private fun parse(raw: String): Pair<List<String>, Boolean> {
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList<String>() to false
+        var complete = true
+        val reports = (0 until array.length()).mapNotNull { index ->
+            runCatching { sanitizeDiagnostic(array.getString(index)).take(16000) }.getOrElse {
+                complete = false
+                null
+            }
+        }
+        return reports to complete
+    }
+
+    private fun migrate(context: Context) {
         val p = prefs(context)
-        val list = runCatching {
-            val a = JSONArray(p.getString("reports", "[]"))
-            (0 until a.length()).map { sanitizeDiagnostic(a.getString(it)).take(16000) }
-        }.getOrDefault(emptyList())
-        val legacy = p.getString("last", null)?.let { sanitizeDiagnostic(it).take(16000) }
-        return (list + listOfNotNull(legacy?.takeUnless { it in list })).take(5)
+        val migrations = context.roomPreferences("__fuyu_migrations")
+        val scope = AppPreferences.preferenceScope(context)
+        if (migrations.getBoolean("crash_reports_relational_v1", false)) return
+        val raw = p.getString("reports", "[]") ?: "[]"
+        val (reports, complete) = parse(raw)
+        val legacy = runCatching { p.getString("last", null) }.getOrNull()
+            ?.let { sanitizeDiagnostic(it).take(16000) }
+        val imported = (reports + listOfNotNull(legacy?.takeUnless { it in reports })).take(5)
+        val dao = AppPreferences.database(context.applicationContext).crashReports()
+        check(AppPreferences.commitDatabaseWrite {
+            dao.replace(scope, imported.mapIndexed { index, report -> CrashReportRow(scope, index, report) })
+        }) { "Could not migrate crash reports to Room" }
+        check(migrations.edit().putBoolean("crash_reports_relational_v1", true).commit()) {
+            "Could not mark crash-report migration complete"
+        }
+        if (complete) p.edit().remove("reports").remove("last").commit()
     }
-    @Synchronized fun append(context: Context, error: Throwable) {
+
+    private fun write(context: Context, reports: List<String>) {
+        val scope = AppPreferences.preferenceScope(context)
+        val dao = AppPreferences.database(context.applicationContext).crashReports()
+        val rows = reports.take(5).mapIndexed { index, report ->
+            CrashReportRow(scope, index, sanitizeDiagnostic(report).take(16000))
+        }
+        check(AppPreferences.commitDatabaseWrite { dao.replace(scope, rows) }) { "Could not save crash reports" }
+    }
+
+    @Synchronized
+    fun read(context: Context): List<String> {
+        migrate(context)
+        val scope = AppPreferences.preferenceScope(context)
+        val dao = AppPreferences.database(context.applicationContext).crashReports()
+        check(AppPreferences.awaitWrites()) { "Could not wait for crash-report writes" }
+        return runBlocking(Dispatchers.IO) { dao.all(scope).map { it.report } }
+    }
+
+    @Synchronized
+    fun append(context: Context, error: Throwable) {
         val report = java.text.DateFormat.getDateTimeInstance().format(java.util.Date()) + "\n" + diagnosticCause(error)
-        prefs(context).edit().putString("reports", JSONArray((listOf(report) + read(context)).take(5)).toString())
-            .remove("last").commit()
+        write(context, (listOf(report) + read(context)).take(5))
     }
-    @Synchronized fun clear(context: Context) { prefs(context).edit().remove("reports").remove("last").commit() }
+
+    @Synchronized
+    fun clear(context: Context) {
+        migrate(context)
+        write(context, emptyList())
+    }
 }
